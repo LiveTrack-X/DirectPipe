@@ -1,10 +1,40 @@
 # DirectPipe 4.5.3
 
-Status: Local checks complete. Platform validation pending. / 로컬 검사 완료, 플랫폼별 검증 진행 중
+Status: Draft verified. Public download checks pending. / 초안 검증 완료, 공개 다운로드 검증 대기
 
 The host and Receiver builds use 4.5.3. The Stream Deck manifest uses 4.5.3.0.
 
 본체와 Receiver의 버전은 4.5.3이며 Stream Deck 매니페스트 버전은 4.5.3.0입니다.
+
+## Release source and packages / 릴리스 소스 및 배포 파일
+
+The [v4.5.3 tag](https://github.com/LiveTrack-X/DirectPipe/tree/v4.5.3) points to [5bd0a27](https://github.com/LiveTrack-X/DirectPipe/commit/5bd0a272ae739da0bff956690355b41f22951639). [Build & Release 49080064218](https://github.com/LiveTrack-X/DirectPipe/actions/runs/49080064218) built that commit on main. The four packages were taken directly from this run after checking the artifact digests. The lightweight tag and draft were created after the jobs succeeded.
+
+main의 위 커밋으로 운영체제별 검사를 마친 후 같은 커밋에 태그를 붙였습니다. GitHub Actions의 아티팩트 해시를 검증하고 패키지 네 개를 재빌드 없이 사용했습니다.
+
+| Check / 검사 | Passed / 통과 | Skipped / 건너뜀 | Failed / 실패 |
+|---|---:|---:|---:|
+| Local Windows Release | 873 | 0 | 0 |
+| Windows CI | 869 | 4 | 0 |
+| macOS CI | 738 | 41 | 0 |
+| Linux CI | 738 | 41 | 0 |
+| Stream Deck | 29 | 0 | 0 |
+| API parser | 9 | 0 | 0 |
+
+The local run included all four fixtures skipped on Windows CI (RNNoise audio, two DPWIM archive checks and GForm VST2). macOS and Linux skipped platform-specific or optional cases. macOS also passed the saved-driver snapshot test in 25 fresh processes. Both full and production-only npm audits reported zero findings after the Stream Deck update to [ws 8.23.2](https://github.com/advisories/GHSA-37g9-w4hg-h9qr).
+
+Windows CI에서 건너뛴 RNNoise 음원, DPWIM 압축 파일 검사 두 건, GForm VST2는 로컬 전체 검사에서 통과했습니다. macOS와 Linux는 플랫폼별 검사와 선택 자료가 필요한 검사를 일부 건너뛰었습니다. macOS에서 저장된 드라이버 설정 복원 검사를 새 프로세스로 25회 반복해 모두 통과했습니다. Stream Deck의 ws를 8.23.2로 올리고 전체·배포용 npm 검사에서 모두 0건을 확인했습니다.
+
+- **Windows** — The ZIP contains the x64 host, Receiver DLL, VST3 binary and VST3 metadata. All three PE files report version 4.5.3 and are unsigned. The host SHA-256 matched the isolated API test, which verified both listener PIDs and exited cleanly. Replaying 4.5.2 states with the packaged Receiver passed 10/10 for each format. / ZIP의 본체와 Receiver VST2·VST3는 모두 x64, 버전 4.5.3이며 미서명입니다. VST3 메타데이터를 확인했고, 격리된 API 검사에서 두 포트의 소유 프로세스와 정상 종료를 검증한 본체의 해시가 ZIP과 일치했습니다. 배포용 Receiver는 두 형식에서 각각 기존 상태 10개를 복원했습니다.
+- **macOS** — CI checked arm64 and x86_64 slices and bundle versions for the app, VST2, VST3 and AU. Mounted DMG files matched staging. The bundles use ad-hoc signing without Apple notarization. / 앱과 세 가지 Receiver의 유니버설 아키텍처와 버전을 확인하고 마운트한 DMG의 파일을 원본과 대조했습니다. 임시 서명을 사용하며 Apple 공증을 받지 않았습니다.
+- **Linux** — The tarball matched staging. All three binaries are x86_64 ELF files with executable permissions. / 압축 파일의 내용과 원본을 대조했고 본체와 두 Receiver의 x86_64 ELF 형식 및 실행 권한을 확인했습니다.
+- **Stream Deck** — The package contains the declared entry point and retains the 10 action UUIDs in the same order as 4.5.2. / 매니페스트가 지정한 실행 파일이 있으며 기존 액션 10개의 식별자와 순서가 유지됩니다.
+
+In temporary folders outside the source tree, the published 4.5.2 Windows host and the 4.5.3 ZIP host scanned the same 40 modules. After warm-up, six alternating runs per build took a median of 903 ms and 418 ms respectively. Each returned the same 40 identities. These were copies of the Receiver, so timings depend on the installed library. In two further 32-module runs, a test module exited with code 0 or 86. The scanner retained 31 healthy modules and skipped only the failing file each time.
+
+소스 폴더 밖에서 동일한 Receiver 복사본 40개를 사용해 예열 후 버전별로 6회씩 번갈아 전체 검사했습니다. 소요 시간 중앙값은 Windows 공개판 4.5.2가 903ms, 4.5.3 ZIP이 418ms였고 모든 식별자가 일치했습니다. 실제 플러그인에 따라 속도는 달라집니다. 별도로 32개 모듈 중 하나가 검사 도중 종료 코드 0 또는 86으로 끝나는 경우를 시험해, 매번 해당 파일만 건너뛰고 나머지 31개를 복구했습니다.
+
+Each of the four draft packages and the checksum manifest was downloaded again and compared byte for byte by SHA-256. / 초안의 패키지 네 개와 체크섬 파일을 다시 내려받아 SHA-256이 모두 일치하는지 확인했습니다.
 
 ## Plugin removal and legacy presets / 플러그인 제거와 구형 프리셋
 

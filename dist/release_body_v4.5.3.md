@@ -24,7 +24,19 @@ DirectPipe remembers scan folders and keeps entries from temporarily disconnecte
 
 #### Verification and limitations
 
-The Windows Release suite passed 872 tests. A further 158 checks on the rebuilt host included the new shutdown regression, covering 873 distinct tests across both runs. Both Receiver formats restored all 20 states saved with 4.5.2. Stream Deck passed 29 tests. Hardware, real OBS or DAW sessions and extended listening remain separate checks.
+All 873 Windows Release checks passed locally with the optional fixtures. The final Windows ZIP restored 20 Receiver states saved in 4.5.2 across VST2 and VST3. All 29 Stream Deck tests passed. Both full and production-only npm audits reported zero findings at build time.
+
+[Platform CI](https://github.com/LiveTrack-X/DirectPipe/actions/runs/49080064218) tested the [release source](https://github.com/LiveTrack-X/DirectPipe/commit/5bd0a272ae739da0bff956690355b41f22951639). The Windows API smoke test ran the same executable included in the ZIP. Platform and fixture skips are counted separately.
+
+| Platform | Passed | Skipped | Failed |
+|---|---:|---:|---:|
+| Windows | 869 | 4 | 0 |
+| macOS | 738 | 41 | 0 |
+| Linux | 738 | 41 | 0 |
+
+On one Windows PC, full scans of 40 test modules took a median of 903 ms with 4.5.2 and 418 ms with 4.5.3 over six alternating runs per version. The test used repeated Receiver copies and matched all 40 identities. Real plugin libraries may perform differently.
+
+**Windows binaries are unsigned. macOS uses ad-hoc signing without notarization.** Real OBS or DAW projects, hardware and extended listening require separate verification.
 
 [Verification record](https://github.com/LiveTrack-X/DirectPipe/blob/main/docs/RELEASE_4_5_3.md) · [Windows update recovery](https://github.com/LiveTrack-X/DirectPipe/blob/main/docs/WINDOWS_UPDATE_RECOVERY.md)
 
@@ -61,7 +73,19 @@ Verify the downloads against `checksums.sha256`. [All changes since 4.5.2](https
 
 #### 검증 결과 및 제한 사항
 
-Windows Release 전체 검사 872건이 통과했습니다. 종료 처리 보완 후 재빌드한 본체에서 새 회귀 검사를 포함한 158건이 추가로 통과해 두 실행에서 중복을 제외한 873건을 확인했습니다. Receiver VST2와 VST3는 4.5.2에서 저장한 상태 총 20개를 모두 복원했습니다. Stream Deck 검사 29건도 통과했습니다. 실기기, 실제 OBS·DAW 세션과 장시간 청취는 별도 검증 대상입니다.
+선택 테스트 자료를 포함한 로컬 Windows Release 검사 873건이 모두 통과했습니다. 최종 Windows ZIP의 Receiver VST2와 VST3에서 4.5.2가 저장한 상태 총 20개를 복원했습니다. Stream Deck 검사 29건이 통과했고, 빌드 시점의 전체·배포용 npm 의존성 검사 결과는 모두 0건이었습니다.
+
+[플랫폼별 CI](https://github.com/LiveTrack-X/DirectPipe/actions/runs/49080064218)에서 [릴리스 소스](https://github.com/LiveTrack-X/DirectPipe/commit/5bd0a272ae739da0bff956690355b41f22951639)를 검사했습니다. Windows API 검사는 ZIP에 포함된 실행 파일과 동일한 파일로 진행했습니다. 플랫폼이나 선택 자료에 따라 건너뛴 항목을 별도로 표시했습니다.
+
+| 플랫폼 | 통과 | 건너뜀 | 실패 |
+|---|---:|---:|---:|
+| Windows | 869 | 4 | 0 |
+| macOS | 738 | 41 | 0 |
+| Linux | 738 | 41 | 0 |
+
+Windows PC 한 대에서 테스트 모듈 40개를 버전별로 6회씩 번갈아 전체 검사했습니다. 소요 시간 중앙값은 4.5.2가 903ms, 4.5.3이 418ms였습니다. Receiver 복사본을 사용했고 40개 식별자가 모두 일치했습니다. 실제 플러그인 구성에 따라 결과가 달라질 수 있습니다.
+
+**Windows 바이너리는 미서명입니다. macOS는 임시 서명이며 Apple 공증을 받지 않았습니다.** 실제 OBS·DAW 프로젝트, 하드웨어, 장시간 청취는 별도 검증이 필요합니다.
 
 [검증 기록](https://github.com/LiveTrack-X/DirectPipe/blob/main/docs/RELEASE_4_5_3.md) · [Windows 업데이트 복구](https://github.com/LiveTrack-X/DirectPipe/blob/main/docs/WINDOWS_UPDATE_RECOVERY.md)
 

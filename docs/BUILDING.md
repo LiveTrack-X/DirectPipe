@@ -454,3 +454,9 @@ existing tag to point to that same SHA. It never moves an existing tag. CI-only
 dispatches and PRs skip tag creation. Publication still depends on all four
 platform/Stream Deck jobs and their checks. This bootstrap uses GitHub's scoped
 workflow token; no personal credential is embedded or exported.
+
+For 4.5.3 the maintainer ran CI on main first and tagged the exact tested
+commit after success. This followed the 4.5.2 practice of using the same
+validated package bytes for the release. In this path, verify SDK-dependent
+formats, signatures, archive contents, versions and digests before uploading.
+The automatic tag and draft jobs are skipped for CI-only dispatches.
