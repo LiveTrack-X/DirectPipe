@@ -89,6 +89,7 @@ public:
     std::function<void(bool)> onStartMinimizedToTrayChanged;
     /** Wired by MainComponent: called after Clear All Presets deletes slot files. */
     std::function<void()> onPresetsCleared;
+    std::function<void()> onPluginCacheCleared;
     std::function<void()> onFullBackup;
     /** Explicit Windows Receiver update flow; MainComponent owns the checker. */
     std::function<void()> onReceiverMaintenance;

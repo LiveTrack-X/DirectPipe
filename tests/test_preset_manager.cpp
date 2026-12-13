@@ -7,6 +7,8 @@
 #include <thread>
 
 #include "UI/PresetManager.h"
+#include "Audio/PluginDiscovery.h"
+#include "Audio/PresetPluginResolution.h"
 #include "UI/PresetSlotBar.h"
 #include "Util/AtomicFileIO.h"
 
@@ -321,6 +323,216 @@ TEST_F(PresetManagerTest, CacheRejectsSameNamePathWithDifferentDescription) {
 
     EXPECT_FALSE(PresetManager::cachedSlotMatchesTargets(cached, freshTargets));
 }
+
+TEST_F(PresetManagerTest, PresetClassResolutionRequiresUniqueIdentityWhenFileMoved) {
+    const auto original = tempDir_.getChildFile("old.vst3");
+    const auto relocated = tempDir_.getChildFile("new.vst3");
+    const auto duplicate = tempDir_.getChildFile("another.vst3");
+    ASSERT_TRUE(original.create().wasOk());
+    ASSERT_TRUE(relocated.create().wasOk());
+    ASSERT_TRUE(duplicate.create().wasOk());
+    auto saved = makeDescription("EQ", original.getFullPathName(), 123);
+    saved.deprecatedUid = 456;
+    auto moved = saved, copy = saved;
+    moved.fileOrIdentifier = relocated.getFullPathName();
+    copy.fileOrIdentifier = duplicate.getFullPathName();
+    auto otherClass = moved, otherFormat = moved;
+    otherClass.uniqueId = 777;  // Even a shared legacy ID cannot override different modern IDs.
+    otherFormat.pluginFormatName = "VST";
+    const auto resolve = [&](const juce::Array<juce::PluginDescription>& known) {
+        return preset_plugin::resolve(&saved, saved.fileOrIdentifier, saved.name, known);
+    };
+    const auto exact = resolve({moved, copy, saved});
+    ASSERT_TRUE(exact);
+    EXPECT_EQ(exact->fileOrIdentifier, saved.fileOrIdentifier);
+    ASSERT_TRUE(original.deleteFile());
+    EXPECT_FALSE(resolve({saved, otherFormat, otherClass}));
+    const auto unique = resolve({saved, otherFormat, otherClass, moved});
+    ASSERT_TRUE(unique);
+    EXPECT_EQ(unique->fileOrIdentifier, moved.fileOrIdentifier);
+    EXPECT_FALSE(resolve({moved, copy}));
+    EXPECT_FALSE(preset_plugin::resolve(nullptr, saved.fileOrIdentifier, saved.name, {moved}));
+    EXPECT_FALSE(preset_plugin::resolve(nullptr, moved.fileOrIdentifier, moved.name, {otherClass, moved}));
+    saved.uniqueId = 0;  // Earlier JUCE presets can contain only the legacy uid.
+    ASSERT_TRUE(resolve({moved}));
+}
+
+#if defined(DIRECTPIPE_TEST_RECEIVER_VST2_PATH) && JUCE_WINDOWS
+class LegacyReceiverPresetTest : public PresetManagerPortableTest, public ::testing::WithParamInterface<bool> {};
+
+TEST_P(LegacyReceiverPresetTest, AsyncRestoreUsesUnindexedOriginalAndPreservesLegacySource) {
+    juce::MessageManager::getInstance();
+    AudioEngine engine;
+    auto& chain = engine.getVSTChain();
+    chain.prepareToPlay(48000.0, 128);
+    ASSERT_TRUE(chain.addBuiltinProcessor(PluginSlot::Type::BuiltinFilter).success);
+    PresetManager manager(engine);
+    ASSERT_TRUE(manager.saveSlot(0));
+
+    const juce::File receiver(DIRECTPIPE_TEST_RECEIVER_VST2_PATH);
+    const auto original = configDir_.getChildFile("old").getChildFile(receiver.getFileName());
+    const auto replacement = configDir_.getChildFile("new").getChildFile(receiver.getFileName());
+    for (const auto& file : {original, replacement}) {
+        ASSERT_TRUE(file.getParentDirectory().createDirectory().wasOk());
+        ASSERT_TRUE(receiver.copyFileTo(file));
+    }
+    juce::OwnedArray<juce::PluginDescription> found;
+    for (auto* format : chain.getFormatManager().getFormats())
+        if (format->getName() == "VST") format->findAllTypesForFile(found, replacement.getFullPathName());
+    ASSERT_EQ(found.size(), 1);
+    chain.getPluginLibrary()->addType(*found[0]);
+    for (const auto& known : chain.getKnownPlugins().getTypes())
+        ASSERT_NE(known.fileOrIdentifier, original.getFullPathName());
+
+    const bool activeImport = GetParam();
+    const auto tryRestore = [&](const juce::String& savedName, const juce::File& savedPath, bool expected) {
+        const int slot = expected ? 1 : 2;
+        const auto source = activeImport ? configDir_.getChildFile("legacy.dpchain") : PresetManager::getSlotFile(slot);
+        juce::DynamicObject::Ptr entry(new juce::DynamicObject());
+        entry->setProperty("name", savedName);
+        entry->setProperty("path", savedPath.getFullPathName());
+        entry->setProperty("bypassed", true);
+        juce::DynamicObject::Ptr root(new juce::DynamicObject());
+        root->setProperty("version", 1);
+        root->setProperty("type", "chain");
+        root->setProperty("plugins", juce::Array<juce::var>{juce::var(entry.get())});
+        ASSERT_TRUE(source.replaceWithText(juce::JSON::toString(juce::var(root.get()))));
+        juce::MemoryBlock before, after;
+        ASSERT_TRUE(source.loadFileAsData(before));
+        struct Completion { std::atomic<bool> called{false}; bool result = false; };
+        const auto completed = std::make_shared<Completion>();
+        const auto done = [completed](bool success) { completed->result = success; completed->called.store(true); };
+        if (activeImport) manager.importSlotFromFileAsync(0, source, done);
+        else manager.loadSlotAsync(slot, done);
+        ASSERT_TRUE(pumpMessagesUntil(completed->called));
+        ASSERT_TRUE(source.loadFileAsData(after));
+        EXPECT_TRUE(before == after);
+        ASSERT_EQ(completed->result, expected);
+    };
+    // First restore must find the original without a previous probe of that location.
+    ASSERT_NO_FATAL_FAILURE(tryRestore(found[0]->name, original, true));
+    ASSERT_EQ(chain.getPluginCount(), 1);
+    const auto* loaded = chain.getPluginSlot(0);
+    ASSERT_NE(loaded, nullptr);
+    EXPECT_EQ(loaded->desc.fileOrIdentifier, original.getFullPathName());
+    EXPECT_EQ(loaded->desc.uniqueId, found[0]->uniqueId);
+    EXPECT_TRUE(loaded->bypassed);
+    EXPECT_EQ(manager.getActiveSlot(), activeImport ? 0 : 1);
+    const auto* active = loaded->getProcessor();
+    for (const bool missing : {false, true}) {
+        ASSERT_NO_FATAL_FAILURE(tryRestore(missing ? found[0]->name : juce::String("Wrong class name"),
+            missing ? configDir_.getChildFile("missing.dll") : original, false));
+        ASSERT_EQ(chain.getPluginCount(), 1);
+        EXPECT_EQ(chain.getPluginSlot(0)->getProcessor(), active);
+        EXPECT_EQ(manager.getActiveSlot(), activeImport ? 0 : 1);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(SlotAndActiveImport, LegacyReceiverPresetTest, ::testing::Bool());
+
+#if defined(DIRECTPIPE_TEST_RECEIVER_VST3_PATH)
+TEST_F(PresetManagerPortableTest, LegacyVst3PresetProbesOnlyOriginalBundleBeforeCommit) {
+    juce::MessageManager::getInstance();
+    AudioEngine engine;
+    auto& chain = engine.getVSTChain();
+    chain.prepareToPlay(48000, 128);
+    ASSERT_TRUE(chain.addBuiltinProcessor(PluginSlot::Type::BuiltinFilter).success);
+    const auto initial = chain.getPluginSlot(0)->instanceId;
+    PresetManager manager(engine);
+    const auto bundle = juce::File(DIRECTPIPE_TEST_RECEIVER_VST3_PATH)
+        .getParentDirectory().getParentDirectory().getParentDirectory();
+    ASSERT_TRUE(bundle.hasFileExtension("vst3"));
+    const auto original = configDir_.getChildFile("old version").getChildFile(bundle.getFileName());
+    ASSERT_TRUE(bundle.copyDirectoryTo(original));
+    juce::OwnedArray<juce::PluginDescription> found;
+    for (auto* format : chain.getFormatManager().getFormats())
+        if (format->getName() == "VST3") format->findAllTypesForFile(found, bundle.getFullPathName());
+    ASSERT_EQ(found.size(), 1);
+    chain.getPluginLibrary()->addType(*found[0]);
+    const auto source = configDir_.getChildFile("legacy.dppreset");
+    const auto restore = [&](const juce::String& name, bool expected) {
+        juce::DynamicObject::Ptr plugin(new juce::DynamicObject());
+        plugin->setProperty("path", original.getFullPathName());
+        if (name.isNotEmpty()) plugin->setProperty("name", name);
+        juce::DynamicObject::Ptr root(new juce::DynamicObject());
+        root->setProperty("version", 1);
+        root->setProperty("plugins", juce::Array<juce::var>{juce::var(plugin.get())});
+        const auto json = juce::JSON::toString(juce::var(root.get()));
+        ASSERT_TRUE(source.replaceWithText(json));
+        std::atomic<bool> completed{false};
+        bool success = !expected;
+        manager.loadPresetAsync(source, [&](bool ok) { success = ok; completed.store(true); });
+        ASSERT_TRUE(pumpMessagesUntil(completed));
+        ASSERT_EQ(success, expected);
+        EXPECT_EQ(source.loadFileAsString(), json);
+        ASSERT_EQ(chain.getPluginCount(), 1);
+        if (!expected) EXPECT_EQ(chain.getPluginSlot(0)->instanceId, initial);
+    };
+    chain.getPluginLibrary()->addToBlacklist(original.getFullPathName());
+    ASSERT_NO_FATAL_FAILURE(restore(found[0]->name, false));
+    chain.getPluginLibrary()->removeFromBlacklist(original.getFullPathName());
+    ASSERT_NO_FATAL_FAILURE(restore("Another class", false));
+    ASSERT_NO_FATAL_FAILURE(restore({}, true));
+    EXPECT_EQ(chain.getPluginSlot(0)->desc.fileOrIdentifier, original.getFullPathName());
+    EXPECT_EQ(chain.getPluginSlot(0)->desc.uniqueId, found[0]->uniqueId);
+    EXPECT_EQ(chain.getKnownPlugins().getTypes().size(), 1);
+}
+#endif
+
+TEST_F(PresetManagerPortableTest, RestoresRelocatedReceiverAndPreservesPresetAndChainOnAmbiguity) {
+    AudioEngine engine;
+    auto& chain = engine.getVSTChain();
+    chain.prepareToPlay(48000, 128);
+    PresetManager manager(engine);
+    const juce::File receiver(DIRECTPIPE_TEST_RECEIVER_VST2_PATH);
+    juce::OwnedArray<juce::PluginDescription> found;
+    for (auto* format : chain.getFormatManager().getFormats())
+        if (format->getName() == "VST") format->findAllTypesForFile(found, receiver.getFullPathName());
+    ASSERT_EQ(found.size(), 1);
+    const auto installed = *found[0];
+    chain.getPluginLibrary()->addType(installed);
+    auto saved = installed;
+    saved.fileOrIdentifier = configDir_.getChildFile("former-location.dll").getFullPathName();
+    juce::DynamicObject::Ptr entry(new juce::DynamicObject());
+    entry->setProperty("name", saved.name);
+    entry->setProperty("path", saved.fileOrIdentifier);
+    entry->setProperty("descXml", saved.createXml()->toString());
+    juce::DynamicObject::Ptr root(new juce::DynamicObject());
+    root->setProperty("version", 4);
+    root->setProperty("plugins", juce::Array<juce::var>{juce::var(entry.get())});
+    const auto original = juce::JSON::toString(juce::var(root.get()));
+    const auto file = configDir_.getChildFile("Moved.dppreset");
+    ASSERT_TRUE(file.replaceWithText(original));
+    ASSERT_TRUE(manager.loadPreset(file));
+    ASSERT_EQ(chain.getPluginCount(), 1);
+    EXPECT_EQ(chain.getPluginSlot(0)->desc.fileOrIdentifier, installed.fileOrIdentifier);
+    EXPECT_EQ(file.loadFileAsString(), original);
+    std::atomic<bool> completed{false};
+    bool success = false;
+    manager.loadPresetAsync(file, [&](bool ok) { success = ok; completed.store(true); });
+    ASSERT_TRUE(pumpMessagesUntil(completed));
+    ASSERT_TRUE(success);
+    ASSERT_EQ(chain.getPluginCount(), 1);
+    EXPECT_EQ(chain.getPluginSlot(0)->desc.fileOrIdentifier, installed.fileOrIdentifier);
+    const auto* active = chain.getPluginSlot(0)->getProcessor();
+
+    // The scan library now contains a second installed copy with the same class ID.
+    const auto otherFile = configDir_.getChildFile("Receiver-copy.dll");
+    ASSERT_TRUE(receiver.copyFileTo(otherFile));
+    auto other = installed;
+    other.fileOrIdentifier = otherFile.getFullPathName();
+    chain.getPluginLibrary()->addType(other);
+    EXPECT_FALSE(manager.loadPreset(file));
+    completed.store(false);
+    success = true;
+    manager.loadPresetAsync(file, [&](bool ok) { success = ok; completed.store(true); });
+    ASSERT_TRUE(pumpMessagesUntil(completed));
+    EXPECT_FALSE(success);
+    EXPECT_EQ(file.loadFileAsString(), original);
+    ASSERT_EQ(chain.getPluginCount(), 1);
+    EXPECT_EQ(chain.getPluginSlot(0)->getProcessor(), active);
+}
+#endif
 
 TEST_F(PresetManagerTest, SlotNamingKorean) {
     auto root = std::make_unique<juce::DynamicObject>();
@@ -860,6 +1072,40 @@ TEST_F(PresetManagerTest, ImportChainAcceptsBuiltinOnlyChain) {
     auto* slot = targetEngine.getVSTChain().getPluginSlot(0);
     ASSERT_NE(slot, nullptr);
     EXPECT_EQ(slot->type, PluginSlot::Type::BuiltinFilter);
+}
+
+TEST_F(PresetManagerTest, ChainImportReportsRebuildAndSameChainSilence) {
+    AudioEngine engine;
+    auto& chain = engine.getVSTChain();
+    chain.prepareToPlay(48000.0, 128);
+    PresetManager manager(engine);
+    const auto logFile = tempDir_.getChildFile("preset.log");
+    juce::FileLogger logger(logFile, "Chain import");
+    auto* previousLogger = juce::Logger::getCurrentLogger();
+    juce::Logger::setCurrentLogger(&logger);
+    const juce::ScopeGuard restoreLogger{[previousLogger] { juce::Logger::setCurrentLogger(previousLogger); }};
+
+    ASSERT_TRUE(manager.importChainFromJSON(makeBuiltinChainJSON()));
+    auto preset = juce::JSON::parse(manager.exportChainToJSON());
+    auto* plugins = preset.getProperty("plugins", {}).getArray();
+    ASSERT_NE(plugins, nullptr);
+    ASSERT_EQ(plugins->size(), 1);
+    (*plugins)[0].getDynamicObject()->setProperty("bypassed", true);
+
+    // The bypass change happens inside the outer state-restore suspension.
+    juce::AudioBuffer<float> audio(2, 96);
+    for (int ch = 0; ch < audio.getNumChannels(); ++ch)
+        juce::FloatVectorOperations::fill(audio.getWritePointer(ch), 0.5f, audio.getNumSamples());
+    chain.onChainChanged = [&] {
+        std::thread callback([&] { chain.processBlock(audio, audio.getNumSamples()); });
+        callback.join();
+    };
+    const juce::ScopeGuard clearCallback{[&] { chain.onChainChanged = nullptr; }};
+    ASSERT_TRUE(manager.importChainFromJSON(juce::JSON::toString(preset)));
+    EXPECT_FLOAT_EQ(audio.getMagnitude(0, audio.getNumSamples()), 0.0f);
+    const auto messages = logFile.loadFileAsString();
+    EXPECT_TRUE(messages.contains("synchronous graph rebuild: 0 silenced frames"));
+    EXPECT_TRUE(messages.contains("same-chain state restore: 96 silenced frames (2.000 ms at 48000 Hz)"));
 }
 
 TEST_F(PresetManagerTest, AsioRestoreDevicePrefersInputForMismatchedDuplexNames) {

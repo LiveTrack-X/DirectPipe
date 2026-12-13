@@ -8,8 +8,9 @@
 namespace directpipe {
 
 /**
- * Atomic file write: content → .tmp → rename original → .bak → rename .tmp → target.
- * On failure, original file is preserved. Returns true on success.
+ * Stage content in .tmp, move an existing target to .bak, then move .tmp into place.
+ * If the final move fails, try to restore .bak and return false. The target
+ * may still be absent if restoration also fails.
  */
 [[nodiscard]] inline bool atomicWriteFile(const juce::File& targetFile, const juce::String& content)
 {
@@ -36,8 +37,9 @@ namespace directpipe {
 }
 
 /**
- * Load file content with automatic .bak fallback on corruption/missing.
- * Returns empty string if no valid file found.
+ * Return the first JSON object found in the main file, .bak or legacy .backup.
+ * Backup recovery attempts to repair the primary file. A failed copy does
+ * not prevent returning the backup content. Return an empty string if none parses.
  */
 inline juce::String loadFileWithBackupFallback(const juce::File& file)
 {

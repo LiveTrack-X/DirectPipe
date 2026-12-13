@@ -43,11 +43,12 @@ inline bool isCorrectThread<AnyThread>()
 } // namespace detail
 
 /**
- * @brief Thread ownership wrapper — enforces single-thread access at runtime.
+ * @brief Debug-checks a thread tag on get() access.
  *
  * Wraps a value that should only be accessed from a specific thread.
- * In debug builds, every access asserts the correct thread.
- * In release builds, zero overhead (assertions compile out).
+ * MessageThread requires the JUCE message thread. AudioThread accepts any
+ * thread other than the message thread. AnyThread and getUnchecked() skip
+ * ownership checks. Assertions compile out in release builds.
  *
  * Usage:
  *   ThreadOwned<juce::String, MessageThread> desiredInputDevice_;
@@ -56,7 +57,7 @@ inline bool isCorrectThread<AnyThread>()
  *   desiredInputDevice_.get(MessageThread{}) = newName;
  *   auto name = desiredInputDevice_.get(MessageThread{});
  *
- *   // Wrong thread → jassert fires in debug
+ *   // Access from a worker triggers the MessageThread assertion in debug.
  */
 template<typename T, typename ThreadTag>
 class ThreadOwned {

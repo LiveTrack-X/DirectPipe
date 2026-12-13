@@ -112,7 +112,7 @@ public:
     /** @brief Get the desired SR/BS (survives driver fallback). */
     double getDesiredSampleRate() const { return desiredSampleRate_; }
     int getDesiredBufferSize() const { return desiredBufferSize_; }
-    /** @brief Sync desiredSR/BS FROM the current device (ASIO owns SR/BS globally). */
+    /** Adopt the device buffer and runtime rate, keeping an explicit rate request on mismatch. */
     void syncDesiredFromDevice();
     /** @brief Returns true only when the current audio device reports usable SR/BS. */
     bool isCurrentAudioDeviceReady();
@@ -245,7 +245,7 @@ public:
 
     bool isRunning() const { return running_; }
 
-    /** @brief Get the number of xruns in the last 60 seconds. Returns -1 if unsupported. */
+    /** Number of XRuns observed on the active device in 60 seconds, or -1 if unavailable. */
     int getRecentXRunCount() const;
     /** @brief Monotonic xrun event counter for audit deltas. */
     uint64_t getTotalXRunEvents() const { return totalXRunEvents_.load(std::memory_order_relaxed); }
@@ -469,15 +469,15 @@ private:
     std::atomic<int> currentBufferSize_{480};            // [Message write, RT read]
 
     // XRun tracking (Message thread only, except atomics)
-    // Two separate flags avoid a data race between device thread and message thread:
-    // xrunBaselineResync_: device restart resync lastDeviceXRunCount_ only (preserve history)
-    // xrunResetRequested_: user action full clear (history + display)
-    std::atomic<int> recentXRuns_{0};                   // [Message write, UI read]
+    // The device thread invalidates readings until the next sample for that device generation.
+    std::atomic<int> recentXRuns_{-1};                  // [Message write, UI/API read]
     std::atomic<uint64_t> totalXRunEvents_{0};           // [Message write, UI read] Monotonic audit counter
-    std::atomic<bool> xrunBaselineResync_{false};       // [Device thread write, Message read]
+    std::atomic<bool> xrunDeviceActive_{false};
+    std::atomic<uint64_t> sampledXRunGeneration_{0};    // Device start generation of the published reading
     std::atomic<bool> xrunResetRequested_{false};       // [Any thread write, Message read]
-    int lastDeviceXRunCount_ = 0;                       // [Message thread only]
-    int xrunHistory_[60] = {};                          // [Message thread only]
+    juce::String xrunDeviceType_, xrunInputEndpoint_, xrunOutputDevice_;
+    int lastDeviceXRunCount_ = -1;                      // [Message thread only]
+    int64_t xrunHistory_[60] = {};                      // [Message thread only]
     int xrunHistoryIdx_ = 0;                            // [Message thread only]
     double lastXRunBucketTime_ = juce::Time::getMillisecondCounterHiRes() / 1000.0;  // [Message thread only]
     double lastXRunWarningTime_ = 0.0;                  // [Message thread only] throttles normal-mode diagnostics

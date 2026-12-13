@@ -11,6 +11,7 @@
 #include <array>
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -57,6 +58,14 @@ public:
     ConnectionState getConnectionState() const { return connectionState_.load(std::memory_order_relaxed); }
     uint32_t getSourceSampleRate() const;
     uint32_t getSourceChannels() const;
+    // Empty fields indicate unavailable counts. Legacy v1 exposes only the two
+    // reader-side counters. Each new connection starts with fresh counters.
+    struct BufferDiagnostics {
+        std::optional<uint64_t> droppedFrames; // Producer frames rejected by this full queue.
+        std::optional<uint64_t> shortBuffers;  // Short callbacks after playback starts.
+        std::optional<uint64_t> trimmedFrames; // Queued frames discarded by high-fill drift correction.
+    };
+    BufferDiagnostics getBufferDiagnostics() noexcept;
 
 private:
 #if defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
@@ -69,7 +78,7 @@ private:
     std::string fanOutMappingName_ = directpipe::FANOUT_SHM_NAME;
 
     // Non-owning transport views must detach before their owning mapping closes.
-    // The worker drains published callback leases before destroying a Connection.
+    // The worker drains audio and editor leases before destroying a Connection.
     struct Connection {
         ~Connection() {
             fanOut.detach();
@@ -81,6 +90,9 @@ private:
         directpipe::RingBuffer ringBuffer;
         directpipe::FanOutConsumer fanOut;
         bool usesFanOut = false;
+        bool playbackStarted = false; // Audio thread only, rearmed after mute or overflow recovery.
+        std::atomic<uint64_t> shortBuffers{0};
+        std::atomic<uint64_t> trimmedFrames{0};
 
         bool isReady() const { return !usesFanOut || fanOut.isReady(); }
         bool isProducerActive() const { return usesFanOut ? fanOut.isProducerActive() : ringBuffer.isProducerActive(); }
@@ -111,7 +123,7 @@ private:
     // The worker exclusively owns mappings, claims, OS probes, and reconnection.
     // A pending claim retains its slot/view without exposure to processBlock.
     // After ack, the worker trims startup backlog and publishes the raw pointer;
-    // audio may borrow it only while counted in connectionUsers_. Retirement
+    // audio and diagnostics may borrow it while counted in connectionUsers_. Retirement
     // closes admission and drains those leases before releasing a slot or mapping.
     std::unique_ptr<Connection> workerConnection_;
     std::unique_ptr<Connection> pendingConnection_;   // claimed, awaiting producer acknowledgement

@@ -514,7 +514,8 @@ void LogPanel::onClearPluginCache()
 
         auto dir = getConfigDir();
         juce::StringArray failures;
-        deleteFileIfPresent(dir.getChildFile("plugin-cache.xml"), failures);
+        if (deleteFileIfPresent(dir.getChildFile("plugin-cache.xml"), failures) && safeThis->onPluginCacheCleared)
+            safeThis->onPluginCacheCleared();
         deleteFileIfPresent(dir.getChildFile("scan-result.xml"), failures);
         deleteFileIfPresent(dir.getChildFile("scan-deadmanspedal.txt"), failures);
         deleteFileIfPresent(dir.getChildFile("scan-blacklist.txt"), failures);
@@ -595,9 +596,11 @@ void LogPanel::onResetSettingsClicked()
         deleteAtomicFileFamily(dir.getChildFile("settings.dppreset"), failures);
         deleteAtomicFileFamily(dir.getChildFile("directpipe-controls.json"), failures);
         deleteAtomicFileFamily(dir.getChildFile("recording-config.json"), failures);
+        deleteFileIfPresent(dir.getChildFile("plugin-folders.xml"), failures);
 
         // Plugin cache
-        deleteFileIfPresent(dir.getChildFile("plugin-cache.xml"), failures);
+        if (deleteFileIfPresent(dir.getChildFile("plugin-cache.xml"), failures) && safeThis->onPluginCacheCleared)
+            safeThis->onPluginCacheCleared();
         deleteFileIfPresent(dir.getChildFile("scan-result.xml"), failures);
         deleteFileIfPresent(dir.getChildFile("scan-deadmanspedal.txt"), failures);
         deleteFileIfPresent(dir.getChildFile("scan-blacklist.txt"), failures);
@@ -609,8 +612,8 @@ void LogPanel::onResetSettingsClicked()
             auto base = juce::String("slot_") + juce::String::charToString(label);
             deleteAtomicFileFamily(slotsDir.getChildFile(base + ".dppreset"), failures);
         }
-        // NOTE: Wildcard deletion also removes slot_Auto.dppreset (Auto slot)
-        // and any temporary files from interrupted save operations.
+        // Both reset actions remove every file directly in Slots and Presets,
+        // including the Auto slot, stale backups and files with other extensions.
         for (auto& f : slotsDir.findChildFiles(juce::File::findFiles, false, "*"))
             deleteFileIfPresent(f, failures);
 

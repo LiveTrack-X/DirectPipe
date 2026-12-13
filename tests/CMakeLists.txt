@@ -135,6 +135,8 @@ if(DIRECTPIPE_BUILD_HOST)
         ${CMAKE_SOURCE_DIR}/host/Source/UI/PresetSlotBar.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/UI/PluginChainEditor.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/UI/PluginScanner.cpp
+        ${CMAKE_SOURCE_DIR}/host/Source/Audio/PluginDiscovery.cpp
+        ${CMAKE_SOURCE_DIR}/host/Source/Audio/FullPluginScan.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/UI/DpwimInstaller.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/Audio/AudioEngine.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/Audio/VSTChain.cpp
@@ -220,10 +222,20 @@ if(DIRECTPIPE_BUILD_HOST)
 
     if(WIN32)
         target_link_libraries(directpipe-host-tests PRIVATE kernel32 ole32 uuid Rstrtmgr Version Advapi32)
-        if(TARGET DirectPipeReceiver_VST AND TARGET DirectPipeReceiver_VST3)
-            add_dependencies(directpipe-host-tests DirectPipe DirectPipeReceiver_VST DirectPipeReceiver_VST3)
+        if(DIRECTPIPE_HAS_VST2)
+            # Never expose this fixture as an installed or directly scannable plugin.
+            add_library(directpipe-scan-fixture MODULE full_scan_fixture.cpp)
+            set_target_properties(directpipe-scan-fixture PROPERTIES PREFIX "" SUFFIX ".dp-scan-fixture")
+            target_include_directories(directpipe-scan-fixture PRIVATE "${VST2_SDK_PATH}")
+            add_dependencies(directpipe-host-tests DirectPipe directpipe-scan-fixture)
+            target_sources(directpipe-host-tests PRIVATE test_full_plugin_scan.cpp)
             target_compile_definitions(directpipe-host-tests PRIVATE
-                DIRECTPIPE_TEST_HOST_PATH="$<TARGET_FILE:DirectPipe>"
+                DIRECTPIPE_SCAN_FIXTURE_PATH="$<TARGET_FILE:directpipe-scan-fixture>"
+                DIRECTPIPE_TEST_HOST_PATH="$<TARGET_FILE:DirectPipe>")
+        endif()
+        if(TARGET DirectPipeReceiver_VST AND TARGET DirectPipeReceiver_VST3)
+            add_dependencies(directpipe-host-tests DirectPipeReceiver_VST DirectPipeReceiver_VST3)
+            target_compile_definitions(directpipe-host-tests PRIVATE
                 DIRECTPIPE_TEST_RECEIVER_VST2_PATH="$<TARGET_FILE:DirectPipeReceiver_VST>"
                 DIRECTPIPE_TEST_RECEIVER_VST3_PATH="$<TARGET_FILE:DirectPipeReceiver_VST3>"
             )

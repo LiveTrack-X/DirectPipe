@@ -93,6 +93,10 @@ public:
     /** @brief Update limiter gain reduction display (called from timer). */
     void setLimiterGR(float dB);
 
+#if defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
+    std::function<void(std::function<void(int)>)> showRemoveConfirmationForTest;
+#endif
+
 private:
     bool loading_ = false;
     friend class PluginRowComponent;
@@ -102,7 +106,7 @@ private:
     void installDpwim();
     void addPluginFromDescription(const juce::PluginDescription& desc);
     void addPluginFromFile();
-    void removeSelectedPlugin();
+    void confirmPluginRemoval(int row);
 
     VSTChain& vstChain_;
     dpwim::Installer dpwimInstaller_;

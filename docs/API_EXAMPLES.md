@@ -90,8 +90,8 @@ curl http://127.0.0.1:8766/api/monitor/toggle
 curl http://127.0.0.1:8766/api/ipc/toggle
 
 # ─── 녹음 ───
-# 녹음 시작/정지 토글
-curl http://127.0.0.1:8766/api/recording/toggle
+# HTTP 202는 녹음 토글 요청을 접수했다는 뜻입니다. 이후 상태에서 recording을 확인하세요.
+curl -i http://127.0.0.1:8766/api/recording/toggle
 
 # ─── 플러그인 파라미터 ───
 # 플러그인 0번의 파라미터 2번을 0.5로 설정
@@ -556,6 +556,7 @@ async def on_message(message):
 
             embed = discord.Embed(title="DirectPipe Status", color=0x7B6FFF)
             embed.add_field(name="Slot", value=display, inline=True)
+            embed.add_field(name="Recording", value="REC" if data["recording"] else "OFF", inline=True)
             embed.add_field(name="Muted", value="🔇 Yes" if data["muted"] else "🔊 No", inline=True)
             embed.add_field(name="CPU", value=f"{data['cpu_percent']:.1f}%", inline=True)
             embed.add_field(name="Plugins", value="\n".join(plugins) or "(empty)", inline=False)
@@ -580,10 +581,15 @@ async def on_message(message):
 
     # !dp rec — 녹음 토글
     elif content == "!dp rec":
-        requests.get(f"{DP_BASE}/recording/toggle")
-        data = requests.get(f"{DP_BASE}/status", timeout=2).json()["data"]
-        status = "🔴 Recording" if data["recording"] else "⏹ Stopped"
-        await message.channel.send(status)
+        try:
+            response = requests.get(f"{DP_BASE}/recording/toggle", timeout=2)
+        except requests.RequestException:
+            await message.channel.send("응답을 받지 못했습니다. 재시도 전에 !dp status로 상태를 확인하세요.")
+            return
+        if response.status_code == 202:
+            await message.channel.send("녹음 전환 요청을 접수했습니다. !dp status로 상태를 확인하세요.")
+        else:
+            await message.channel.send(f"녹음 요청 응답 HTTP {response.status_code}")
 
     # !dp help — 도움말
     elif content == "!dp help":
@@ -1180,11 +1186,11 @@ AutoHotkey로 커스텀 핫키:
 | `audio_running` | bool | 초기화된 엔진과 현재 playing 장치가 모두 있을 때 true / initialized engine plus a playing current device |
 | `sample_rate` | number | 샘플레이트 (Hz) |
 | `buffer_size` | number | 버퍼 크기 (samples) |
-| `xrun_count` | number | 60초 롤링 윈도우 XRun 카운트 |
+| `xrun_count` | integer | 최근 60초간 드라이버가 보고한 XRun 수. 측정 불가는 `-1` |
 | `channel_mode` | number | 1=Mono, 2=Stereo |
 | `monitor_enabled` | bool | 모니터 출력 활성 여부 |
 | `recording` | bool | 녹음 중 여부 |
-| `recording_seconds` | number | 녹음 경과 시간 (초) |
+| `recording_seconds` | number | 녹음 길이(초). 4.5.3은 저장 실패 시 마지막으로 동기화를 확인한 시점까지만 보고합니다. |
 | `ipc_enabled` | bool | IPC (DirectPipe Receiver) 활성 여부 |
 | `safety_limiter` | object | Safety Guard / Safety Volume 상태 `{enabled, ceiling_dB, headroom_enabled, headroom_dB, gain_reduction_dB, is_limiting}` |
 | `chain_pdc_samples` | number | 플러그인 체인 총 PDC (샘플) |

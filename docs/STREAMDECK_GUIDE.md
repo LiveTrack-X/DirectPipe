@@ -1,6 +1,6 @@
 # DirectPipe Stream Deck Plugin / 스트림 덱 플러그인
 
-> **4.5.2.0** — Version aligned with the 4.5.2 host; action UUIDs, saved settings and control protocol are preserved. / 본체와 버전을 맞추며 액션 UUID·저장 설정·프로토콜을 유지합니다. Marketplace review/publication is separate. [Verification / 검증](RELEASE_4_5_2.md).
+> **DirectPipe 4.5.3 · Stream Deck 4.5.3.0** · [검증 기록 / Release checks](RELEASE_4_5_3.md)
 
 > **4.4.0.0** — Action IDs, saved settings and the control protocol are unchanged. Receiver upkeep is available through the Windows host **Settings > Update Receiver...**, separately from Stream Deck installation. The 4.3.0 host updater replaces only the host; update Receivers after launching 4.4.0. / 액션·설정·프로토콜은 유지합니다. 4.3.0 자동 갱신은 본체만 교체하므로 4.4.0 실행 후 Windows Settings에서 Receiver도 갱신하세요.
 
@@ -172,7 +172,9 @@ No settings required. / 설정 불필요.
 
 - **Press** — Start or stop recording processed audio to WAV / 녹음 시작/중지
 
-**Display:** State 0 = "REC" (idle), State 1 = "REC" + elapsed time in mm:ss format (e.g., "REC\n01:23") / 상태 0 = "REC" (대기), 상태 1 = "REC" + 경과 시간
+**Display** — The idle button shows `REC`. During recording it shows the elapsed time, for example `REC 01:23`. Returning to idle does not confirm that the WAV was saved. Check DirectPipe for **WAV error** if a take stops unexpectedly in 4.5.3.
+
+대기 중에는 `REC`, 녹음 중에는 `REC 01:23`처럼 경과 시간을 표시합니다. 버튼이 대기로 돌아와도 WAV 저장 성공 여부는 알 수 없습니다. 4.5.3에서 예상보다 일찍 녹음이 끝났다면 DirectPipe의 **WAV error** 표시를 확인하세요.
 
 No settings required. / 설정 불필요.
 
@@ -213,9 +215,10 @@ Supports both Keypad and SD+ Encoder (dial). / 키패드와 SD+ 인코더 (다�
 
 **Settings (Property Inspector):**
 - `displayMode` — `"all"` (default), `"latency"`, or `"cpu"` / 표시 모드 선택
-  - **All**: Shows latency, CPU, and XRun count together / 레이턴시 + CPU + XRun 모두 표시
-  - **Latency**: Shows latency (ms) only / 레이턴시만 표시
-  - **CPU**: Shows CPU usage (%) only / CPU 사용률만 표시
+  - **All** — Latency, CPU and XRuns in the last 60 seconds. `XR:N/A` means the host has no valid XRun reading. / 레이턴시, CPU, 최근 60초간의 XRun 수를 표시합니다. 유효한 측정값이 없으면 `XR:N/A`가 표시됩니다.
+  - **Latency** or **CPU** — Show only the selected value on the key. / 키에는 선택한 값만 표시합니다.
+
+The encoder display always includes sample rate, buffer size, latency and CPU. **All** adds the XRun count. / 다이얼 화면에는 샘플레이트, 버퍼 크기, 레이턴시, CPU가 항상 표시됩니다. **All** 모드에서는 XRun 수도 표시됩니다.
 
 ---
 
@@ -300,7 +303,7 @@ Dual-app setup with VB-Cable (Discord) + DirectPipe Receiver (OBS) + Monitor (he
 
 ### SDK Version / SDK 버전
 
-Built with `@elgato/streamdeck` v2.0.1 (npm), SDKVersion 3 in manifest, plugin version 4.5.2.0. Uses `SingletonAction` class-based architecture. / `@elgato/streamdeck` v2.0.1 (npm), manifest SDKVersion 3, 플러그인 버전 4.5.2.0. SingletonAction 클래스 기반 아키텍처.
+Built with `@elgato/streamdeck` v2.0.1 (npm), SDKVersion 3 in manifest, plugin version 4.5.3.0. Uses `SingletonAction` class-based architecture. / `@elgato/streamdeck` v2.0.1 (npm), manifest SDKVersion 3, 플러그인 버전 4.5.3.0. SingletonAction 클래스 기반 아키텍처.
 
 ### WebSocket 클라이언트 / WebSocket Client (`websocket-client.js`)
 

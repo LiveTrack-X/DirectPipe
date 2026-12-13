@@ -28,6 +28,7 @@ private:
     juce::Label bufferLatencyLabel_;
     juce::Label srWarningLabel_;
     juce::Label multiConsumerLabel_;  // Legacy limit/warning or FanOut full/incompatible status.
+    juce::Label bufferDiagnosticsLabel_;
 
     bool lastConnected_ = false;
     bool lastMultiConsumer_ = false;
@@ -36,10 +37,9 @@ private:
     uint32_t lastChannels_ = 0;
     int lastBufferIdx_ = -1;
     uint32_t lastHostSr_ = 0;
-    bool lastSrMismatch_ = false;
 
     static constexpr int kWidth = 240;
-    static constexpr int kHeight = 216;
+    static constexpr int kHeight = 282;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DirectPipeReceiverEditor)
 };

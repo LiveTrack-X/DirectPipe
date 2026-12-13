@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <limits>
+#include <stdexcept>
 #include <thread>
 #include "Audio/AudioEngine.h"
 
@@ -160,6 +161,7 @@ struct ManagedFakeDeviceStats {
     int reportedBufferSize = 0;
     int reportedInputLatency = 0;
     int reportedOutputLatency = 0;
+    int reportedXRuns = -1;
     int availableInputChannels = 2;
     int availableOutputChannels = 2;
     bool separateInputsAndOutputs = false;
@@ -300,6 +302,7 @@ public:
     juce::BigInteger getActiveInputChannels() const override { return activeInput_; }
     int getOutputLatencyInSamples() override { return stats_->reportedOutputLatency; }
     int getInputLatencyInSamples() override { return stats_->reportedInputLatency; }
+    int getXRunCount() const noexcept override { return stats_->reportedXRuns; }
 
 private:
     juce::String outputDeviceName_;
@@ -405,7 +408,7 @@ bool pumpMessagesUntil(const std::atomic<bool>& completed,
 }
 #endif
 
-class StereoFromMonoProbe final : public juce::AudioPluginInstance {
+class StereoFromMonoProbe : public juce::AudioPluginInstance {
 public:
     StereoFromMonoProbe() { setPlayConfigDetails(2, 2, 48000.0, 128); }
     void fillInPluginDescription(juce::PluginDescription& desc) const override
@@ -432,6 +435,14 @@ public:
     void changeProgramName(int, const juce::String&) override {}
     void getStateInformation(juce::MemoryBlock&) override {}
     void setStateInformation(const void*, int) override {}
+};
+
+class FailingRenderProbe final : public StereoFromMonoProbe {
+public:
+    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override
+    {
+        throw std::runtime_error("simulated plugin render error");
+    }
 };
 
 } // namespace
@@ -737,6 +748,38 @@ TEST_F(AudioEngineTest, SingleInputCapturePreservesStereoGeneratedAfterCapture)
     std::vector<float> selected{0.2f, 0.4f};
     const float* inputs[] = {selected.data()};
     expectCapturedStereo(inputs, 1, selected, {-0.2f, -0.4f});
+}
+
+TEST_F(AudioEngineTest, PluginRenderErrorMutesOutputAndReportsRecoveryOnce)
+{
+    prepareInputCaptureTest();
+    VSTChain::PreloadedPlugin entry;
+    entry.request.name = "FailingRenderProbe";
+    entry.instance = std::make_unique<FailingRenderProbe>();
+    std::vector<VSTChain::PreloadedPlugin> entries;
+    entries.push_back(std::move(entry));
+    ASSERT_TRUE(engine_->getVSTChain().replaceChainWithPreloaded(std::move(entries), nullptr));
+
+    const float signal[] = {0.25f, 0.25f};
+    const float* inputs[] = {signal, signal};
+    expectCapturedStereo(inputs, 2, {0, 0}, {0, 0});
+    expectCapturedStereo(inputs, 2, {0, 0}, {0, 0});
+    engine_->checkReconnection();
+    engine_->checkReconnection();
+
+    int alerts = 0;
+    PendingNotification notice;
+    while (engine_->popNotification(notice)) {
+        if (!notice.message.containsIgnoreCase("plugin")) continue;
+        ++alerts;
+        EXPECT_EQ(notice.level, NotificationLevel::Error);
+        EXPECT_TRUE(notice.message.containsIgnoreCase("output muted"));
+        EXPECT_TRUE(notice.message.containsIgnoreCase("remove"));
+    }
+    EXPECT_EQ(alerts, 1);
+    ASSERT_TRUE(engine_->getVSTChain().removePlugin(0));
+    engine_->clearChainCrash();
+    expectCapturedStereo(inputs, 2, {0.25f, 0.25f}, {0.25f, 0.25f});
 }
 
 TEST_F(AudioEngineTest, SingleInputCaptureTransactionReturnsToContainingPair)
@@ -3024,14 +3067,90 @@ TEST_F(AudioEngineTest, ExplicitChannelMaskMustFullyMatchTheRequiredPair) {
     EXPECT_TRUE(engine_->hasUsableActiveChannelsForTest(monoSetup, &monoDevice));
 }
 
-TEST_F(AudioEngineTest, XRunWindowRolling) {
-    int xruns = engine_->getRecentXRunCount();
-    EXPECT_LE(xruns, 0);
+TEST_F(AudioEngineTest, XRunUnavailableUntilSampledAndAcrossCounterSupportChanges) {
+    EXPECT_EQ(engine_->getRecentXRunCount(), -1);
+    engine_->requestXRunReset();
+    engine_->updateXRunTracking();
+    EXPECT_EQ(engine_->getRecentXRunCount(), -1);
+
+    auto stats = prepareInputCaptureTest();
+    engine_->updateXRunTracking();
+    EXPECT_EQ(engine_->getRecentXRunCount(), -1);
+    stats->reportedXRuns = 29;
+    engine_->updateXRunTracking();
+    EXPECT_EQ(engine_->getRecentXRunCount(), 0);
+    stats->reportedXRuns = 33;
+    engine_->updateXRunTracking();
+    EXPECT_EQ(engine_->getRecentXRunCount(), 4);
+    stats->reportedXRuns = -1;
+    engine_->updateXRunTracking();
+    EXPECT_EQ(engine_->getRecentXRunCount(), -1);
+    engine_->requestXRunReset();
+    engine_->updateXRunTracking();
+    EXPECT_EQ(engine_->getRecentXRunCount(), -1);
+    stats->reportedXRuns = 100;
+    engine_->updateXRunTracking();
+    EXPECT_EQ(engine_->getRecentXRunCount(), 0);
+    EXPECT_EQ(engine_->getTotalXRunEvents(), 4u);
 }
 
-TEST_F(AudioEngineTest, XRunResetFlag) {
+TEST_F(AudioEngineTest, XRunWindowSurvivesSameDeviceReopenButNotADeviceOrDriverSwitch) {
+    auto stats = std::make_shared<ManagedFakeDeviceStats>();
+    stats->deviceNames = { "Endpoint A", "Endpoint B" };
+    stats->reportedXRuns = 17;
+    auto& manager = engine_->getAudioDeviceManagerForTest();
+    addManagedFakeDeviceType(manager, stats);
+    manager.addAudioCallback(engine_.get());
+    auto setup = managedDuplexSetup("Endpoint A");
+    ASSERT_TRUE(manager.setAudioDeviceSetup(setup, true).isEmpty());
     engine_->updateXRunTracking();
-    EXPECT_LE(engine_->getRecentXRunCount(), 0);
+    ASSERT_EQ(engine_->getRecentXRunCount(), 0);
+    stats->reportedXRuns = 20;
+    engine_->updateXRunTracking();
+    ASSERT_EQ(engine_->getRecentXRunCount(), 3);
+
+    manager.closeAudioDevice();
+    EXPECT_EQ(engine_->getRecentXRunCount(), -1);
+    engine_->updateXRunTracking();
+    EXPECT_EQ(engine_->getRecentXRunCount(), -1);
+    stats->reportedXRuns = 77;
+    ASSERT_TRUE(manager.setAudioDeviceSetup(setup, true).isEmpty());
+    EXPECT_EQ(engine_->getRecentXRunCount(), -1);
+    engine_->updateXRunTracking();
+    EXPECT_EQ(engine_->getRecentXRunCount(), 3);
+
+    // Same driver, different endpoint. Discard A's rolling window.
+    setup = managedDuplexSetup("Endpoint B");
+    ASSERT_TRUE(manager.setAudioDeviceSetup(setup, true).isEmpty());
+    engine_->updateXRunTracking();
+    EXPECT_EQ(engine_->getRecentXRunCount(), 0);
+    stats->reportedXRuns = 79;
+    engine_->updateXRunTracking();
+    EXPECT_EQ(engine_->getRecentXRunCount(), 2);
+
+    // A new driver may expose the same endpoint name but no counter.
+    auto other = std::make_shared<ManagedFakeDeviceStats>();
+    other->typeName = "Other Recovery Driver";
+    other->deviceName = "Endpoint B";
+    addManagedFakeDeviceType(manager, other);
+    ASSERT_TRUE(manager.setAudioDeviceSetup(setup, true).isEmpty());
+    engine_->updateXRunTracking();
+    EXPECT_EQ(engine_->getRecentXRunCount(), -1);
+    other->reportedXRuns = 500;
+    engine_->updateXRunTracking();
+    EXPECT_EQ(engine_->getRecentXRunCount(), 0);
+    other->reportedXRuns = 501;
+    engine_->updateXRunTracking();
+    EXPECT_EQ(engine_->getRecentXRunCount(), 1);
+    engine_->requestXRunReset();
+    engine_->updateXRunTracking();
+    EXPECT_EQ(engine_->getRecentXRunCount(), 0);
+    EXPECT_EQ(engine_->getTotalXRunEvents(), 6u);
+
+    engine_->shutdown();
+    EXPECT_EQ(engine_->getRecentXRunCount(), -1);
+    engine_->updateXRunTracking();
+    EXPECT_EQ(engine_->getRecentXRunCount(), -1);
 }
 
 TEST_F(AudioEngineTest, BufferSizeFallback) {

@@ -22,11 +22,13 @@
  */
 
 #include "PresetManager.h"
+#include "../Audio/PresetPluginResolution.h"
 #include "../Platform/WindowsMicLevelKeeper.h"
 #include "../Control/ControlMapping.h"
 #include "../Control/Log.h"
 #include "../Util/AtomicFileIO.h"
 
+#include <algorithm>
 #include <vector>
 
 namespace directpipe {
@@ -641,18 +643,10 @@ bool PresetManager::importFromJSON(const juce::String& json)
         }
     }
 
-    // SR/BS restore policy: ASIO vs Non-ASIO
-    //
-    // ASIO: device owns SR/BS globally. All apps sharing the device see the
-    // same SR/BS. Forcing saved BS would restart the ASIO driver and disrupt
-    // other audio sources (DAWs, media players, voice chat, etc.).
-    // syncDesiredFromDevice() accepts the actual BS, but preserves an explicit
-    // requested SR if the driver reports a mismatched one (e.g. 48k -> 44.1k).
-    //
-    // Non-ASIO (WASAPI/CoreAudio/ALSA): SR/BS is per-app. Other apps are
-    // unaffected by our changes. Safe to force saved values.
-    // Apply via setSampleRate/setBufferSize as before.
-    //
+    // Adopt the active ASIO driver's buffer size only after matching the
+    // restored device. Preserve the requested rate across a mismatch. Other
+    // drivers receive the saved rate and buffer as requests and can reject
+    // or adjust them. Do not apply ASIO settings to a fallback endpoint.
     auto restoredAsioDeviceIsActive = [this, &restoredAsioDevice]() {
         if (!engine_.getCurrentDeviceType().containsIgnoreCase("ASIO"))
             return false;
@@ -1006,7 +1000,8 @@ void PresetManager::importFromJSONTransactionalAsync(
     if (hasPluginChain) {
         auto* plugins = root->getProperty("plugins").getArray();
         targets = parseTargetPlugins(plugins);
-        if (!plugins || targets.size() != static_cast<size_t>(plugins->size())) {
+        if (!plugins || targets.size() != static_cast<size_t>(plugins->size())
+            || !resolveTargets(targets, engine_.getVSTChain())) {
             if (onComplete)
                 onComplete(false);
             return;
@@ -1101,7 +1096,7 @@ void PresetManager::importFromJSONTransactionalAsync(
 
             auto& chain = engine_.getVSTChain();
             const bool swapped = chain.replaceChainWithPreloaded(
-                std::move(prepared), nullptr);
+                std::move(prepared), nullptr, "transactional preset swap");
             const bool exactMatch = swapped && loadedChainMatchesTargets(
                 validationTargets, chain, "transactional preset load");
             if (!exactMatch) {
@@ -1269,10 +1264,69 @@ std::vector<PresetManager::TargetPlugin> PresetManager::parseTargetPlugins(
     return targets;
 }
 
+bool PresetManager::resolveTargets(std::vector<TargetPlugin>& targets, VSTChain& chain, bool synchronous)
+{
+    if (std::none_of(targets.begin(), targets.end(), [](const TargetPlugin& target) {
+            return target.type == PluginSlot::Type::VST;
+        })) return true;
+    auto known = chain.getKnownPlugins().getTypes();
+    // A file opened by browsing may already be running without a scanner record.
+    for (int i = 0; i < chain.getPluginCount(); ++i)
+        if (const auto* slot = chain.getPluginSlot(i); slot && slot->type == PluginSlot::Type::VST)
+            known.add(slot->desc);
+
+    for (auto& target : targets) {
+        if (target.type != PluginSlot::Type::VST) continue;
+        auto resolved = preset_plugin::resolve(target.hasDesc ? &target.desc : nullptr, target.path, target.name, known);
+        // A legacy path alone cannot identify a relocated plugin. Only inspect
+        // an existing original that has no conflicting index or crash record.
+        const auto atOriginal = [&](const juce::String& path) {
+            return preset_plugin::sameLocation(target.path, path);
+        };
+        const auto& blocked = chain.getKnownPlugins().getBlacklistedFiles();
+        if (!resolved && !target.hasDesc && juce::File::isAbsolutePath(target.path)
+            && juce::File(target.path).exists()
+            && std::none_of(blocked.begin(), blocked.end(), atOriginal)
+            && std::none_of(known.begin(), known.end(), [&](const auto& type) { return atOriginal(type.fileOrIdentifier); })) {
+            if (!synchronous) {
+                target.pendingDescription = std::make_shared<juce::PluginDescription>();
+                continue;
+            }
+            juce::OwnedArray<juce::PluginDescription> found;
+            try {
+                for (auto* format : chain.getFormatManager().getFormats())
+                    if (format->fileMightContainThisPluginType(target.path))
+                        format->findAllTypesForFile(found, target.path);
+            } catch (...) {
+                juce::Logger::writeToLog("[PRESET] Failed to inspect " + target.path);
+                return false;
+            }
+            for (const auto* type : found) {
+                if (target.name.isNotEmpty() && target.name != type->name) continue;
+                if (resolved && !preset_plugin::sameDescription(*resolved, *type)) {
+                    resolved.reset();
+                    break;
+                }
+                resolved = *type;
+            }
+        }
+        if (!resolved) {
+            const auto error = "Cannot identify the saved plugin at " + target.path + ". Scan its installed location and retry.";
+            juce::Logger::writeToLog("[PRESET] " + target.name + ": " + error);
+            if (chain.onPluginLoadFailed) chain.onPluginLoadFailed(target.name, error);
+            return false;
+        }
+        target.desc = *resolved;
+        target.hasDesc = true;
+        target.path = resolved->fileOrIdentifier;
+        target.name = resolved->name;
+    }
+    return true;
+}
+
 std::vector<VSTChain::PluginLoadRequest> PresetManager::buildLoadRequests(
     std::vector<TargetPlugin> targets)
 {
-    auto& chain = engine_.getVSTChain();
     std::vector<VSTChain::PluginLoadRequest> requests;
     requests.reserve(targets.size());
 
@@ -1285,23 +1339,7 @@ std::vector<VSTChain::PluginLoadRequest> PresetManager::buildLoadRequests(
         request.stateData = std::move(target.stateData);
         request.hasState = target.hasState;
         request.builtinType = target.type;
-
-        if (target.type == PluginSlot::Type::VST && !target.hasDesc) {
-            for (const auto& desc : chain.getKnownPlugins().getTypes()) {
-                if (desc.fileOrIdentifier == target.path && desc.name == target.name) {
-                    request.desc = desc;
-                    break;
-                }
-            }
-            if (request.desc.name.isEmpty()) {
-                for (const auto& desc : chain.getKnownPlugins().getTypes()) {
-                    if (desc.name == target.name) {
-                        request.desc = desc;
-                        break;
-                    }
-                }
-            }
-        }
+        request.pendingDescription = std::move(target.pendingDescription);
 
         requests.push_back(std::move(request));
     }
@@ -1338,14 +1376,11 @@ bool PresetManager::isSameChain(const std::vector<TargetPlugin>& targets, VSTCha
         if (t.type != PluginSlot::Type::VST)
             continue;
 
-        // VST: compare by description or path
-        if (t.hasDesc) {
-            if (slot->desc.uniqueId != t.desc.uniqueId ||
-                slot->desc.fileOrIdentifier != t.desc.fileOrIdentifier)
-                return false;
-        } else {
-            if (slot->path != t.path) return false;
-        }
+        // Pending entries cannot take the fast path. After the worker returns,
+        // compare its confirmed class just as strictly as a saved descriptor.
+        const auto* desc = t.hasDesc ? &t.desc : t.pendingDescription.get();
+        if (!desc || desc->pluginFormatName.isEmpty() || !preset_plugin::sameDescription(*desc, slot->desc))
+            return false;
     }
     return true;
 }
@@ -1380,12 +1415,8 @@ bool PresetManager::cachedSlotMatchesTargets(const PluginPreloadCache::CachedSlo
         if (target.name != entry.name || target.path != entry.path)
             return false;
 
-        if (target.hasDesc && entry.desc.name.isNotEmpty()) {
-            if (target.desc.uniqueId != entry.desc.uniqueId ||
-                target.desc.fileOrIdentifier != entry.desc.fileOrIdentifier ||
-                target.desc.pluginFormatName != entry.desc.pluginFormatName)
-                return false;
-        }
+        if (!target.hasDesc || !preset_plugin::sameDescription(target.desc, entry.desc))
+            return false;
     }
 
     return true;
@@ -1434,6 +1465,7 @@ std::vector<VSTChain::PreloadedPlugin> PresetManager::buildPreloadedPluginsFromC
 
 void PresetManager::applyFastPath(const std::vector<TargetPlugin>& targets, VSTChain& chain)
 {
+    const VSTChain::ScopedPresetGapMeasurement gap(chain, "same-chain state restore");
     // Close DirectPipe's RT admission and drain rendering before state restore.
     // Callbacks still run but emit silence; nested bypass rebuilds cannot resume
     // them until this whole restore scope exits, including C++ exception unwinding.
@@ -1452,83 +1484,6 @@ void PresetManager::applyFastPath(const std::vector<TargetPlugin>& targets, VSTC
         }
     }
 
-}
-
-void PresetManager::applySlowPath(const std::vector<TargetPlugin>& targets, VSTChain& chain)
-{
-    while (chain.getPluginCount() > 0)
-        chain.removePlugin(0);
-
-    // Collect loaded plugin indices for batch state restore
-    struct LoadedPlugin {
-        int idx;
-        size_t targetIdx;
-    };
-    std::vector<LoadedPlugin> loaded;
-
-    for (size_t ti = 0; ti < targets.size(); ++ti) {
-        auto& target = targets[ti];
-        int idx = -1;
-
-        // Built-in processors: add via addBuiltinProcessor
-        if (target.type != PluginSlot::Type::VST) {
-            auto result = chain.addBuiltinProcessor(target.type);
-            if (result) {
-                idx = chain.getPluginCount() - 1;
-            }
-        } else {
-            // VST loading logic
-            if (target.hasDesc)
-                idx = chain.addPlugin(target.desc);
-
-            if (idx < 0) {
-                auto& knownPlugins = chain.getKnownPlugins();
-                for (const auto& desc : knownPlugins.getTypes()) {
-                    if (desc.fileOrIdentifier == target.path && desc.name == target.name) {
-                        idx = chain.addPlugin(desc);
-                        break;
-                    }
-                }
-            }
-
-            if (idx < 0) {
-                auto& knownPlugins = chain.getKnownPlugins();
-                for (const auto& desc : knownPlugins.getTypes()) {
-                    if (desc.name == target.name) {
-                        idx = chain.addPlugin(desc);
-                        break;
-                    }
-                }
-            }
-
-            if (idx < 0)
-                idx = chain.addPlugin(target.path);
-        }
-
-        if (idx >= 0) {
-            if (target.bypassed)
-                chain.setPluginBypassed(idx, true);
-            if (target.hasState)
-                loaded.push_back({idx, ti});
-        }
-    }
-
-    // Drain rendering for this whole batch of state restores. Earlier synchronous
-    // remove/add operations have their own scopes, so this slow path is not one
-    // atomic whole-chain transaction. New callbacks emit silence during this scope.
-    if (!loaded.empty()) {
-        const VSTChain::ScopedProcessingSuspension suspension(chain);
-        for (auto& lp : loaded) {
-            if (auto* loadedSlot = chain.getPluginSlot(lp.idx)) {
-                // Use getProcessor() to handle both built-in and VST processors
-                if (auto* proc = loadedSlot->getProcessor()) {
-                    auto& t = targets[lp.targetIdx];
-                    proc->setStateInformation(
-                        t.stateData.getData(), static_cast<int>(t.stateData.getSize()));
-                }
-            }
-        }
-    }
 }
 
 // Chain-only export/import
@@ -1596,10 +1551,12 @@ bool PresetManager::importChainFromJSON(const juce::String& json)
         return false;
     }
 
+    if (!resolveTargets(targets, chain, true)) return false;
+
     if (isSameChain(targets, chain)) {
         applyFastPath(targets, chain);
-    } else {
-        applySlowPath(targets, chain);
+    } else if (!chain.replaceChainSync(buildLoadRequests(targets))) {
+        return false;
     }
 
     if (!loadedChainMatchesTargets(targets, chain, "importChainFromJSON"))
@@ -1696,9 +1653,8 @@ bool PresetManager::saveSlot(int slotIndex)
         }
     }
 
-    // atomicWriteFile: writes to .tmp, renames original to .bak, renames .tmp to target.
-    // Crash-safe: power failure at any point leaves either the original or .bak intact.
-    // DO NOT replace with file.replaceWithText() that can lose data on crash.
+    // Stage the new slot and keep the previous file as a recovery copy.
+    // If the final move fails, atomicWriteFile attempts to restore the backup.
     bool ok = atomicWriteFile(file, json);
     if (ok) {
         setActiveSlotInternal(slotIndex, "saveSlot");
@@ -1814,6 +1770,11 @@ void PresetManager::loadSlotAsync(int slotIndex, std::function<void(bool)> onCom
         return;
     }
 
+    if (!resolveTargets(targets, chain)) {
+        if (onComplete) onComplete(false);
+        return;
+    }
+
     const juce::String targetSlotName = root->hasProperty("name")
         ? root->getProperty("name").toString()
         : juce::String{};
@@ -1858,7 +1819,7 @@ void PresetManager::loadSlotAsync(int slotIndex, std::function<void(bool)> onCom
             // Structural mismatch: cache has different plugins than file.
             // This happens when plugins were added/removed/moved after the cache
             // was populated. Discard stale cache and fall through to slow path.
-            if (!cachedSlotMatchesTargets(*cached, freshTargets)) {
+            if (!resolveTargets(freshTargets, chain) || !cachedSlotMatchesTargets(*cached, freshTargets)) {
                 Log::audit("PRESET", "Cache stale: cached=" + juce::String(static_cast<int>(cached->entries.size()))
                     + " file=" + juce::String(static_cast<int>(freshTargets.size()))
                     + " - discarding cache, using slow path");
@@ -2350,7 +2311,8 @@ void PresetManager::applyActiveSlotTransactionAsync(
     }
 
     auto targets = parseTargetPlugins(plugins);
-    if (targets.size() != static_cast<size_t>(plugins->size())) {
+    if (targets.size() != static_cast<size_t>(plugins->size())
+        || !resolveTargets(targets, engine_.getVSTChain())) {
         if (onComplete)
             onComplete(false);
         return;
@@ -2408,7 +2370,7 @@ void PresetManager::applyActiveSlotTransactionAsync(
             }
 
             auto& liveChain = engine_.getVSTChain();
-            if (!liveChain.replaceChainWithPreloaded(std::move(prepared), nullptr)) {
+            if (!liveChain.replaceChainWithPreloaded(std::move(prepared), nullptr, "active slot replacement")) {
                 if (!restoreSlotFileFamily(fileSnapshots))
                     Log::warn("PRESET", "Active slot disk rollback was incomplete after swap failure");
                 refreshSlotOccupancyCache();

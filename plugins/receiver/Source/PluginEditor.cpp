@@ -41,12 +41,20 @@ DirectPipeReceiverEditor::DirectPipeReceiverEditor(DirectPipeReceiverProcessor& 
     addAndMakeVisible(bufferLatencyLabel_);
 
     srWarningLabel_.setColour(juce::Label::textColourId, juce::Colour(0xFFCC8844));
-    srWarningLabel_.setFont(juce::Font(10.0f));
+    srWarningLabel_.setFont(juce::Font(11.0f));
+    srWarningLabel_.setComponentID("sampleRateWarning");
     addAndMakeVisible(srWarningLabel_);
 
     multiConsumerLabel_.setColour(juce::Label::textColourId, juce::Colour(0xFFFF4444));
     multiConsumerLabel_.setFont(juce::Font(10.0f, juce::Font::bold));
     addAndMakeVisible(multiConsumerLabel_);
+
+    bufferDiagnosticsLabel_.setComponentID("bufferDiagnostics");
+    bufferDiagnosticsLabel_.setFont(juce::Font(11.0f));
+    bufferDiagnosticsLabel_.setColour(juce::Label::textColourId, juce::Colour(0xFFBBBBCC));
+    bufferDiagnosticsLabel_.setTooltip("This Receiver connection: frames rejected by a full queue, "
+        "short audio callbacks after playback began, and queued frames trimmed to correct clock drift.");
+    addAndMakeVisible(bufferDiagnosticsLabel_);
 
     startTimerHz(10);
 }
@@ -123,21 +131,32 @@ void DirectPipeReceiverEditor::resized()
     y += 26;
     bufferLatencyLabel_.setBounds(bounds.getX() + labelW + 4, y, bounds.getWidth() - labelW - 4, 14);
     y += 16;
-    srWarningLabel_.setBounds(bounds.getX(), y, bounds.getWidth(), 14);
-    y += 16;
+    srWarningLabel_.setBounds(bounds.getX(), y, bounds.getWidth(), 30);
+    y += 32;
     multiConsumerLabel_.setBounds(bounds.getX(), y, bounds.getWidth(), 14);
+    y += 16;
+    bufferDiagnosticsLabel_.setBounds(bounds.getX(), y, bounds.getWidth(), 46);
 }
 
 void DirectPipeReceiverEditor::timerCallback()
 {
+    const auto diagnostics = processor_.getBufferDiagnostics();
+    const auto countText = [](const std::optional<uint64_t>& count) -> juce::String {
+        return count ? juce::String(*count) : juce::String("N/A");
+    };
+    bufferDiagnosticsLabel_.setText("Dropped frames: " + countText(diagnostics.droppedFrames)
+        + "\nShort buffers: " + countText(diagnostics.shortBuffers)
+        + "\nTrimmed frames: " + countText(diagnostics.trimmedFrames), juce::dontSendNotification);
+
     bool connected = processor_.isConnected();
     uint32_t sr = processor_.getSourceSampleRate();
     uint32_t ch = processor_.getSourceChannels();
+    const bool connectionChanged = connected != lastConnected_;
     bool srChanged = sr != lastSampleRate_;
     const auto connectionState = processor_.getConnectionState();
     const bool connectionStateChanged = connectionState != lastConnectionState_;
 
-    if (connected != lastConnected_ || srChanged || ch != lastChannels_ || connectionStateChanged) {
+    if (connectionChanged || srChanged || ch != lastChannels_ || connectionStateChanged) {
         lastConnectionState_ = connectionState;
         lastConnected_ = connected;
         lastSampleRate_ = sr;
@@ -149,7 +168,8 @@ void DirectPipeReceiverEditor::timerCallback()
     // Before preparation that rate can be zero; source rate can be unknown offline.
     int bufIdx = bufferCombo_.getSelectedItemIndex();
     uint32_t hostSr = static_cast<uint32_t>(processor_.getSampleRate());
-    if (bufIdx != lastBufferIdx_ || srChanged || hostSr != lastHostSr_) {
+    const bool hostRateChanged = hostSr != lastHostSr_;
+    if (bufIdx != lastBufferIdx_ || srChanged || hostRateChanged) {
         lastBufferIdx_ = bufIdx;
         lastHostSr_ = hostSr;
         uint32_t samples = processor_.getTargetFillFrames();
@@ -186,13 +206,11 @@ void DirectPipeReceiverEditor::timerCallback()
             multiConsumerLabel_.setText("", juce::dontSendNotification);
     }
 
-    // SR mismatch warning (source vs host)
-    bool mismatch = connected && sr > 0 && hostSr > 0 && sr != hostSr;
-    if (mismatch != lastSrMismatch_) {
-        lastSrMismatch_ = mismatch;
-        if (mismatch)
+    if (connectionChanged || srChanged || hostRateChanged) {
+        if (connected && sr > 0 && hostSr > 0 && sr != hostSr)
             srWarningLabel_.setText(
-                "SR mismatch: " + juce::String(sr) + " vs " + juce::String(hostSr),
+                "DirectPipe " + juce::String(sr) + " Hz / Host " + juce::String(hostSr)
+                    + " Hz\nSet both to the same sample rate.",
                 juce::dontSendNotification);
         else
             srWarningLabel_.setText("", juce::dontSendNotification);

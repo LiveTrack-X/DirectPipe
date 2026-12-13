@@ -23,6 +23,7 @@
 
 #include "PluginPreloadCache.h"
 #include "PluginLoadHelper.h"
+#include "PresetPluginResolution.h"
 
 #if JUCE_WINDOWS
  #include <windows.h>  // PeekMessage / DispatchMessage for safe message-thread joins
@@ -94,8 +95,8 @@ bool PluginPreloadCache::isCached(int slotIndex, double currentSR, int currentBS
     return it->second->sampleRate == currentSR && it->second->blockSize == currentBS;
 }
 
-// ─── Background Preload Thread ──────────────────────────────────────
-// BG 스레드에서 실행 — Message thread 아님
+// ─── Slot preload ────────────────────────────────────────────────────
+// 메시지 스레드에서 슬롯 파일과 플러그인 목록을 복사한 뒤 작업자를 시작한다.
 // WARNING: Windows에서 COM STA 초기화 필수 (CoInitializeEx)
 // SharedState::slotVersions: 프리로드 시작 시 캡처, 완료 시 재확인 (중간에 invalidate되면 폐기)
 // SharedState::preloadGeneration: 전체 프리로드 세션 카운터 (새 요청이 이전 요청을 대체)
@@ -112,7 +113,7 @@ void PluginPreloadCache::preloadAllSlots(
     auto state = state_;
 
     // Generation counter: each invocation gets a unique generation.
-    // Old threads detect they've been superseded and exit immediately.
+    // An older worker discards stale results when it next checks its generation.
     // Do NOT reset cancelPreload here — old threads still need to see it.
     auto myGeneration = state->preloadGeneration.fetch_add(1) + 1;
 
@@ -120,7 +121,7 @@ void PluginPreloadCache::preloadAllSlots(
     // Already-cached slots with matching SR/BS are reused (skip re-creation).
     // Only consumed slots (via take()) need re-preloading.
 
-    // Read all slot files on message thread (file I/O is fast, JSON parsing is fast)
+    // The message thread reads each slot file. The worker parses the captured JSON.
     struct SlotData {
         int index;
         juce::String json;
@@ -231,30 +232,17 @@ void PluginPreloadCache::preloadAllSlots(
                     entry.hasState = entry.stateData.getSize() > 0;
                 }
 
-                auto descXml = pluginObj->getProperty("descXml").toString();
-                if (descXml.isNotEmpty()) {
-                    if (auto xml = juce::parseXML(descXml)) {
-                        entry.desc.loadFromXml(*xml);
-                    }
-                }
-                if (entry.desc.name.isEmpty()) {
-                    for (const auto& desc : knownTypes) {
-                        if (desc.fileOrIdentifier == entry.path && desc.name == entry.name) {
-                            entry.desc = desc;
-                            break;
-                        }
-                    }
-                }
-                if (entry.desc.name.isEmpty()) {
-                    for (const auto& desc : knownTypes) {
-                        if (desc.name == entry.name) {
-                            entry.desc = desc;
-                            break;
-                        }
-                    }
-                }
+                const auto type = pluginObj->getProperty("type").toString();
+                if (type.isNotEmpty() && type != "vst") continue;
 
-                if (entry.desc.name.isEmpty()) continue;
+                juce::PluginDescription saved;
+                const auto xml = juce::parseXML(pluginObj->getProperty("descXml").toString());
+                const auto* description = xml && saved.loadFromXml(*xml) ? &saved : nullptr;
+                const auto resolved = preset_plugin::resolve(description, entry.path, entry.name, knownTypes);
+                if (!resolved) continue;
+                entry.desc = *resolved;
+                entry.path = resolved->fileOrIdentifier;
+                entry.name = resolved->name;
 
                 juce::String error;
                 try {
@@ -280,6 +268,12 @@ void PluginPreloadCache::preloadAllSlots(
                 if (!cachedSlot->entries.empty())
                     pendingDestroy.push_back(std::move(cachedSlot));
                 break;
+            }
+
+            if (cachedSlot->entries.size() != static_cast<size_t>(pluginsArray->size())) {
+                if (!cachedSlot->entries.empty())
+                    pendingDestroy.push_back(std::move(cachedSlot));
+                continue;
             }
 
             if (!cachedSlot->entries.empty()) {

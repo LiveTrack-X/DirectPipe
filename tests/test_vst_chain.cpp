@@ -4,6 +4,7 @@
 #include <JuceHeader.h>
 #include <gtest/gtest.h>
 #include "Audio/VSTChain.h"
+#include "UI/PluginChainEditor.h"
 #include <atomic>
 #include <condition_variable>
 #include <chrono>
@@ -16,6 +17,34 @@
 #endif
 
 using namespace directpipe;
+
+namespace {
+// Press the production button directly, while the test controls the later dialog result.
+void clickRemoval(PluginChainEditor& editor, int index, bool fromRow)
+{
+    std::unique_ptr<juce::Component> row;
+    auto* parent = static_cast<juce::Component*>(&editor);
+    if (fromRow) {
+        row.reset(editor.refreshComponentForRow(index, false, nullptr));
+        ASSERT_NE(row, nullptr);
+        parent = row.get();
+    } else {
+        juce::ListBox* list = nullptr;
+        for (auto* child : editor.getChildren())
+            if (auto* candidate = dynamic_cast<juce::ListBox*>(child)) list = candidate;
+        ASSERT_NE(list, nullptr);
+        list->selectRow(index);
+    }
+    for (auto* child : parent->getChildren()) {
+        auto* button = dynamic_cast<juce::TextButton*>(child);
+        if (button && button->getButtonText() == (fromRow ? "X" : "Remove")) {
+            button->onClick();
+            return;
+        }
+    }
+    FAIL() << "Remove button not found";
+}
+} // namespace
 
 namespace {
 // Exercise the real VSTChain/AudioProcessorGraph path with a deterministic
@@ -376,6 +405,119 @@ TEST_F(VSTChainTest, SuspendedStateRestoreCannotOverlapProcessing)
     EXPECT_FLOAT_EQ(buffer.getMagnitude(0, 512), 0.0f);
 }
 
+TEST_F(VSTChainTest, PreloadedPresetReportsFramesSilencedDuringRestore)
+{
+    juce::TemporaryFile logFile(".log");
+    juce::FileLogger logger(logFile.getFile(), "Preset gap");
+    auto* previous = juce::Logger::getCurrentLogger();
+    juce::Logger::setCurrentLogger(&logger);
+    const juce::ScopeGuard restoreLogger{[previous] { juce::Logger::setCurrentLogger(previous); }};
+
+    auto plugin = std::make_unique<SuspensionProbePlugin>();
+    plugin->onRestore = [&] {
+        // Two callbacks of different lengths; stereo must not double the frame count.
+        for (const int size : {64, 128}) {
+            juce::AudioBuffer<float> buffer(2, size);
+            renderProbeBlock(*chain_, buffer);
+            EXPECT_FLOAT_EQ(buffer.getMagnitude(0, size), 0.0f);
+        }
+    };
+    VSTChain::PreloadedPlugin entry;
+    entry.request.name = "SuspensionProbe";
+    entry.request.hasState = true;
+    entry.request.stateData.append("x", 1);
+    entry.instance = std::move(plugin);
+    std::vector<VSTChain::PreloadedPlugin> entries;
+    entries.push_back(std::move(entry));
+    ASSERT_TRUE(chain_->replaceChainWithPreloaded(std::move(entries), nullptr));
+    // The following transition has no callbacks and must start at zero.
+    ASSERT_TRUE(chain_->replaceChainWithPreloaded({}, nullptr));
+    const auto messages = logFile.getFile().loadFileAsString();
+    EXPECT_TRUE(messages.contains("preloaded graph swap: 192 silenced frames (4.000 ms at 48000 Hz)"));
+    EXPECT_TRUE(messages.contains("preloaded graph swap: 0 silenced frames"));
+}
+
+TEST_F(VSTChainTest, PresetGapExcludesDeviceAndManualSuspensionsAcrossSampleRates)
+{
+    juce::TemporaryFile logFile(".log");
+    juce::FileLogger logger(logFile.getFile(), "Preset gap attribution");
+    auto* previous = juce::Logger::getCurrentLogger();
+    juce::Logger::setCurrentLogger(&logger);
+    const juce::ScopeGuard restoreLogger{[previous] { juce::Logger::setCurrentLogger(previous); }};
+
+    const auto renderSilence = [&](int frames) {
+        juce::AudioBuffer<float> block(2, frames);
+        renderProbeBlock(*chain_, block);
+        EXPECT_FLOAT_EQ(block.getMagnitude(0, frames), 0.0f);
+    };
+    {
+        const VSTChain::ScopedPresetGapMeasurement gap(*chain_, "preset with device restart");
+        {
+            const VSTChain::ScopedProcessingSuspension outer(*chain_);
+            const VSTChain::ScopedProcessingSuspension nested(*chain_);
+            renderSilence(48);
+        }
+
+        // A device lifecycle thread owns its own closed gate between preset stages.
+        std::thread device([&] {
+            const VSTChain::ScopedProcessingSuspension lifecycle(*chain_);
+            chain_->releaseResources();
+            renderSilence(256);
+        });
+        device.join();
+        chain_->prepareToPlay(96000.0, 512);
+
+        chain_->suspendProcessing(true);
+        {
+            const VSTChain::ScopedProcessingSuspension alreadySuspended(*chain_);
+            renderSilence(128);
+        }
+        chain_->suspendProcessing(false);
+        {
+            const VSTChain::ScopedProcessingSuspension resumedPreset(*chain_);
+            renderSilence(96);
+        }
+    }
+    EXPECT_TRUE(logFile.getFile().loadFileAsString().contains(
+        "preset with device restart: 144 silenced frames (2.000 ms)"));
+}
+
+TEST_F(VSTChainTest, ReopenBeforeSilenceCommitRendersTheBlockAndReportsZeroGap)
+{
+    auto* probe = addProbe();
+    juce::TemporaryFile logFile(".log");
+    juce::FileLogger logger(logFile.getFile(), "Preset reopen");
+    auto* previous = juce::Logger::getCurrentLogger();
+    juce::Logger::setCurrentLogger(&logger);
+    const juce::ScopeGuard restoreLogger{[previous] { juce::Logger::setCurrentLogger(previous); }};
+
+    juce::WaitableEvent sawClosed, continueCallback;
+    chain_->setBeforeSilenceCommitForTest([&] {
+        sawClosed.signal();
+        continueCallback.wait();
+    });
+
+    juce::AudioBuffer<float> block(2, 128);
+    std::thread audio;
+    {
+        const VSTChain::ScopedPresetGapMeasurement gap(*chain_, "reopened before commit");
+        const VSTChain::ScopedProcessingSuspension suspension(*chain_);
+        audio = std::thread([&] {
+            for (int channel = 0; channel < block.getNumChannels(); ++channel)
+                juce::FloatVectorOperations::fill(block.getWritePointer(channel), 0.5f, block.getNumSamples());
+            chain_->processBlock(block, block.getNumSamples());
+        });
+        EXPECT_TRUE(sawClosed.wait(2000));
+    }
+    continueCallback.signal();
+    audio.join();
+    chain_->setBeforeSilenceCommitForTest({});
+
+    EXPECT_EQ(probe->processCalls.load(), 1);
+    EXPECT_FLOAT_EQ(block.getSample(0, 0), 0.25f);
+    EXPECT_TRUE(logFile.getFile().loadFileAsString().contains("reopened before commit: 0 silenced frames"));
+}
+
 TEST_F(VSTChainTest, SuspensionDrainsAlreadyRunningCallbackBeforeStateRestore)
 {
     auto* probe = addProbe();
@@ -542,6 +684,67 @@ TEST_F(VSTChainTest, FailedStagedSwapResumesOldAudio)
 TEST_F(VSTChainTest, InitialEmpty) {
     EXPECT_EQ(chain_->getPluginCount(), 0);
     EXPECT_FLOAT_EQ(chain_->getPluginParameterDefault(0, 0), 0.0f);
+}
+
+TEST_F(VSTChainTest, BothRemoveButtonsFollowSelectedInstanceAcrossReorderAndRespectCancel) {
+    PluginChainEditor editor(*chain_);
+    std::function<void(int)> respond;
+    editor.showRemoveConfirmationForTest = [&](auto callback) { respond = std::move(callback); };
+    for (const bool fromRow : {false, true}) {
+        SCOPED_TRACE(fromRow ? "row" : "toolbar");
+        addBuiltin(PluginSlot::Type::BuiltinFilter);
+        addBuiltin(PluginSlot::Type::BuiltinFilter);
+        const auto first = chain_->getPluginSlot(0)->instanceId;
+        const auto selected = chain_->getPluginSlot(1)->instanceId;
+        ASSERT_NE(first, selected);
+        respond = {};
+        ASSERT_NO_FATAL_FAILURE(clickRemoval(editor, 1, fromRow));
+        ASSERT_TRUE(respond);
+        ASSERT_TRUE(chain_->movePlugin(PluginIndex{1}, PluginIndex{0}));
+        respond(0);
+        ASSERT_EQ(chain_->getPluginCount(), 2);
+        EXPECT_EQ(chain_->getPluginSlot(0)->instanceId, selected);
+        respond = {};
+        ASSERT_NO_FATAL_FAILURE(clickRemoval(editor, 0, fromRow));
+        ASSERT_TRUE(respond);
+        ASSERT_TRUE(chain_->movePlugin(PluginIndex{0}, PluginIndex{1}));
+        respond(1);
+        ASSERT_EQ(chain_->getPluginCount(), 1);
+        EXPECT_EQ(chain_->getPluginSlot(0)->instanceId, first);
+        ASSERT_TRUE(chain_->removePlugin(0));
+    }
+}
+
+TEST_F(VSTChainTest, DelayedRemovalIgnoresNewGraphReusingOldNodeId) {
+    addBuiltin(PluginSlot::Type::BuiltinFilter);
+    const auto oldNode = chain_->getPluginSlot(0)->nodeId;
+    const auto oldInstance = chain_->getPluginSlot(0)->instanceId;
+    PluginChainEditor editor(*chain_);
+    std::vector<std::function<void(int)>> replies;
+    editor.showRemoveConfirmationForTest = [&](auto callback) { replies.push_back(std::move(callback)); };
+    ASSERT_NO_FATAL_FAILURE(clickRemoval(editor, 0, true));
+    ASSERT_NO_FATAL_FAILURE(clickRemoval(editor, 0, false));
+    ASSERT_EQ(replies.size(), 2u);
+
+    // A fresh JUCE graph assigns node IDs from the beginning. Exercise a real
+    // reused ID without modifying either slot's reported identity.
+    ASSERT_TRUE(chain_->replaceChainWithPreloaded({}, nullptr));
+    chain_->releaseResources();
+    chain_->graph_ = std::make_unique<juce::AudioProcessorGraph>();
+    chain_->prepareToPlay(48000, 512);
+    VSTChain::PreloadedPlugin filter;
+    filter.request.builtinType = PluginSlot::Type::BuiltinFilter;
+    std::vector<VSTChain::PreloadedPlugin> replacement;
+    replacement.push_back(std::move(filter));
+    ASSERT_TRUE(chain_->replaceChainWithPreloaded(std::move(replacement), nullptr));
+    const auto replacementId = chain_->getPluginSlot(0)->instanceId;
+    ASSERT_EQ(chain_->getPluginSlot(0)->nodeId, oldNode);
+    ASSERT_NE(replacementId, oldInstance);
+    for (auto& respond : replies) {
+        respond(1);
+        ASSERT_EQ(chain_->getPluginCount(), 1);
+        EXPECT_EQ(chain_->getPluginSlot(0)->instanceId, replacementId);
+    }
 }
 
 // Test 2: addBuiltinProcessor adds a BuiltinFilter and count becomes 1

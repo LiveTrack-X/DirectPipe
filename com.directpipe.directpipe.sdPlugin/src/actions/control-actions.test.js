@@ -50,6 +50,7 @@ delete require.cache[require.resolve("./plugin-param")];
 delete require.cache[require.resolve("./volume-control")];
 const { PluginParamAction } = require("./plugin-param");
 const { VolumeControlAction } = require("./volume-control");
+const { PerformanceMonitorAction } = require("./performance-monitor");
 
 const liveTimers = new Set();
 
@@ -109,6 +110,17 @@ after(() => {
         require.cache[hostApiModulePath] = originalHostApiModule;
     else
         delete require.cache[hostApiModulePath];
+});
+
+test("performance key and dial distinguish unavailable XRuns from zero and positive counts", () => {
+    const action = createSdkAction("perf-xruns");
+    const instance = new PerformanceMonitorAction();
+    for (const [value, label] of [[undefined, "N/A"], [-1, "N/A"], [0, "0"], [3, "3"], [-1, "N/A"]]) {
+        currentState = { data: { xrun_count: value } };
+        instance.onWillAppear(event(action, { displayMode: "all" }));
+        assert.equal(action.titles.at(-1).split("\n").at(-1), `XR:${label}`);
+        assert.ok(action.feedback.at(-1).value.endsWith(`XR:${label}`));
+    }
 });
 
 test("plugin parameter display and first rotation use the host value", async () => {

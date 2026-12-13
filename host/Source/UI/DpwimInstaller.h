@@ -29,6 +29,8 @@ Outcome installedCopy(const juce::File& root, const BundleInspector& inspector =
 Outcome installArchive(const juce::File& root, const Release& release,
                        const juce::MemoryBlock& archive, const std::atomic<bool>& cancel,
                        const BundleInspector& inspector = inspectBundle);
+/** Resolve GitHub's latest non-draft, non-prerelease Windows x64 VST3.
+    Compare with the managed copy only. Scanning and chain changes are separate UI actions. */
 Outcome installLatest(const juce::File& root, const Fetch& fetch,
                       const std::atomic<bool>& cancel,
                       const BundleInspector& inspector = inspectBundle);

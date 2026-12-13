@@ -638,6 +638,17 @@ TEST_F(StateSerializationTest, StateContainsAudioParams) {
     EXPECT_EQ(static_cast<int>(data->getProperty("channel_mode")), 2);
 }
 
+TEST_F(StateSerializationTest, XRunCountDistinguishesUnavailableFromZero) {
+    EXPECT_EQ(broadcaster->getState().xrunCount, -1);
+    for (const int count : { -1, 0, 3, -1 }) {
+        broadcaster->updateState([count](AppState& state) { state.xrunCount = count; });
+        const auto parsed = juce::JSON::parse(juce::String(broadcaster->toJSON()));
+        const auto value = parsed.getProperty("data", {}).getProperty("xrun_count", {});
+        ASSERT_TRUE(value.isInt() || value.isInt64());
+        EXPECT_EQ(static_cast<int>(value), count);
+    }
+}
+
 TEST_F(StateSerializationTest, AudioRunningSerializesTypedActualStateInsteadOfSampleRateDefaults) {
     for (const bool running : {false, true, false}) {
         broadcaster->updateState([running](AppState& state) {

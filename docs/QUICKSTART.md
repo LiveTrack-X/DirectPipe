@@ -1,13 +1,13 @@
 # Quick Start: USB 마이크 설정 가이드 / USB Mic Setup Guide
 
-> **4.5.2 정식 릴리스 / Version 4.5.2 released:** 본체와 Receiver를 함께 갱신하세요. 4.4.0에서
+> **DirectPipe 4.5.3** 본체와 Receiver를 함께 갱신하세요. 4.4.0에서
 > 도입한 독립 다중 Receiver는 유지됩니다. 첫 갱신에는 현재 설치된 구형
 > 업데이터가 사용되므로, 구형 본체 전용 갱신이나 수동 교체 뒤에는
 > **Settings > Update Receiver...**에서 Receiver도 확인하세요.
 > / Update the host and Receiver together. Independent reception from 4.4.0
 > remains available. The first upgrade uses your installed older updater; after
 > an older host-only or manual update, review **Settings > Update Receiver...**.
-> 소프트웨어 검증과 미확인 범위: [4.5.2 검증 / Verification](RELEASE_4_5_2.md).
+> 소프트웨어 검증과 미확인 범위: [4.5.3 검증 / Verification](RELEASE_4_5_3.md).
 
 > USB 마이크 사용자를 위한 5분 온보딩 가이드. 자세한 내용은 [User Guide](USER_GUIDE.md) 참조.
 >
@@ -157,18 +157,18 @@ USB 마이크 → DirectPipe → 가상 케이블 / Virtual Cable
 4. DirectPipe와 OBS의 샘플레이트를 같게 설정하고 Receiver 연결 상태를 확인합니다.
    / Match the host and OBS sample rates and check the Receiver connection status.
 
-공개 4.5.2 본체와 Receiver는 4.4.0에서 도입한 최대 8개의 독립 수신을 유지합니다.
-구형 본체에 연결한 새 Receiver의 `Connected (v1)`은 기존 단일 수신 제한을 뜻합니다.
+본체와 Receiver가 모두 독립 수신을 지원하면(4.4.0부터) 같은 처리 음성을 최대 8곳에서 받을 수 있습니다.
+`Connected (v1)`이 표시되면 기존 단일 수신 연결이므로 해당 연결에는 Receiver 하나만 사용하세요.
 Windows의 기존 Receiver는 **Settings > Update Receiver...**에서 경로·버전을 확인하고
 갱신할 수 있습니다. 사용 중인 OBS는 직접 종료한 뒤 **Retry**, 또는 **Later**를 선택합니다.
-/ Matching current host/Receiver versions retain eight independent receivers of the same processed
-stream. `Connected (v1)` on an older host retains its single-reader restriction.
+/ When both DirectPipe and Receiver support independent connections (introduced in 4.4.0),
+up to eight Receivers can receive the same processed audio. If the editor shows `Connected (v1)`, use only one Receiver on that legacy connection.
 Windows **Settings > Update Receiver...** previews existing copies; close OBS
 manually before **Retry**, or choose **Later**. Online upkeep follows public releases.
 
-새 4.5.2 Receiver의 버퍼 기본값은 Medium(1024)이며 기존 프로젝트의 저장된 선택은
-유지됩니다. / New 4.5.2 Receivers default to Medium (1024); existing project choices
-are preserved. Match sample rates; Receiver buffering is additional to host DSP delay.
+4.5.2부터 새 Receiver는 **Medium**(1024프레임)으로 시작하며 기존 프로젝트를 열면 저장한 버퍼를 복원합니다.
+48 kHz에서 Medium의 보고 지연은 21.33 ms이며 DirectPipe의 DSP 지연에 추가됩니다.
+/ Since 4.5.2, new Receivers start at **Medium** (1,024 frames). Opening an existing project restores its saved buffer choice. At 48 kHz, Medium adds 21.33 ms of reported buffering to DirectPipe’s DSP latency.
 
 > 플랫폼별 Receiver 설치 경로 상세: [플랫폼 가이드 — Receiver 설치](PLATFORM_GUIDE.md#receiver-설치--receiver-installation)
 
@@ -274,4 +274,4 @@ DirectPipe stays in the system tray (Windows/Linux) or menu bar (macOS). The X b
 | ASIO 저지연 설정 (Windows) / ASIO low-latency (Windows) | [User Guide — 드라이버 선택](USER_GUIDE.md#드라이버-선택-가이드--driver-selection-guide) |
 | 소리 안 남 / No audio | [User Guide — 문제 해결](USER_GUIDE.md#문제-해결--troubleshooting) |
 
-Windows 앱 소리를 합치려면 Built-in 바로 아래의 `Install DPWIM...`으로 별도 VST3를 설치·업데이트하고, Open Plugin List에서 스캔·추가합니다. Auto에는 포함되지 않습니다. [설치와 사용법](DPWIM_WINDOWS_SETUP.md).
+Windows 앱 소리를 합치려면 Built-in 바로 아래의 DPWIM 메뉴를 사용하세요. 4.5.2의 메뉴명은 `Install DPWIM...`, 4.5.3의 메뉴명은 `Install DPWIM / Check for Updates...`입니다. 설치 후 Open Plugin List에서 별도 VST3를 스캔해 체인에 추가합니다. Auto에는 포함되지 않습니다. [설치와 사용법](DPWIM_WINDOWS_SETUP.md).

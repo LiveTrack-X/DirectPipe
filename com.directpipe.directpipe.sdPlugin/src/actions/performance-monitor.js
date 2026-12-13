@@ -79,6 +79,7 @@ class PerformanceMonitorAction extends SingletonAction {
         if (!state?.data) return;
         const d = state.data;
         const show = settings.displayMode || "all";
+        const xruns = Number.isInteger(d.xrun_count) && d.xrun_count >= 0 ? d.xrun_count : "N/A";
 
         let title;
         if (show === "latency") {
@@ -87,13 +88,14 @@ class PerformanceMonitorAction extends SingletonAction {
             title = `CPU ${(d.cpu_percent ?? 0).toFixed(0)}%`;
         } else {
             title = `${(d.latency_ms ?? 0).toFixed(1)}ms\nCPU ${(d.cpu_percent ?? 0).toFixed(0)}%`;
-            if (d.xrun_count > 0) title += `\nXR:${d.xrun_count}`;
+            title += `\nXR:${xruns}`;
         }
         let feedback;
         if (typeof action.setFeedback === "function") {
             feedback = {
                 title: `${d.sample_rate ?? 48000}Hz / ${d.buffer_size ?? 480}`,
-                value: `${(d.latency_ms ?? 0).toFixed(1)}ms  CPU ${(d.cpu_percent ?? 0).toFixed(0)}%`,
+                value: `${(d.latency_ms ?? 0).toFixed(1)}ms  CPU ${(d.cpu_percent ?? 0).toFixed(0)}%`
+                    + (show === "all" ? `  XR:${xruns}` : ""),
                 indicator: { value: Math.min(100, Math.round(d.cpu_percent ?? 0)), enabled: true },
             };
         }

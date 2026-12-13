@@ -10,7 +10,7 @@
  * simultaneously (normal + portable mode).
  *
  * Windows:  Named Mutexes (DirectPipe_NormalRunning, DirectPipe_ExternalControl)
- * macOS/Linux:  JUCE InterProcessLock (file-based flock)
+ * macOS/Linux:  JUCE InterProcessLock (POSIX file record locks)
  */
 #pragma once
 

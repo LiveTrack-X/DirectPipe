@@ -17,6 +17,10 @@
 #include <atomic>
 #include <thread>
 #include <chrono>
+#if defined(_WIN32)
+ #include <JuceHeader.h>
+ #include <windows.h>
+#endif
 
 using namespace directpipe;
 
@@ -386,12 +390,21 @@ TEST_F(ActionDispatcherTest, AllActionTypesCanBeDispatched) {
 // ─── Thread Safety Tests ────────────────────────────────────────────
 
 TEST_F(ActionDispatcherTest, ConcurrentDispatchFromMultipleThreads) {
-    // dispatch() uses callAsync for off-thread callers, which requires a running
-    // JUCE message loop. GTest doesn't provide one, so async events are never
-    // delivered. On macOS this also SEGFAULTs (no Cocoa run loop).
-    GTEST_SKIP() << "Requires JUCE message loop (not available in GTest)";
-
-    MockActionListener listener;
+#if !defined(_WIN32)
+    GTEST_SKIP() << "This test pumps the Windows JUCE message queue";
+#else
+    juce::ScopedJuceInitialiser_GUI init;
+    ASSERT_TRUE(juce::MessageManager::getInstance()->isThisTheMessageThread());
+    struct QueuedListener : MockActionListener {
+        void onAction(const ActionEvent& event) override {
+            if (!juce::MessageManager::getInstance()->isThisTheMessageThread()) {
+                offThread.store(true);
+                return;
+            }
+            MockActionListener::onAction(event);
+        }
+        std::atomic<bool> offThread{false};
+    } listener;
     dispatcher->addListener(&listener);
 
     constexpr int kThreads = 4;
@@ -421,8 +434,28 @@ TEST_F(ActionDispatcherTest, ConcurrentDispatchFromMultipleThreads) {
         t.join();
     }
 
-    EXPECT_EQ(listener.events.size(),
-              static_cast<size_t>(kThreads * kDispatchesPerThread));
+    constexpr int expected = kThreads * kDispatchesPerThread;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (listener.events.size() < expected && std::chrono::steady_clock::now() < deadline) {
+        MSG message{};
+        if (PeekMessage(&message, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&message);
+            DispatchMessage(&message);
+        } else {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+    dispatcher->removeListener(&listener);
+    EXPECT_FALSE(listener.offThread.load());
+    ASSERT_EQ(listener.events.size(), static_cast<size_t>(expected));
+    std::vector<int> received(expected);
+    for (const auto& event : listener.events) {
+        ASSERT_EQ(event.action, Action::PluginBypass);
+        ASSERT_GE(event.intParam, 0);
+        ASSERT_LT(event.intParam, expected);
+        EXPECT_EQ(++received[static_cast<size_t>(event.intParam)], 1);
+    }
+#endif
 }
 
 // ─── Additional Coverage ─────────────────────────────────────────────
@@ -697,6 +730,7 @@ TEST(HttpApiServerTest, PerformanceLatencyIncludesActiveChainPDC)
 
     const auto parsed = juce::JSON::parse(juce::String(body));
     ASSERT_TRUE(parsed.isObject());
+    EXPECT_EQ(static_cast<int>(parsed.getProperty("xrunCount", 0)), -1);
     EXPECT_NEAR(static_cast<double>(
                     parsed.getDynamicObject()->getProperty("latencyMs")),
                 50.0, 0.01);  // 20 ms device I/O + 30 ms RNNoise PDC.

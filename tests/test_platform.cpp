@@ -37,6 +37,7 @@ protected:
     }
 
     void TearDown() override {
+        Platform::releaseExternalControlPriority();
         restoreAutoStartRegistry();
     }
 
@@ -197,12 +198,21 @@ TEST_F(PlatformTest, MultiInstanceAcquire) {
 
 TEST_F(PlatformTest, MultiInstanceAlreadyHeld) {
     int first = Platform::acquireExternalControlPriority(false);
+#if JUCE_WINDOWS && defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
+    ASSERT_EQ(first, 1);
+    EXPECT_EQ(Platform::acquireExternalControlPriority(false), -1);
+    EXPECT_EQ(Platform::acquireExternalControlPriority(true), 0);
+    Platform::releaseExternalControlPriority();
+    EXPECT_EQ(Platform::acquireExternalControlPriority(true), 1);
+    EXPECT_EQ(Platform::acquireExternalControlPriority(false), -1);
+#else
     if (first != 1) {
         GTEST_SKIP() << "Could not acquire lock for test";
     }
     int second = Platform::acquireExternalControlPriority(false);
     (void)second;
     SUCCEED();
+#endif
 }
 
 #if JUCE_WINDOWS && defined(DIRECTPIPE_ENABLE_TEST_ACCESS)

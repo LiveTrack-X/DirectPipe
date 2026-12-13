@@ -28,6 +28,7 @@
 #include <csignal>
 #endif
 #include "BinaryData.h"
+#include "Audio/PluginScanWorker.h"
 #include "MainComponent.h"
 #include "Control/StateBroadcaster.h"
 #include "Control/Log.h"
@@ -39,129 +40,6 @@
 #include "Platform/AutoStart.h"
 #include "Platform/ProcessPriority.h"
 #include "Platform/MultiInstanceLock.h"
-
-// ============================================================================
-// Out-of-process plugin scanner mode
-// When launched with "--scan <searchPaths> <outputFile> <pedalFile>",
-// DirectPipe acts as a headless scanner process.
-// If a bad plugin crashes the scanner, only this child process dies.
-// ============================================================================
-
-static int runScannerMode(const juce::StringArray& args)
-{
-    // args: --scan <searchPaths(;-separated)> <outputXmlFile> <pedalFile> [<blacklistFile>]
-    // The blacklistFile is optional and contains accumulated crashed plugin paths.
-
-    auto logDir = directpipe::ControlMappingStore::getConfigDirectory();
-    logDir.createDirectory();
-    auto logFile = logDir.getChildFile("scanner-log.txt");
-
-    logFile.replaceWithText("Scanner child process started at "
-        + juce::Time::getCurrentTime().toString(true, true) + "\n");
-    logFile.appendText("Args count: " + juce::String(args.size()) + "\n");
-    for (int i = 0; i < args.size(); ++i)
-        logFile.appendText("  [" + juce::String(i) + "] " + args[i] + "\n");
-
-    if (args.size() < 4) {
-        logFile.appendText("ERROR: Not enough arguments\n");
-        return 1;
-    }
-
-    // JUCE's fromTokens(commandLine, true) preserves quote characters inside
-    // the token strings.  Strip them so file paths are valid.
-    juce::String searchPathsStr = args[1].unquoted();
-    juce::File outputFile(args[2].unquoted());
-    juce::File pedalFile(args[3].unquoted());
-    juce::File blacklistFile;
-    if (args.size() >= 5)
-        blacklistFile = juce::File(args[4].unquoted());
-
-    logFile.appendText("Search paths: " + searchPathsStr + "\n");
-    logFile.appendText("Output file: " + outputFile.getFullPathName() + "\n");
-    logFile.appendText("Pedal file: " + pedalFile.getFullPathName() + "\n");
-    if (blacklistFile != juce::File())
-        logFile.appendText("Blacklist file: " + blacklistFile.getFullPathName() + "\n");
-
-    juce::AudioPluginFormatManager formatManager;
-    formatManager.addDefaultFormats();
-
-    logFile.appendText("Formats registered: " + juce::String(formatManager.getNumFormats()) + "\n");
-    for (int i = 0; i < formatManager.getNumFormats(); ++i)
-        logFile.appendText("  Format: " + formatManager.getFormat(i)->getName() + "\n");
-
-    juce::KnownPluginList pluginList;
-
-    // Load intermediate results from previous child process attempts.
-    // This avoids re-scanning plugins that were already found.
-    if (outputFile.existsAsFile()) {
-        auto xml = juce::parseXML(outputFile);
-        if (xml) {
-            pluginList.recreateFromXml(*xml);
-            logFile.appendText("Loaded " + juce::String(pluginList.getNumTypes())
-                + " previously found plugins from output file\n");
-        }
-    }
-
-    // Load accumulated blacklist (plugins that crashed in prior attempts).
-    // The parent process appends each crashed plugin path to this file.
-    if (blacklistFile != juce::File() && blacklistFile.existsAsFile()) {
-        auto lines = juce::StringArray::fromLines(blacklistFile.loadFileAsString());
-        int blacklisted = 0;
-        for (auto& line : lines) {
-            auto trimmed = line.trim();
-            if (trimmed.isNotEmpty()) {
-                pluginList.addToBlacklist(trimmed);
-                ++blacklisted;
-            }
-        }
-        logFile.appendText("Blacklisted " + juce::String(blacklisted)
-            + " previously crashed plugins\n");
-    }
-
-    juce::FileSearchPath searchPath;
-    for (auto& dir : juce::StringArray::fromTokens(searchPathsStr, ";", ""))
-        searchPath.add(juce::File(dir));
-
-    logFile.appendText("Search path entries: " + juce::String(searchPath.getNumPaths()) + "\n");
-
-    int totalScanned = 0;
-
-    for (int f = 0; f < formatManager.getNumFormats(); ++f) {
-        auto* format = formatManager.getFormat(f);
-        logFile.appendText("Scanning format: " + format->getName() + "\n");
-
-        juce::PluginDirectoryScanner scanner(
-            pluginList, *format, searchPath, true, pedalFile);
-
-        juce::String pluginName;
-        while (scanner.scanNextFile(true, pluginName)) {
-            ++totalScanned;
-            logFile.appendText("  Scanned: " + pluginName + "\n");
-
-            // Save intermediate results after each successful scan.
-            auto xml = pluginList.createXml();
-            if (xml)
-                xml->writeTo(outputFile);
-        }
-
-        logFile.appendText("  Format done. Failed files: "
-            + juce::String(scanner.getFailedFiles().size()) + "\n");
-        for (auto& failed : scanner.getFailedFiles())
-            logFile.appendText("    Failed: " + failed + "\n");
-    }
-
-    // Final write
-    auto xml = pluginList.createXml();
-    if (xml)
-        xml->writeTo(outputFile);
-
-    logFile.appendText("Scan complete. Total scanned: " + juce::String(totalScanned)
-        + ", Found: " + juce::String(pluginList.getNumTypes()) + "\n");
-
-    return 0;
-}
-
-// ============================================================================
 
 class DirectPipeApplication : public juce::JUCEApplication {
 public:
@@ -186,10 +64,10 @@ public:
 
         sessionStartMs_ = juce::Time::getMillisecondCounter();
 
-        // Check for scanner mode (before session header scanner has its own logging)
+        // Handle --scan before normal startup, including full-scan inventory and worker processes.
         if (args.size() >= 1 && args[0] == "--scan") {
             scannerMode_ = true;
-            int result = runScannerMode(args);
+            int result = directpipe::plugin_scan::runScanCommand(args);
             setApplicationReturnValue(result);
             quit();
             return;

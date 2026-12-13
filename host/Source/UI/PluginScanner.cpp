@@ -23,12 +23,94 @@
 
 #include "PluginScanner.h"
 #include "DpwimInstaller.h"
+#include "../Audio/PluginDiscovery.h"
+#include "../Audio/FullPluginScan.h"
 #include "../Control/ControlMapping.h"
+#include <set>
+#include <tuple>
 
 namespace directpipe {
 
+namespace {
+juce::File folderPreferences()
+{
+    return plugin_scan::cacheFile().getSiblingFile("plugin-folders.xml");
+}
+
+// JUCE can report the outer bundle or its Windows binary. Use the bundle
+// for matching only; the original identifier is still needed to load it.
+juce::File dpwimBundle(const juce::PluginDescription& description)
+{
+    if (description.pluginFormatName != "VST3" || description.name != "DirectPipe Windows Input Mixer"
+        || !juce::File::isAbsolutePath(description.fileOrIdentifier))
+        return {};
+    const juce::File file(description.fileOrIdentifier);
+    const auto outer = file.getParentDirectory().getParentDirectory().getParentDirectory();
+    const auto bundle = file == outer.getChildFile("Contents/x86_64-win/DirectPipe Windows Input Mixer.vst3")
+        ? outer : file;
+    return bundle == bundle.getSiblingFile("DirectPipe Windows Input Mixer.vst3") ? bundle : juce::File();
+}
+}
+
+juce::StringArray plugin_scan::loadScanFolders(const juce::File& preferences,
+                                               const juce::StringArray& defaults,
+                                               const juce::File& legacyCache)
+{
+    auto folders = defaults;
+    if (auto xml = juce::parseXML(preferences); xml && xml->hasTagName("SCANFOLDERS")) {
+        for (const auto* item : xml->getChildIterator()) {
+            const auto path = item->getStringAttribute("path");
+            if (!juce::File::isAbsolutePath(path)) continue;
+            if (item->hasTagName("REMOVED")) folders.removeString(path, !juce::File::areFileNamesCaseSensitive());
+            if (item->hasTagName("FOLDER")) folders.addIfNotAlreadyThere(path, !juce::File::areFileNamesCaseSensitive());
+        }
+        return folders;
+    }
+
+    // Older installations only saved plugin paths. Recover their containing
+    // folders without adding the interior of a VST3 bundle as a search root.
+    auto saved = juce::parseXML(legacyCache);
+    if (!saved || !saved->hasTagName("KNOWNPLUGINS") || !saved->getBoolAttribute("scanComplete", true))
+        return folders;
+    juce::FileSearchPath covered;
+    for (const auto& path : defaults) covered.add(juce::File(path));
+    const auto managed = dpwim::managedRoot();
+    if (managed != juce::File()) covered.add(managed);
+    for (const auto* type : saved->getChildWithTagNameIterator("PLUGIN")) {
+        const auto path = type->getStringAttribute("scanModule", type->getStringAttribute("file"));
+        if (!juce::File::isAbsolutePath(path)) continue;
+        const juce::File module(path);
+        if (!module.hasFileExtension("dll;vst;vst3;so;component")) continue;
+        if (covered.isFileInPath(module, true)) continue;
+        auto directory = module.getParentDirectory();
+        if (directory.getParentDirectory().getFileName() == "Contents"
+            && directory.getParentDirectory().getParentDirectory().hasFileExtension("vst3;vst"))
+            directory = directory.getParentDirectory().getParentDirectory().getParentDirectory();
+        if (directory == directory.getParentDirectory()) continue;
+        folders.addIfNotAlreadyThere(directory.getFullPathName(), !juce::File::areFileNamesCaseSensitive());
+        covered.add(directory);
+    }
+    return folders;
+}
+
+bool plugin_scan::saveScanFolders(const juce::File& preferences, const juce::StringArray& folders,
+                                  const juce::StringArray& defaults)
+{
+    // Keep only overrides. A new managed DPWIM installation can change the
+    // default search path between launches.
+    juce::XmlElement xml("SCANFOLDERS");
+    for (const auto& path : folders)
+        if (!defaults.contains(path, !juce::File::areFileNamesCaseSensitive()))
+            xml.createNewChildElement("FOLDER")->setAttribute("path", path);
+    for (const auto& path : defaults)
+        if (!folders.contains(path, !juce::File::areFileNamesCaseSensitive()))
+            xml.createNewChildElement("REMOVED")->setAttribute("path", path);
+    return preferences.getParentDirectory().createDirectory().wasOk() && xml.writeTo(preferences);
+}
+
 void plugin_scan::applyResults(juce::KnownPluginList& cached, const juce::XmlElement& results,
-                                bool targeted, const juce::File& managedDpwimRoot)
+                                bool targeted, const juce::File& managedDpwimRoot,
+                                const juce::XmlElement* previousSnapshot)
 {
     if (!results.hasTagName("KNOWNPLUGINS")) return;
     if (!targeted) {
@@ -38,30 +120,48 @@ void plugin_scan::applyResults(juce::KnownPluginList& cached, const juce::XmlEle
 
     juce::KnownPluginList discovered;
     discovered.recreateFromXml(results);
-    const auto isManagedDpwim = [&managedDpwimRoot](const juce::PluginDescription& description) {
-        return managedDpwimRoot != juce::File()
-            && description.pluginFormatName == "VST3"
-            && description.name == "DirectPipe Windows Input Mixer"
-            && juce::File::isAbsolutePath(description.fileOrIdentifier)
-            && juce::File(description.fileOrIdentifier).isAChildOf(managedDpwimRoot);
-    };
-    const auto managedVersion = [](const juce::PluginDescription& description) {
-        const auto directory = juce::File(description.fileOrIdentifier).getParentDirectory().getFileName();
+    // Replace every class of a scanned module, including classes dropped by
+    // an updated shell. Other modules in a targeted library remain intact.
+    std::set<std::pair<juce::String, juce::String>> touched;
+    for (const auto* entry : results.getChildWithTagNameIterator("MODULE")) {
+        const auto path = entry->getStringAttribute("path");
+        touched.emplace(entry->getStringAttribute("format"), path);
+        cached.removeFromBlacklist(path);
+    }
+    // A JUCE load identifier can point inside its scanned bundle. Include the
+    // previous classes even if the new version no longer exposes any of them.
+    for (const auto* snapshot : {previousSnapshot, &results}) {
+        if (!snapshot) continue;
+        for (const auto* entry : snapshot->getChildWithTagNameIterator("PLUGIN")) {
+            const auto format = entry->getStringAttribute("format");
+            if (touched.count({format, entry->getStringAttribute("scanModule")}) != 0)
+                touched.emplace(format, entry->getStringAttribute("file"));
+        }
+    }
+    for (const auto& description : cached.getTypes())
+        if (touched.count({description.pluginFormatName, description.fileOrIdentifier}) != 0)
+            cached.removeType(description);
+    const auto managedVersion = [&managedDpwimRoot](const juce::PluginDescription& description) {
+        if (managedDpwimRoot == juce::File()) return juce::String();
+        const auto bundle = dpwimBundle(description);
+        if (bundle == juce::File() || bundle.getParentDirectory().getParentDirectory() != managedDpwimRoot)
+            return juce::String();
+        const auto directory = bundle.getParentDirectory().getFileName();
         if (!directory.startsWithChar('v')) return juce::String();
         const auto version = directory.substring(1).upToFirstOccurrenceOf("-", false, false);
         return dpwim::validVersion(version) ? version : juce::String();
     };
     for (const auto& description : discovered.getTypes()) {
-        if (isManagedDpwim(description)) {
-            const auto version = managedVersion(description);
+        const auto version = managedVersion(description);
+        if (version.isNotEmpty()) {
             for (const auto& previous : cached.getTypes()) {
-                if (isManagedDpwim(previous)
-                    && previous.manufacturerName == description.manufacturerName
-                    && previous.uniqueId == description.uniqueId
-                    && previous.deprecatedUid == description.deprecatedUid
-                    && previous.fileOrIdentifier != description.fileOrIdentifier
-                    && version.isNotEmpty() && managedVersion(previous).isNotEmpty()
-                    && dpwim::compareVersions(managedVersion(previous), version) <= 0)
+                if (previous.manufacturerName != description.manufacturerName
+                    || previous.uniqueId != description.uniqueId
+                    || previous.deprecatedUid != description.deprecatedUid
+                    || previous.fileOrIdentifier == description.fileOrIdentifier)
+                    continue;
+                const auto previousVersion = managedVersion(previous);
+                if (previousVersion.isNotEmpty() && dpwim::compareVersions(previousVersion, version) <= 0)
                     cached.removeType(previous);
             }
         }
@@ -69,6 +169,46 @@ void plugin_scan::applyResults(juce::KnownPluginList& cached, const juce::XmlEle
     }
     for (const auto& file : discovered.getBlacklistedFiles())
         cached.addToBlacklist(file);
+}
+
+juce::Result plugin_scan::commitScan(Library& cached, std::uint64_t startRevision, const juce::File& cacheFile,
+                                     const juce::Result& childStatus, const juce::XmlElement* results,
+                                     bool targeted, const juce::File& managedDpwimRoot)
+{
+    if (startRevision != cached.revision)
+        return juce::Result::fail("Library changed during this scan. Scan again");
+    if (childStatus.failed()) return childStatus;
+    if (results == nullptr || !results->hasTagName("KNOWNPLUGINS") || !results->getBoolAttribute("scanComplete"))
+        return juce::Result::fail("Missing or incomplete scanner results");
+
+    juce::KnownPluginList candidate;
+    std::unique_ptr<juce::XmlElement> latest;
+    if (targeted) {
+        // Another scanner window may have published a full scan since this one opened.
+        latest = juce::parseXML(cacheFile);
+        if (latest && latest->hasTagName("KNOWNPLUGINS") && latest->getBoolAttribute("scanComplete", true)) {
+            candidate.recreateFromXml(*latest);
+            // A caller of VSTChain::scanForPlugins can also have runtime-only entries.
+            const auto identity = [](const juce::PluginDescription& type) {
+                return std::make_tuple(type.fileOrIdentifier, type.deprecatedUid, type.uniqueId);
+            };
+            std::set<std::tuple<juce::String, int, int>> onDisk;
+            for (const auto& type : candidate.getTypes()) onDisk.insert(identity(type));
+            for (const auto& type : cached.getTypes())
+                if (onDisk.count(identity(type)) == 0) candidate.addType(type);
+        } else {
+            latest.reset();
+            candidate.recreateFromXml(*cached.createXml());
+        }
+    }
+    applyResults(candidate, *results, targeted, managedDpwimRoot, latest.get());
+    const auto xml = candidate.createXml();
+    mergeDiscoveryIndex(*xml, latest.get(), *results);
+    if (cacheFile.getParentDirectory().createDirectory().failed() || !xml->writeTo(cacheFile))
+        return juce::Result::fail("Could not save the plugin cache");
+    cached.recreateFromXml(*xml);
+    ++cached.revision;
+    return juce::Result::ok();
 }
 
 // ─── DirectoryListModel ──────────────────────────────────────────
@@ -109,7 +249,7 @@ void PluginScannerComponent::PluginTableModel::paintCell(
     if (rowNumber < 0 || rowNumber >= static_cast<int>(owner_.filteredIndices_.size()))
         return;
 
-    auto types = owner_.scannedPlugins_.getTypes();
+    const auto& types = owner_.displayedTypes_;
     int actualIndex = owner_.filteredIndices_[static_cast<size_t>(rowNumber)];
     if (actualIndex < 0 || actualIndex >= types.size()) return;
 
@@ -133,7 +273,7 @@ void PluginScannerComponent::PluginTableModel::cellDoubleClicked(
     if (rowNumber < 0 || rowNumber >= static_cast<int>(owner_.filteredIndices_.size()))
         return;
 
-    auto types = owner_.scannedPlugins_.getTypes();
+    const auto& types = owner_.displayedTypes_;
     int actualIndex = owner_.filteredIndices_[static_cast<size_t>(rowNumber)];
     if (actualIndex >= 0 && actualIndex < types.size()) {
         if (owner_.onPluginSelected)
@@ -143,9 +283,10 @@ void PluginScannerComponent::PluginTableModel::cellDoubleClicked(
 
 // ─── PluginScannerComponent ──────────────────────────────────────
 
-PluginScannerComponent::PluginScannerComponent(VSTChain& vstChain)
+PluginScannerComponent::PluginScannerComponent(VSTChain& vstChain, const juce::File& directoryToScan)
     : juce::Thread("VST Scanner"),
-      vstChain_(vstChain)
+      library_(vstChain.getPluginLibrary()),
+      targetedScan_(directoryToScan != juce::File())
 {
     tableModel_ = std::make_unique<PluginTableModel>(*this);
     dirListModel_ = std::make_unique<DirectoryListModel>(*this);
@@ -173,20 +314,38 @@ PluginScannerComponent::PluginScannerComponent(VSTChain& vstChain)
 
     // Scan button
     scanButton_.setColour(juce::TextButton::buttonColourId, juce::Colour(kAccentColour));
-    scanButton_.onClick = [this] { startScan(); };
+    scanButton_.onClick = [this] {
+        if (!scanning_) return startScan();
+        cancelling_ = true;
+        scanButton_.setEnabled(false);
+        progressLabel_.setText("Cancelling scan...", juce::dontSendNotification);
+        signalThreadShouldExit();
+    };
     addAndMakeVisible(scanButton_);
 
     // Clear cache & rescan button
     clearCacheButton_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFFE05050));
     clearCacheButton_.setColour(juce::TextButton::textColourOnId, juce::Colours::white);
     clearCacheButton_.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
-    clearCacheButton_.onClick = [this] { clearCacheAndRescan(); };
-    addAndMakeVisible(clearCacheButton_);
+    clearCacheButton_.onClick = [this] { beginScan(true); };
+    if (!targetedScan_) addAndMakeVisible(clearCacheButton_);
 
     // Progress label
     progressLabel_.setColour(juce::Label::textColourId, juce::Colour(kTextColour));
     progressLabel_.setFont(juce::Font(12.0f));
     addAndMakeVisible(progressLabel_);
+    skippedFilesButton_.onClick = [this] {
+        juce::PopupMenu menu;
+        menu.addSectionHeader("Retry one skipped plugin");
+        const auto paths = library_->skippedFiles;
+        for (int i = 0; i < paths.size(); ++i) menu.addItem(i + 1, paths[i]);
+        auto self = juce::Component::SafePointer<PluginScannerComponent>(this);
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&skippedFilesButton_),
+            [self, paths](int choice) {
+                if (self && choice > 0 && choice <= paths.size()) self->beginScan(false, paths[choice - 1]);
+            });
+    };
+    addChildComponent(skippedFilesButton_);
 
     // Search box
     searchBox_.setColour(juce::TextEditor::backgroundColourId, juce::Colour(kSurfaceColour));
@@ -218,7 +377,7 @@ PluginScannerComponent::PluginScannerComponent(VSTChain& vstChain)
     addPluginButton_.onClick = [this] {
         int selected = pluginTable_.getSelectedRow();
         if (selected >= 0 && selected < static_cast<int>(filteredIndices_.size()) && onPluginSelected) {
-            auto types = scannedPlugins_.getTypes();
+            const auto& types = displayedTypes_;
             int actualIndex = filteredIndices_[static_cast<size_t>(selected)];
             if (actualIndex >= 0 && actualIndex < types.size())
                 onPluginSelected(types[actualIndex]);
@@ -226,17 +385,25 @@ PluginScannerComponent::PluginScannerComponent(VSTChain& vstChain)
     };
     addAndMakeVisible(addPluginButton_);
 
-    // Set up default directories
-    addDefaultDirectories();
+    if (targetedScan_) {
+        scanDirectories_.add(directoryToScan.getFullPathName());
+        directoryListBox_.updateContent();
+    } else {
+        addDefaultDirectories();
+    }
 
     // Load cached plugin list if available
-    loadCachedPlugins();
+    library_->loadOnce(plugin_scan::cacheFile());
+    scanRevision_ = library_->revision;
+    library_->addChangeListener(this);
+    refreshSkippedFilesButton();
     refreshPluginList();
 }
 
 PluginScannerComponent::~PluginScannerComponent()
 {
     alive_->store(false);
+    library_->removeChangeListener(this);
     if (isThreadRunning()) {
         signalThreadShouldExit();
         waitForThreadToExit(5000);
@@ -246,7 +413,6 @@ PluginScannerComponent::~PluginScannerComponent()
 void PluginScannerComponent::addDefaultDirectories()
 {
     scanDirectories_.clear();
-    targetedScan_ = false;
 
 #if JUCE_WINDOWS
     const auto installedDpwim = dpwim::installedCopy(dpwim::managedRoot());
@@ -283,6 +449,29 @@ void PluginScannerComponent::addDefaultDirectories()
     scanDirectories_.add("/usr/local/lib/lxvst");
 #endif
 
+    defaultDirectories_ = scanDirectories_;
+    scanDirectories_ = plugin_scan::loadScanFolders(folderPreferences(), defaultDirectories_, plugin_scan::cacheFile());
+    directoryListBox_.updateContent();
+}
+
+void PluginScannerComponent::setDirectories(juce::StringArray folders)
+{
+    if (scanning_) return;
+    if (!targetedScan_) {
+        if (scanRevision_ != library_->revision) {
+            scanRevision_ = library_->revision;
+            addDefaultDirectories();
+            progressLabel_.setText("Scan folders refreshed. Please retry the change.", juce::dontSendNotification);
+            return;
+        }
+        if (!plugin_scan::saveScanFolders(folderPreferences(), folders, defaultDirectories_)) {
+            progressLabel_.setText("Could not save scan folders.", juce::dontSendNotification);
+            return;
+        }
+        scanRevision_ = ++library_->revision;
+        library_->sendChangeMessage();
+    }
+    scanDirectories_ = std::move(folders);
     directoryListBox_.updateContent();
 }
 
@@ -295,14 +484,12 @@ void PluginScannerComponent::addCustomDirectory()
     chooser->launchAsync(juce::FileBrowserComponent::openMode |
                          juce::FileBrowserComponent::canSelectDirectories,
                          [safeThis, chooser](const juce::FileChooser& fc) {
-        if (!safeThis) return;
+        if (!safeThis || safeThis->scanning_) return;
         auto result = fc.getResult();
         if (result.isDirectory()) {
-            if (!safeThis->scanDirectories_.contains(result.getFullPathName())) {
-                safeThis->targetedScan_ = false;
-                safeThis->scanDirectories_.add(result.getFullPathName());
-                safeThis->directoryListBox_.updateContent();
-            }
+            auto folders = safeThis->scanDirectories_;
+            if (folders.addIfNotAlreadyThere(result.getFullPathName(), !juce::File::areFileNamesCaseSensitive()))
+                safeThis->setDirectories(std::move(folders));
         }
     });
 }
@@ -311,177 +498,134 @@ void PluginScannerComponent::removeSelectedDirectory()
 {
     int selected = directoryListBox_.getSelectedRow();
     if (selected >= 0 && selected < scanDirectories_.size()) {
-        targetedScan_ = false;
-        scanDirectories_.remove(selected);
-        directoryListBox_.updateContent();
+        auto folders = scanDirectories_;
+        folders.remove(selected);
+        setDirectories(std::move(folders));
     }
-}
-
-void PluginScannerComponent::scanDirectory(const juce::File& directory)
-{
-    if (scanning_ || !directory.isDirectory()) return;
-    targetedScan_ = true;
-    scanDirectories_.clear();
-    scanDirectories_.add(directory.getFullPathName());
-    directoryListBox_.updateContent();
-    startScan();
 }
 
 void PluginScannerComponent::startScan()
 {
+    beginScan(false);
+}
+
+void PluginScannerComponent::beginScan(bool forceFull, const juce::String& retryFile)
+{
     if (scanning_) return;
     if (isThreadRunning()) return;  // Safety: don't start if thread still active
+    if (!targetedScan_ && scanRevision_ != library_->revision) addDefaultDirectories();
+    if (retryFile.isEmpty() && scanDirectories_.isEmpty()) {
+        progressLabel_.setText("Add a folder to scan.", juce::dontSendNotification);
+        return;
+    }
 
     scanning_ = true;
-    scanProgress_ = 0.0;
-    scanButton_.setEnabled(false);
-    scanButton_.setButtonText("Scanning...");
+    cancelling_ = false;
+    scanRevision_ = library_->revision;
+    forceFullScan_ = forceFull;
+    retryFile_ = retryFile;
+    scanButton_.setButtonText("Cancel Scan");
     addDirButton_.setEnabled(false);
     removeDirButton_.setEnabled(false);
     clearCacheButton_.setEnabled(false);
     progressLabel_.setText("Preparing scan...", juce::dontSendNotification);
+    skippedFilesButton_.setVisible(false);
+    resized();
 
-    startThread();
+    if (!startThread()) {
+        scanning_ = false;
+        scanButton_.setButtonText("Scan for Plugins");
+        addDirButton_.setEnabled(true);
+        removeDirButton_.setEnabled(true);
+        clearCacheButton_.setEnabled(true);
+        progressLabel_.setText("Could not start scanner.", juce::dontSendNotification);
+        refreshSkippedFilesButton();
+    }
 }
 
-void PluginScannerComponent::clearCacheAndRescan()
+juce::Result PluginScannerComponent::runSingleScan(const juce::File& exe, const juce::String& roots,
+                                                   const juce::File& output, juce::StringArray& skipped)
 {
-    if (scanning_) return;
-    targetedScan_ = false;
+    const juce::TemporaryFile marker(".marker"), blacklist(".txt");
+    const int maxAttempts = retryFile_.isEmpty() ? 10 : 1;
+    for (int attempt = 1; attempt <= maxAttempts && !threadShouldExit(); ++attempt) {
+        if (!marker.getFile().deleteFile()
+            || (!skipped.isEmpty() && !blacklist.getFile().replaceWithText(skipped.joinIntoString("\n"))))
+            return juce::Result::fail("Could not prepare scanner recovery files");
 
-    // Delete cache file and dead man's pedal
-    auto cacheFile = getCacheFile();
-    auto pedalFile = cacheFile.getSiblingFile("scan-deadmanspedal.txt");
-    auto resultFile = cacheFile.getSiblingFile("scan-result.xml");
+        const auto alive = alive_;
+        juce::MessageManager::callAsync([this, alive, attempt, count = skipped.size()] {
+            if (alive->load() && !cancelling_) progressLabel_.setText("Scanning (attempt " + juce::String(attempt)
+                + ", skipped " + juce::String(count) + ")...", juce::dontSendNotification);
+        });
+        juce::StringArray args{exe.getFullPathName(), "--scan", roots, output.getFullPathName(),
+                               marker.getFile().getFullPathName(), blacklist.getFile().getFullPathName()};
+        if (retryFile_.isNotEmpty()) args.addArray(juce::StringArray{"file", retryFile_});
+        else if (targetedScan_) args.add("directory");
+        else args.addArray(juce::StringArray{"incremental", plugin_scan::cacheFile().getFullPathName()});
 
-    cacheFile.deleteFile();
-    pedalFile.deleteFile();
-    resultFile.deleteFile();
-
-    // Clear in-memory plugin list
-    scannedPlugins_.clear();
-    refreshPluginList();
-
-    progressLabel_.setText("Cache cleared. Starting fresh scan...",
-                           juce::dontSendNotification);
-
-    // Start a fresh scan
-    startScan();
+        juce::ChildProcess scanner;
+        if (!scanner.start(args, 0)) return juce::Result::fail("Could not launch the scanner");
+        const auto start = juce::Time::getMillisecondCounter();
+        while (!scanner.waitForProcessToFinish(50)) {
+            if (threadShouldExit() || juce::Time::getMillisecondCounter() - start >= 300000) {
+                scanner.kill();
+                scanner.waitForProcessToFinish(2000);
+                return juce::Result::fail(threadShouldExit() ? "Scan cancelled" : "Scanner timed out");
+            }
+        }
+        if (threadShouldExit()) break;
+        const auto crashed = plugin_scan::readCrashMarker(marker.getFile());
+        if (crashed.isEmpty())
+            return scanner.getExitCode() == 0 ? juce::Result::ok() : juce::Result::fail("Scanner exited with an error");
+        if (skipped.contains(crashed)) return juce::Result::fail("Scanner could not skip a failed plugin");
+        skipped.add(crashed);
+    }
+    return juce::Result::fail(threadShouldExit() ? "Scan cancelled" : "Scanner retry limit reached");
 }
 
 void PluginScannerComponent::run()
 {
-    const bool targetedScan = targetedScan_;
-    const auto targetedDirectory = targetedScan && scanDirectories_.size() == 1
+    const auto retryFile = retryFile_;
+    const bool targetedScan = targetedScan_ || retryFile.isNotEmpty();
+    const auto targetedDirectory = targetedScan_ && retryFile.isEmpty() && scanDirectories_.size() == 1
         ? juce::File(scanDirectories_[0]) : juce::File();
-    // Out-of-process scanning: launch DirectPipe.exe --scan as a child process.
-    // If a bad plugin crashes the scanner, only the child process dies.
-    // The parent accumulates a blacklist of crashed plugins across retries
-    // so the child can skip ALL previously crashed plugins, not just the last one.
-
-    auto exeFile = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
-    auto exePath = exeFile.getFullPathName();
-
-    juce::String searchPathsStr;
-    for (int i = 0; i < scanDirectories_.size(); ++i) {
-        if (i > 0) searchPathsStr += ";";
-        searchPathsStr += scanDirectories_[i];
+    const auto exe = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
+    const juce::TemporaryFile folderList(".xml");
+    const auto roots = "@" + folderList.getFile().getFullPathName();
+    const juce::TemporaryFile output(".xml");
+    const auto& outputFile = output.getFile();
+    juce::StringArray skippedFiles;
+    bool full = !targetedScan && forceFullScan_;
+    if (!targetedScan && !full) {
+        const auto cache = juce::XmlDocument(plugin_scan::cacheFile()).getDocumentElement(true);
+        full = !cache || !cache->hasTagName("KNOWNPLUGINS") || cache->getIntAttribute("discoveryVersion") != 1;
     }
-
-    auto outputFile = getCacheFile().getSiblingFile("scan-result.xml");
-    auto pedalFile = getCacheFile().getSiblingFile("scan-deadmanspedal.txt");
-    auto blacklistFile = getCacheFile().getSiblingFile("scan-blacklist.txt");
-
-    outputFile.deleteFile();
-    blacklistFile.deleteFile();
-    pedalFile.deleteFile();
-
-    constexpr int maxRetries = 10;
-    int attempt = 0;
-    int badPluginCount = 0;
-    bool lastRunCrashed = false;
-    bool startFailed = false;
-
-    while (attempt < maxRetries && !threadShouldExit()) {
-        ++attempt;
-
-        // After a crash, read the pedal file and accumulate the crashed plugin
-        // into the blacklist file so ALL bad plugins are skipped in subsequent attempts.
-        if (pedalFile.existsAsFile()) {
-            auto crashed = pedalFile.loadFileAsString().trim();
-            if (crashed.isNotEmpty()) {
-                blacklistFile.appendText(crashed + "\n");
-                ++badPluginCount;
-            }
-        }
-
-        auto aliveFlag = alive_;
-        auto* self = this;
-        juce::MessageManager::callAsync([aliveFlag, self, attempt, badPluginCount] {
-            if (!aliveFlag->load()) return;
-            juce::String msg = "Scanning (attempt " + juce::String(attempt) + ")";
-            if (badPluginCount > 0)
-                msg += " - skipped " + juce::String(badPluginCount) + " bad plugin(s)";
-            msg += "...";
-            self->progressLabel_.setText(msg, juce::dontSendNotification);
-        });
-
-        juce::ChildProcess scanner;
-        juce::String cmdLine = "\"" + exePath + "\" --scan "
-            + "\"" + searchPathsStr + "\" "
-            + "\"" + outputFile.getFullPathName() + "\" "
-            + "\"" + pedalFile.getFullPathName() + "\" "
-            + "\"" + blacklistFile.getFullPathName() + "\"";
-
-        if (!scanner.start(cmdLine)) {
-            startFailed = true;
-            break;
-        }
-
-        // Poll with 1-second intervals so we can respond to thread exit signal
-        bool finished = false;
-        for (int elapsed = 0; elapsed < 300000 && !threadShouldExit(); elapsed += 1000) {
-            if (scanner.waitForProcessToFinish(1000)) {
-                finished = true;
-                break;
-            }
-        }
-        auto exitCode = scanner.getExitCode();
-
-        if (!finished)
-            scanner.kill();
-
-        if (threadShouldExit())
-            break;
-
-        // Read intermediate results (saved after each plugin)
-        if (outputFile.existsAsFile()) {
-            auto xmlStr = outputFile.loadFileAsString();
-            if (xmlStr.isNotEmpty()) {
-                auto aliveFlag2 = alive_;
-                auto* self2 = this;
-                juce::MessageManager::callAsync([aliveFlag2, self2, xmlStr, targetedScan] {
-                    if (!aliveFlag2->load()) return;
-                    if (auto parsed = juce::parseXML(xmlStr))
-                        plugin_scan::applyResults(self2->scannedPlugins_, *parsed, targetedScan);
-                    self2->refreshPluginList();
-                });
-            }
-        }
-
-        lastRunCrashed = !finished || exitCode != 0;
-
-        if (!lastRunCrashed)
-            break;
-
-        juce::Thread::sleep(200);
+    auto childStatus = juce::Result::fail("Could not prepare the list of scan folders");
+    if (plugin_scan::saveScanFolders(folderList.getFile(), scanDirectories_, {})) {
+        const auto showProgress = [this, alive = alive_](int done, int total) {
+            juce::MessageManager::callAsync([this, alive, done, total] {
+                if (alive->load() && !cancelling_)
+                    progressLabel_.setText("Scanning " + juce::String(done) + " / " + juce::String(total)
+                        + " modules", juce::dontSendNotification);
+            });
+        };
+        childStatus = full
+            ? plugin_scan::runFullScan(exe, roots, outputFile, {}, skippedFiles, [this] { return threadShouldExit(); },
+                                       plugin_scan::cacheFile(), showProgress)
+            : runSingleScan(exe, roots, outputFile, skippedFiles);
     }
-
-    // Handle last crash's pedal entry
-    if (lastRunCrashed && pedalFile.existsAsFile()) {
-        auto crashed = pedalFile.loadFileAsString().trim();
-        if (crashed.isNotEmpty())
-            ++badPluginCount;
+    if (!alive_->load()) return;
+    if (full) {
+        const auto cacheDir = plugin_scan::cacheFile().getParentDirectory();
+        cacheDir.createDirectory();
+        auto summary = childStatus.getErrorMessage();
+        if (childStatus.wasOk()) {
+            if (auto xml = juce::XmlDocument(outputFile).getDocumentElement(true))
+                summary = xml->getStringAttribute("probed") + " probed, " + xml->getStringAttribute("workers") + " worker(s)";
+        }
+        cacheDir.getChildFile("scanner-log.txt").replaceWithText("Full scan: " + summary + "\nSearch paths: "
+            + scanDirectories_.joinIntoString(";") + "\n");
     }
 
     // Final read
@@ -491,46 +635,78 @@ void PluginScannerComponent::run()
 
     auto aliveFlag3 = alive_;
     auto* self3 = this;
-    juce::MessageManager::callAsync([aliveFlag3, self3, finalXml, lastRunCrashed, startFailed, badPluginCount, targetedScan, targetedDirectory] {
+    juce::MessageManager::callAsync([aliveFlag3, self3, finalXml, childStatus, skippedFiles, targetedScan, targetedDirectory, retryFile] {
         if (!aliveFlag3->load()) return;
-        if (finalXml.isNotEmpty()) {
-            if (auto parsed = juce::parseXML(finalXml))
-                plugin_scan::applyResults(self3->scannedPlugins_, *parsed, targetedScan,
-                    targetedScan && !lastRunCrashed && !startFailed ? dpwim::managedRoot() : juce::File());
+        const auto parsed = juce::parseXML(finalXml);
+        auto status = childStatus;
+        auto& library = *self3->library_;
+        const bool staleScan = self3->scanRevision_ != library.revision;
+        if (self3->cancelling_) status = juce::Result::fail("Scan cancelled");
+        if (status.wasOk() && retryFile.isNotEmpty() && (!parsed || !parsed->getChildByName("PLUGIN")))
+            status = juce::Result::fail("Selected file could not be loaded");
+        const auto result = plugin_scan::commitScan(library, self3->scanRevision_, plugin_scan::cacheFile(),
+            status, parsed.get(), targetedScan, targetedScan ? dpwim::managedRoot() : juce::File());
+        if (result.wasOk()) {
+            if (targetedScan) {
+                for (const auto* entry : parsed->getChildWithTagNameIterator("MODULE"))
+                    library.skippedFiles.removeString(entry->getStringAttribute("path"));
+            } else {
+                library.skippedFiles.clear();
+            }
+        }
+        if (!staleScan && !self3->cancelling_) {
+            for (const auto& skipped : skippedFiles) library.skippedFiles.addIfNotAlreadyThere(skipped);
+            if (parsed)
+                for (const auto* failure : parsed->getChildWithTagNameIterator("FAILED_FILE"))
+                    library.skippedFiles.addIfNotAlreadyThere(failure->getStringAttribute("path"));
+            library.sendChangeMessage();
         }
         self3->refreshPluginList();
-        if (targetedScan && !lastRunCrashed && !startFailed && targetedDirectory != juce::File()) {
+        if (targetedScan && result.wasOk() && targetedDirectory != juce::File()) {
             const auto expectedBundle = targetedDirectory.getChildFile("DirectPipe Windows Input Mixer.vst3");
-            const auto types = self3->scannedPlugins_.getTypes();
+            const auto& types = self3->displayedTypes_;
             for (size_t row = 0; row < self3->filteredIndices_.size(); ++row) {
                 const auto& description = types[self3->filteredIndices_[row]];
-                if (juce::File::isAbsolutePath(description.fileOrIdentifier)
-                    && juce::File(description.fileOrIdentifier) == expectedBundle) {
+                if (dpwimBundle(description) == expectedBundle) {
                     self3->pluginTable_.selectRow(static_cast<int>(row));
                     self3->pluginTable_.scrollToEnsureRowIsOnscreen(static_cast<int>(row));
                     break;
                 }
             }
         }
-        self3->saveCachedPlugins();
-
         self3->scanning_ = false;
+        if (staleScan && !self3->targetedScan_) self3->addDefaultDirectories();
         self3->scanButton_.setEnabled(true);
         self3->scanButton_.setButtonText("Scan for Plugins");
         self3->addDirButton_.setEnabled(true);
         self3->removeDirButton_.setEnabled(true);
         self3->clearCacheButton_.setEnabled(true);
 
-        juce::String statusText;
-        if (startFailed) {
-            statusText = "Error: Failed to launch scanner process";
-        } else {
-            statusText = "Found " + juce::String(self3->scannedPlugins_.getNumTypes()) + " plugins";
-            if (badPluginCount > 0)
-                statusText += " (skipped " + juce::String(badPluginCount) + " bad plugin(s))";
-        }
+        auto statusText = result.failed()
+            ? "Scan incomplete: " + result.getErrorMessage() + ". Previous list kept."
+            : juce::String(library.getNumTypes()) + " plugins in library";
+        self3->scanRevision_ = library.revision;
+        if (result.wasOk() && parsed->getIntAttribute("workers") == 2)
+            statusText += ", 2 scanners";
+        if (result.wasOk() && parsed->getIntAttribute("offline") > 0)
+            statusText += ", " + parsed->getStringAttribute("offline") + " offline";
+        if (self3->cancelling_)
+            statusText = "Scan cancelled. Previous list kept.";
+        else if (staleScan)
+            statusText = result.getErrorMessage() + ".";
+        else if (result.wasOk() && !targetedScan)
+            statusText += " (" + juce::String(parsed->getIntAttribute("probed")) + " probed, "
+                + juce::String(parsed->getIntAttribute("reused")) + " reused)";
         self3->progressLabel_.setText(statusText, juce::dontSendNotification);
+        self3->refreshSkippedFilesButton();
     });
+}
+
+void PluginScannerComponent::refreshSkippedFilesButton()
+{
+    skippedFilesButton_.setButtonText("Skipped files (" + juce::String(library_->skippedFiles.size()) + ")");
+    skippedFilesButton_.setVisible(!scanning_ && !library_->skippedFiles.isEmpty());
+    resized();
 }
 
 void PluginScannerComponent::refreshPluginList()
@@ -541,7 +717,8 @@ void PluginScannerComponent::refreshPluginList()
 void PluginScannerComponent::updateFilteredList()
 {
     filteredIndices_.clear();
-    auto types = scannedPlugins_.getTypes();
+    displayedTypes_ = library_->getTypes();
+    const auto& types = displayedTypes_;
     auto searchText = searchBox_.getText().toLowerCase();
 
     for (int i = 0; i < types.size(); ++i) {
@@ -593,31 +770,21 @@ void PluginScannerComponent::tableSortOrderChanged(juce::TableHeaderComponent* h
     updateFilteredList();
 }
 
-juce::File PluginScannerComponent::getCacheFile() const
+juce::File plugin_scan::cacheFile()
 {
-    auto dir = ControlMappingStore::getConfigDirectory();
-    dir.createDirectory();
-    return dir.getChildFile("plugin-cache.xml");
+    return ControlMappingStore::getConfigDirectory().getChildFile("plugin-cache.xml");
 }
 
-void PluginScannerComponent::loadCachedPlugins()
+void PluginScannerComponent::changeListenerCallback(juce::ChangeBroadcaster*)
 {
-    auto cacheFile = getCacheFile();
-    if (!cacheFile.existsAsFile()) return;
-
-    auto xml = juce::parseXML(cacheFile);
-    if (xml) {
-        scannedPlugins_.recreateFromXml(*xml);
+    if (!scanning_ && scanRevision_ != library_->revision) {
+        scanRevision_ = library_->revision;
+        if (!targetedScan_) addDefaultDirectories();
+        progressLabel_.setText(juce::String(library_->getNumTypes()) + " plugins in library",
+                               juce::dontSendNotification);
     }
-}
-
-void PluginScannerComponent::saveCachedPlugins()
-{
-    auto xml = scannedPlugins_.createXml();
-    if (xml) {
-        auto cacheFile = getCacheFile();
-        xml->writeTo(cacheFile);
-    }
+    refreshPluginList();
+    refreshSkippedFilesButton();
 }
 
 // ─── Paint / Layout ──────────────────────────────────────────────
@@ -648,7 +815,10 @@ void PluginScannerComponent::resized()
     y += 32;
 
     // Progress
-    progressLabel_.setBounds(bounds.getX(), y, bounds.getWidth(), 20);
+    auto progressRow = juce::Rectangle<int>(bounds.getX(), y, bounds.getWidth(), 20);
+    if (skippedFilesButton_.isVisible())
+        skippedFilesButton_.setBounds(progressRow.removeFromRight(122));
+    progressLabel_.setBounds(progressRow);
     y += 24;
 
     // Plugin section label + search box

@@ -225,7 +225,9 @@ Cycles backward to the previous occupied preset slot. / 이전 사용 중인 프
 { "type": "action", "action": "recording_toggle", "params": {} }
 ```
 
-Start or stop recording processed audio to a WAV file. Recording files are saved to the user's Documents folder. Blocked during panic mute. Recording is also automatically stopped when panic mute engages. / 처리된 오디오의 WAV 녹음 시작/중지. 녹음 파일은 사용자 문서 폴더에 저장. 패닉 뮤트 중 차단됨. 패닉 뮤트 활성화 시 녹음 자동 중지.
+Record processed audio to the folder selected in **Output**. The default is `Documents/DirectPipe Recordings`. Panic mute stops recording and blocks a new take until unmuted. A stopped state alone cannot confirm a successful save. In 4.5.3, check DirectPipe for **WAV error** and the partial file path if recording stops unexpectedly.
+
+처리된 오디오를 **Output**에서 선택한 폴더에 저장합니다. 기본 위치는 `문서/DirectPipe Recordings`입니다. 패닉 뮤트를 켜면 녹음이 중지되고 해제할 때까지 시작할 수 없습니다. `recording: false`만으로 저장 성공 여부를 알 수 없습니다. 4.5.3에서 녹음이 예기치 않게 멈추면 DirectPipe의 **WAV error** 표시와 부분 파일 경로를 확인하세요.
 
 ---
 
@@ -387,11 +389,11 @@ Not blocked by panic mute. / 패닉 뮤트에 의해 차단되지 않음.
 | `sample_rate` | number | Sample rate (Hz) / 샘플레이트 |
 | `buffer_size` | number | Buffer size (samples) / 버퍼 크기 |
 | `audio_running` | boolean | Audio engine initialized and its current device reports playing. False when startup failed, no current device exists, or the driver is stopped. Configured sample rate/buffer size alone do not prove running audio; this flag does not prove sample progression. / 오디오 엔진 초기화 및 현재 드라이버 재생 상태 |
-| `xrun_count` | number | XRun count in rolling 60s window / 60초 롤링 윈도우 XRun 카운트 |
+| `xrun_count` | integer | Driver XRuns in the last 60 seconds. `-1` means unavailable. / 60초간 드라이버가 보고한 XRun 수. 측정 불가는 `-1` |
 | `channel_mode` | number | 1=Mono, 2=Stereo (default: 2) |
 | `monitor_enabled` | boolean | Monitor output enabled / 모니터 출력 활성화 |
 | `recording` | boolean | Audio recording active / 오디오 녹음 중 |
-| `recording_seconds` | number | Recording elapsed time in seconds / 녹음 경과 시간 (초) |
+| `recording_seconds` | number | Recorded audio duration in seconds. After a detected write failure, 4.5.3 reports duration through the last confirmed flush. / 녹음된 오디오 길이(초). 4.5.3에서 저장 실패를 감지하면 마지막으로 동기화가 확인된 시점까지 표시합니다. |
 | `ipc_enabled` | boolean | IPC output (DirectPipe Receiver) enabled / IPC 출력 (DirectPipe Receiver) 활성화 |
 | `safety_limiter` | object | Safety Guard state (legacy field name) / Safety Guard 상태 (레거시 필드 이름) |
 | `safety_limiter.enabled` | boolean | Limiter enabled / 리미터 활성화 |
@@ -432,7 +434,7 @@ Base URL: `http://127.0.0.1:8766`
 | `GET /api/plugins` | List loaded plugins: `[{index, name, bypassed, loaded, parameterCount, latencySamples}]` / 보고 레이턴시를 포함한 로드 플러그인 목록 |
 | `GET /api/plugin/:idx/params` | List plugin parameters: `[{index, name, value, defaultValue}]`; values are normalized 0.0-1.0 / 플러그인 파라미터 목록 및 VST 보고 기본값 |
 | `GET /api/xrun/reset` | Reset XRun counter (bypasses ActionDispatcher, direct engine call) / XRun 카운터 리셋 (ActionDispatcher 우회, 엔진 직접 호출) |
-| `GET /api/perf` | Performance stats: `{latencyMs, cpuPercent, sampleRate, bufferSize, xrunCount}`. `latencyMs` uses the same PDC-inclusive total estimate as state `latency_ms`. / 상태 `latency_ms`와 동일한 PDC 포함 총 추정값 |
+| `GET /api/perf` | Performance stats: `{latencyMs, cpuPercent, sampleRate, bufferSize, xrunCount}`. `latencyMs` includes PDC like `latency_ms`. `xrunCount` is `-1` when unavailable. / 지연은 PDC 포함 추정값이며 XRun 측정이 불가능하면 `-1` 반환 |
 | `GET /api/limiter/toggle` | Toggle global Safety Guard on/off (legacy endpoint name) / 전역 Safety Guard 토글 (레거시 엔드포인트 이름) |
 | `GET /api/limiter/ceiling/:value` | Set Safety Guard ceiling (-6.0 to 0.0 dBFS, legacy endpoint name) / Safety Guard 실링 설정 (레거시 엔드포인트 이름) |
 | `GET /api/auto/add` | Add built-in Filter+NoiseRemoval+AutoGain processors / 내장 프로세서 자동 추가 |
@@ -587,7 +589,7 @@ ws.on("message", (data) => {
 });
 ```
 
-DPWIM remains an external plugin (`plugins[].type` = `vst`). Install DPWIM is a
-Windows UI action only. Auto actions still add Filter + NoiseRemoval + AutoGain.
+DPWIM is an external plugin (`plugins[].type` = `vst`). The Windows installer
+is available only in the Add Plugin menu. Auto actions still add Filter + NoiseRemoval + AutoGain.
 Input UI meters are pre-Mono capture with gain/mute; scalar API input remains
 post-Mono. [Setup](DPWIM_WINDOWS_SETUP.md).

@@ -376,9 +376,12 @@ juce::String buildWindowsUpdateInstallScript(const WindowsUpdateInstallSpec& spe
         // preflight cleanup. Production callers use a private fresh work folder.
         script << "if exist \"" << paths.updateDirPath << "\" goto update_install_failed\r\n"
                << "if exist \"" << paths.stagedExePath << "\" goto update_install_failed\r\n";
-        script << powerShellCommand("$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath '"
-            + escapePowerShellQuote(paths.downloadedFilePath) + "' -DestinationPath '"
-            + escapePowerShellQuote(paths.updateDirPath) + "' -Force");
+        // Use the Windows .NET Framework overload directly. The parent shell's
+        // PSModulePath can select an Archive module built for a newer runtime.
+        script << powerShellCommand("$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; "
+            "[IO.Compression.ZipFile]::ExtractToDirectory("
+            + batchPowerShellLiteral(spec.downloadedFilePath) + ","
+            + batchPowerShellLiteral(spec.updateDirPath) + ")");
         script << "if errorlevel 1 goto update_install_failed\r\n";
         stage("select", "The archive must contain exactly one DirectPipe.exe.");
         script << powerShellCommand("$ErrorActionPreference='Stop'; $candidates=@(Get-ChildItem -LiteralPath '"

@@ -20,8 +20,9 @@
  * @file PluginPreloadCache.h
  * @brief Background pre-loading to reduce external plug-in construction at slot switch
  *
- * After a slot is loaded, this cache pre-loads plugin instances for other
- * occupied slots in the background. When the user switches to a cached slot,
+ * After a slot is loaded, the worker visits other occupied slots first and
+ * the active slot last, so switching back can also reuse an instance.
+ * When the user switches to a cached slot,
  * the pre-loaded instances skip DLL construction. State restore and graph commit
  * still occur under VSTChain's suspension and can take plug-in-dependent time.
  */
@@ -78,16 +79,14 @@ public:
                                const std::vector<std::pair<juce::String, juce::String>>& chainStructure);
 
     /**
-     * @brief Start pre-loading all occupied slots except the given one.
-     * Runs on a background thread. Cancels any previous preload.
-     * @param exceptSlot Slot to skip (currently active).
+     * @brief Snapshot slot files and known types on the message thread, then start a preload worker.
+     * @param exceptSlot Active slot, queued after the other occupied slots.
      * @param sr Current sample rate.
      * @param bs Current block size.
-     * @param formatMgr Plugin format manager for createPluginInstance.
+     * @param formatMgr Retained for existing callers. The worker creates its own format manager.
      * @param knownPlugins Known plugin list for description lookup.
      * @param slotFileReader Function that reads a slot file and returns JSON string.
      */
-    // [BG thread — COM init on Windows, generation counter check]
     void preloadAllSlots(int exceptSlot, double sr, int bs,
                          juce::AudioPluginFormatManager& formatMgr,
                          const juce::KnownPluginList& knownPlugins,

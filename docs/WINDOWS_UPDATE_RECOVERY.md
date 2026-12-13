@@ -1,7 +1,15 @@
 # Windows update diagnosis and recovery
 
 Date: 2026-11-12
-Status: Current recovery behavior, introduced in 4.5.0. See [current 4.5.2 verification and limits](RELEASE_4_5_2.md); the 4.5.0 defect and fixture checkpoints below are historical.
+The 4.5.0 investigation below describes earlier updater behavior. See the [4.5.2 verification record](RELEASE_4_5_2.md) and the [4.5.3 verification record](RELEASE_4_5_3.md).
+
+## DirectPipe 4.5.3
+
+The Windows host updater uses .NET Framework `ZipFile.ExtractToDirectory` for ZIP staging. This avoids loading an incompatible `Expand-Archive` module through an inherited `PSModulePath`. Extraction still runs under Windows PowerShell. The updater checks for a single `DirectPipe.exe` before replacing the installed host. If extraction fails, the installed executable stays in place. Check the `extract` stage in the update log.
+
+Windows 본체 업데이터는 상위 셸의 모듈 검색 경로에 영향을 받는 `Expand-Archive` 대신 Windows PowerShell에서 .NET의 ZIP 압축 해제 기능을 호출합니다. 압축 해제에 실패하면 기존 실행 파일을 유지합니다. 업데이트 로그의 `extract` 단계를 확인하세요.
+
+The installed version runs the update. A 4.5.2 installation still uses its own updater when installing a newer version. / 업데이트는 현재 설치된 버전의 업데이터가 실행합니다. 4.5.2에서 새 버전으로 처음 갱신할 때도 4.5.2의 동작이 적용됩니다.
 
 ## Comparison with previous releases
 

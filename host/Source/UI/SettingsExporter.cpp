@@ -544,7 +544,7 @@ juce::String SettingsExporter::exportAll(PresetManager& presetManager,
         return {};
     root->setProperty("controlConfig", controlParsed);
 
-    // Preset slots NOT included — managed independently via slots A-E
+    // Full backups include the A–E and Auto slot files. Settings-only exports omit them.
 
     return juce::JSON::toString(juce::var(root.release()), true);
 }
@@ -636,8 +636,8 @@ bool SettingsExporter::importAll(const juce::String& json,
         return failImport("control write", "The restored control configuration could not be saved.",
                           "Check configuration-folder write permissions, free disk space and file locks.");
 
-    // Preset slots NOT imported — managed independently via slots A-E
-    // (v1 backups with presetSlots are intentionally ignored)
+    // Settings-only imports leave A–E and Auto slot files untouched,
+    // including when a v1 settings backup contains presetSlots.
 
     return true;
 }

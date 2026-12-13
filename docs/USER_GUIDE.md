@@ -1,6 +1,6 @@
 # DirectPipe User Guide / 사용자 가이드
 
-> **Guide Version 4.5.2 / 가이드 4.5.2** — [Verification record / 검증 기록](RELEASE_4_5_2.md). [Public releases / 공개 릴리즈](https://github.com/LiveTrack-X/DirectPipe/releases).
+> **Guide Version 4.5.3 / 가이드 4.5.3** · [4.5.3 verification / 검증 기록](RELEASE_4_5_3.md) · [Releases / 릴리스](https://github.com/LiveTrack-X/DirectPipe/releases)
 > 4.3.0 자동 갱신은 본체만 교체합니다. 새 본체 실행 후 **Settings > Update Receiver...**에서 Receiver도 갱신하세요. / The 4.3.0 updater replaces only the host; after launching the updated host, update existing Receivers from **Settings > Update Receiver...** too.
 
 ## 시작하기 / Getting Started
@@ -247,10 +247,10 @@ Select the balance between latency and stability in the Receiver plugin GUI **Bu
 | **High** | 2048 | ~42ms | CPU 부하 높을 때 / High CPU load |
 | **Safe** | 4096 | ~85ms | 끊김 자주 발생 시 / Frequent crackling |
 
-4.5.2의 새 Receiver만 Medium을 기본값으로 사용합니다. 기존 OBS/DAW 프로젝트에
-저장된 Ultra Low/Low/Medium/High/Safe 선택은 그대로 복원됩니다. / Only new
-Receivers default to Medium in 4.5.2; existing OBS/DAW projects retain their saved
-choice from all five presets.
+4.5.2부터 새 Receiver만 Medium을 기본값으로 사용합니다. 기존 OBS/DAW 프로젝트에
+저장된 Ultra Low/Low/Medium/High/Safe 선택은 그대로 복원됩니다. / Since 4.5.2, new
+Receivers default to Medium. Existing OBS/DAW projects retain their saved choice
+from all five presets.
 
 #### 6단계: 샘플레이트 맞추기 / Step 6: Match Sample Rates
 
@@ -299,7 +299,7 @@ DirectPipe는 2컬럼 레이아웃입니다. / DirectPipe uses a two-column layo
 **하단 상태 바 / Status Bar:**
 - 총 추정 레이턴시 (드라이버 보고 입력·출력 지연, 미보고 방향은 1버퍼 대체 + 활성 플러그인 체인 보고 PDC), CPU 사용률 (%) + XRun 카운터 (60초간), 오디오 포맷, 포터블 모드 표시 (Audio Only 시 주황색). 콜백 처리시간은 CPU/XRun 진단용이며 총 지연에 합산하지 않음 / Total estimated latency (driver-reported input/output latency with per-direction one-buffer fallback + active plugin-chain reported PDC), CPU usage (%) + XRun counter (60s window), audio format, portable mode indicator (orange in Audio Only). Callback time is diagnostic only
 - 상태바 값은 하드웨어 루프백 실측값이 아니며 Receiver/OBS 버퍼 지연은 포함하지 않음 / The status-bar value is not a hardware loopback measurement and excludes Receiver/OBS buffering
-- XRun 발생 시 빨간색으로 강조 / XRun count highlighted in red when > 0
+- XRun은 최근 60초간 드라이버가 보고한 횟수입니다. `0`은 측정 결과가 0건, `N/A`는 장치가 없거나 측정값을 제공하지 않는 상태입니다. / XRun shows the driver's count over the last 60 seconds. `0` means zero events and `N/A` means no device or no measurement. A positive count appears in red.
 - 오류/경고/정보 알림 (자동 페이드) / Error/warning/info notifications (auto-fade)
 - 버전 정보 + 업데이트 알림 / Version info + update notification
 
@@ -486,7 +486,7 @@ VST2와 VST3 플러그인을 직렬 체인으로 연결합니다. / Connects VST
 | 동작 / Action | 방법 / How |
 |---|---|
 | **추가** / Add | "+ Add Plugin" 클릭 → 목록에서 선택 / Click "+ Add Plugin" → select from list |
-| **제거** / Remove | 플러그인 행의 X 버튼 또는 하단 "Remove" / X button on plugin row or "Remove" at bottom |
+| **제거** / Remove | 행의 X 또는 하단 Remove를 누릅니다. 확인 전에 순서가 바뀌어도 선택한 항목만 제거합니다. 이미 사라진 항목이면 아무것도 지우지 않습니다. / Click X on the row or Remove at the bottom. Confirmation follows the selected instance across reordering. If it is already gone, nothing is removed. |
 | **순서 변경** / Reorder | 드래그 앤 드롭 / Drag and drop |
 | **Bypass** | 플러그인 행의 Bypass 토글 클릭 / Click Bypass toggle on plugin row |
 | **편집** / Edit | "Edit" 클릭 → 플러그인 네이티브 GUI 열기 / Click "Edit" → open plugin native GUI |
@@ -549,15 +549,21 @@ Mic Input  → [1. Gate]  → [2. De-esser] → [3. EQ] → [4. Compressor] → 
 
 ### VST 스캐너 / Plugin Scanner
 
-- **별도 프로세스**에서 안전하게 스캔 — DirectPipe가 멈추지 않음 / Scans in a **separate process** — DirectPipe won't freeze
-- 크래시를 유발하는 플러그인은 자동 **블랙리스트** 등록 (최대 10회 재시도) / Crash-causing plugins auto-**blacklisted** (up to 10 retries)
+- **+ Add Directory**와 **- Remove**로 편집한 검색 폴더는 재시작 후에도 유지됩니다. 연결이 끊긴 폴더의 기존 항목은 `offline`으로 집계합니다. 읽을 수 있는 폴더에서 삭제된 플러그인이나 검색 대상에서 직접 제외한 폴더의 항목은 다음 검사 때 목록에서 빠집니다. / Added and removed folders persist across restarts. The scanner retains entries from unavailable folders and counts them as `offline`. It removes entries for deleted plugins in readable folders and folders you explicitly removed.
+- **Scan for Plugins**는 새 파일과 변경된 파일을 검사합니다. 충돌 없이 실패한 파일도 다시 시도합니다. `probed`는 직접 검사한 수, `reused`는 이전 결과를 사용한 수입니다. 구버전 캐시는 첫 스캔에서 갱신합니다. / Check new and changed files and retry files that failed without crashing. The summary counts files probed and results reused. The first scan refreshes older caches.
+- **Cancel Scan**으로 검사를 취소하면 마지막 완료 목록을 유지합니다. 전체 검사 중에는 완료된 검사 수와 전체 대상 수를 표시합니다. / Cancel to keep the last completed list. A full scan shows how many checks are complete and how many are planned.
+- **Clear Cache & Rescan**은 플러그인 모듈을 전부 다시 검사합니다. 전체 검사 대상이 32개 이상이면 스캐너 두 개가 나누어 검사합니다. 한 모듈에서 충돌하면 해당 스캐너만 그 모듈을 건너뛰고 다시 시작합니다. 모든 검사가 끝나면 기존 목록을 교체합니다. / Probes all modules again. Full scans use two scanner processes for 32 or more candidate modules. If a module crashes, its scanner restarts and skips that module. The previous library is replaced after all workers finish.
+- **Skipped files**에서 경로를 선택하면 해당 파일만 다시 검사합니다. 업데이트하거나 누락된 의존성을 설치한 뒤 사용할 수 있습니다. / Select a path to retry just that module after updating it or installing a missing dependency.
+- 프리셋은 저장된 경로의 플러그인을 우선합니다. 옮겼다면 새 폴더를 스캔한 뒤 프리셋을 다시 불러오세요. 원래 플러그인을 찾을 수 없고 저장된 포맷·클래스 ID에 맞는 다른 설치본이 여러 개면 현재 체인을 유지합니다. / Presets prefer the plugin at its saved location. If you move it, scan the new folder and reload the preset. If the original is unavailable and multiple installed copies match the saved format and class ID, the current chain stays active.
+- 클래스 ID가 없는 구형 프리셋은 원래 경로가 필요합니다. 스캔 목록에 없으면 해당 파일만 확인합니다. 일치하는 플러그인이 하나일 때만 복원하며 다른 폴더의 동명 플러그인으로 대체하지 않습니다. / Older presets without a class ID require the original path. If a path-only entry is missing from the scan list, DirectPipe checks just that file and restores a single matching plugin. It never substitutes a same-named copy from another folder.
+- 검색 결과는 **Add Plugin → Scanned Plugins**에서 제조사별로 선택할 수 있습니다. / Open **Add Plugin → Scanned Plugins** to add a discovered plugin by vendor.
 - **검색/정렬**: 이름·벤더·포맷으로 실시간 필터링 및 컬럼 정렬 / **Search/sort**: real-time filter and column sort by name, vendor, format
 - 스캔 로그 / Scan log:
   - Windows: `%AppData%/DirectPipe/scanner-log.txt`
   - macOS: `~/Library/Application Support/DirectPipe/scanner-log.txt`
   - Linux: `~/.config/DirectPipe/scanner-log.txt`
 
-Out-of-process scanner — crashes won't affect DirectPipe. Blacklists problematic plugins. Search and sort by name, vendor, or format.
+스캐너가 검사 중이던 플러그인을 식별할 수 없거나 재시도 한도에 도달하면 기존 목록을 유지합니다. / If the scanner cannot identify the plugin it was probing or reaches its retry limit, the last completed library stays available.
 
 ---
 
@@ -568,6 +574,7 @@ Out-of-process scanner — crashes won't affect DirectPipe. Blacklists problemat
 - **슬롯 클릭** → 비어있으면 현재 체인 저장, 차있으면 해당 슬롯 로드 / **Click slot** → saves current chain if empty, loads slot if occupied
 - **같은 플러그인** → 기존 인스턴스의 상태를 복원하며 재생성은 생략. 복원 중 무음 구간은 생길 수 있음 / **Same plugins** → restore existing instances without reconstruction; state restore can still create a silence interval
 - **다른 플러그인** → 백그라운드 **비동기 로딩** 중 기존 처리를 유지하고 준비 후 교체. 실제 교체 시간은 플러그인·시스템에 따라 다름 / **Different plugins** → Keep-Old-Until-Ready retains the old chain during background loading; commit duration depends on the plugins and system
+- **Settings → 로그 / Log**의 `[PRESET]` 항목은 상태 복원이나 체인 교체 중 그래프가 무음으로 출력한 프레임 수와 그 시간을 표시합니다. / The `[PRESET]` log reports frames silenced by the graph during a state restore or chain change, with their duration.
 - **활성 슬롯**: 보라색 / Active slot: purple — **사용 중**: 밝은색 / In use: bright — **빈 슬롯**: 어두운색 / Empty slot: dark
 - **Save Preset / Load Preset** → `.dppreset` 파일로 내보내기/불러오기 / Export/import as `.dppreset` file
 - **슬롯 우클릭 → 이름 변경** — "Rename" 메뉴로 슬롯에 이름 부여 (예: "게임", "토크"). 버튼에 `A|게임` 형식으로 표시. 최대 8자, 초과 시 ".." 생략. Clear로 이름 제거 — Right-click slot → "Rename" to set a custom name (e.g., "Game", "Talk"). Displayed as `A|Game` on the button. Max 8 chars, truncated with "..". Clear to remove name
@@ -617,12 +624,9 @@ Auto chain order: Filter -> Noise Removal -> Auto Gain -> Post Limiter -> Global
 
 ### DPWIM 설치·업데이트 (Windows 전용)
 
-`+ Add Plugin` 메뉴의 Built-in 바로 아래 **Install DPWIM...**을 선택합니다.
-공식 최신 안정 버전을 확인해 별도 VST3를 설치하거나 업데이트합니다. 완료 후
-**Open Plugin List**에서 설치본을 스캔하고 원하는 위치에 추가하세요.
-DPWIM은 빌트인이나 Auto 구성 요소가 아닙니다. 기존 인스턴스와 프리셋 경로는
-유지되므로 업데이트 적용은 새 설치본을 명시적으로 추가·교체해 저장합니다.
-[설치 위치·동작·제한사항](DPWIM_WINDOWS_SETUP.md).
+**+ Add Plugin → Install DPWIM / Check for Updates...**를 선택하세요. 4.5.2의 메뉴 이름은 **Install DPWIM...**입니다. [공식 최신 릴리스](https://github.com/LiveTrack-X/DPWIM/releases/latest)의 Windows x64 VST3를 설치하거나 업데이트합니다. **Open Plugin List**에서 새 설치 폴더를 검사한 뒤 원하는 위치에 추가하세요. 기존 체인과 Auto 구성은 그대로 유지됩니다. 새 버전으로 교체한 뒤 프리셋을 저장하세요. [설치 위치와 버전별 조절 범위](DPWIM_WINDOWS_SETUP.md).
+
+Choose **+ Add Plugin → Install DPWIM / Check for Updates...** (**Install DPWIM...** in 4.5.2) to install or update the separate Windows x64 VST3 from the latest published release. Select **Open Plugin List** to scan its folder. Installation leaves Auto and the active chain unchanged. To switch versions, replace the old instance and save the preset.
 
 ### Noise Removal 강도 프리셋 / Strength Presets
 
@@ -775,15 +779,16 @@ Monitor lets you hear your own processed voice through headphones in real-time.
 |---|---|
 | **REC / STOP** | 녹음 시작/중지 / Start/stop recording |
 | **경과 시간 / Elapsed** | mm:ss 형식으로 표시 / Displayed in mm:ss format |
-| **Play** | 현재 선택 폴더의 최신 완료 녹음을 기본 플레이어로 재생 / Play the newest completed recording in the currently selected folder with the default player |
+| **Play** | 현재 선택한 폴더의 최근 녹음을 기본 플레이어로 재생 / Open the most recent recording from the selected folder in the default player |
 | **Open Folder** | 녹음 폴더를 파일 관리자에서 열기 / Open recording folder in file manager |
 | **... (폴더 변경 / Change folder)** | 녹음 폴더 변경 (자동 저장) / Change recording folder (auto-saved) |
 
 - **기본 폴더 / Default folder**: `Documents/DirectPipe Recordings`
 - **파일명 / Filename**: `DirectPipe_YYYYMMDD_HHMMSS.wav` (같은 초에 다시 시작하면 충돌 방지 suffix 추가 / a collision-avoiding suffix is added for restarts in the same second)
-- 앱 시작이나 폴더 변경 시 선택한 폴더의 최신 완료 파일만 복원합니다. 이전 폴더에서 늦게 도착한 완료 알림은 Play 대상을 바꾸지 않습니다. 녹음 폴더 설정 저장이 실패하면 UI와 실제 녹음 폴더를 이전 값으로 롤백하고 경고합니다. / On startup or folder change, only the newest completed file in the selected folder is restored. A late completion from a previous folder does not change Play. If recording-folder persistence fails, both the UI and live recording folder roll back and a warning is shown.
+- 앱 시작이나 폴더 변경 시 선택한 폴더에서 수정 시각이 가장 최근인 `DirectPipe_*.wav`를 Play 대상으로 선택합니다. 이전 폴더의 완료 알림은 무시합니다. 새 폴더 설정을 저장할 수 없으면 이전 폴더를 유지하고 경고를 표시합니다. / On startup or folder change, Play selects the most recently modified `DirectPipe_*.wav` in that folder. It ignores completion notifications from other folders. If DirectPipe cannot save a folder change, it keeps the previous folder and shows a warning.
 - **외부 제어 / External control**: Stream Deck (경과 시간 표시 / elapsed time display), HTTP API (`/api/recording/toggle`), WebSocket (`recording_toggle`)
-- 녹음은 RT-safe try-lock/drop 방식 — teardown 경합 시 오디오 스레드 spin 대신 해당 녹음 블록을 drop / Recording uses RT-safe try-lock/drop — during teardown contention it drops that recording block instead of spinning the audio thread
+- **WAV error**가 표시되면 저장 오류로 녹음이 중지된 것입니다. 경고에 나온 경로의 부분 파일을 확인하고 남은 공간과 폴더 쓰기 권한을 확인하세요. 파일 끝이나 헤더가 온전하지 않을 수 있습니다. / **WAV error** means that recording stopped after a storage failure. Check the partial file at the reported path, free space and folder permissions. The end of the audio or its header may be incomplete.
+- 녹음 큐가 가득 차거나 녹음기에 즉시 접근할 수 없으면 오디오 처리는 계속되고 해당 블록은 WAV에서 누락될 수 있습니다. / Audio processing continues if the recording queue is full or the recorder is busy. The affected block may be missing from the WAV.
 
 ---
 
@@ -893,6 +898,7 @@ DirectPipe/
     ├── settings.dppreset      ← 오디오/출력 설정 / audio & output settings
     ├── directpipe-controls.json  ← 핫키/MIDI/서버 설정 / hotkey, MIDI, server config
     ├── plugin-cache.xml       ← 플러그인 스캔 캐시 / plugin scan cache
+    ├── plugin-folders.xml     ← 검색 폴더 추가·제외 설정 / scan folder overrides (4.5.3)
     ├── scanner-log.txt        ← 스캐너 로그 / scanner log
     └── Slots/                 ← 프리셋 슬롯 A-E + Auto / preset slots A-E + Auto
         ├── slot_A.dppreset
@@ -1307,10 +1313,14 @@ View all app events (audio engine, plugins, WebSocket, HTTP, etc.) in real-time.
 |---|---|
 | **Full Backup** | 전체 백업 (설정 + 녹음 폴더 + VST 체인 + 슬롯 A-E + Auto + 컨트롤) → `.dpfullbackup` 파일. 백업에 플랫폼 정보 포함 / Full backup (settings + recording folder + VST chain + slots A-E + Auto + controls) → `.dpfullbackup` file. Includes platform info |
 | **Full Restore** | `.dpfullbackup` 파일에서 전체 복원. **같은 OS끼리만 가능** (Windows 백업은 Windows에서만, macOS 백업은 macOS에서만 복원). slot 파일 clear/write가 실패하면 건드린 quick-slot 파일은 이전 상태로 롤백됨 / Restore from `.dpfullbackup`. **Same OS only** (Windows backup → Windows, macOS → macOS). If slot clear/write fails, touched quick-slot files roll back to their previous state |
-| **Clear Plugin Cache** | 스캔된 플러그인 목록 삭제 (다음 Scan 시 재스캔) / Delete scanned plugin list (re-scan on next Scan) |
+| **Clear Plugin Cache** | 스캔 결과를 삭제합니다. 4.5.3에서 직접 추가·제외한 폴더 설정은 유지합니다. / Clear the plugin list and rebuild it on the next scan. In 4.5.3, saved folder overrides remain intact. |
 | **Clear All Presets** | 퀵 슬롯 A~E + Auto 슬롯 + 사용자 프리셋 전체 삭제, 현재 체인/슬롯 이름/프리로드 캐시도 클리어 / Delete all quick slots (A-E + Auto) + user presets, clears active chain, slot names, and preload cache |
 | **Update Receiver...** (Windows) | 기존 설치 경로·버전 확인 후 공개판으로 갱신. 사용자 폴더 선택, 사용 중이면 Retry/Later / Review installed paths/versions and update from a public release; custom folder selection and Retry/Later for files in use |
-| **Factory Reset** | 공장 초기화 — 모든 데이터 삭제 (설정, 컨트롤, 프리셋(A-E + Auto), 플러그인 캐시, 녹음 설정) 및 `.bak`/`.backup`/`.tmp` 잔재 정리 / Factory reset — deletes all data (settings, controls, presets (A-E + Auto), plugin cache, recording config) and stale `.bak`/`.backup`/`.tmp` files |
+| **Factory Reset** | 설정, 컨트롤, 프리셋(A–E와 Auto 포함), 플러그인 캐시, 검색 폴더 변경 사항(4.5.3), 녹음 설정과 관련 백업을 지웁니다. 기본 녹음 폴더의 WAV 파일은 유지합니다. / Remove settings, controls, presets (including A–E and Auto), plugin cache, scan folder overrides (4.5.3), recording configuration and associated backups. WAV files in the default recording folder are kept. |
+
+> **삭제 범위 / Files removed** — **Clear All Presets**와 **Factory Reset**은 설정 폴더의 `Slots/`와 `Presets/` 바로 아래에 있는 모든 파일을 지웁니다. 이 두 폴더에는 녹음 파일이나 별도로 보관할 백업을 두지 마세요.
+>
+> Both actions remove every file directly inside `Slots/` and `Presets/`, regardless of its extension. Store recordings and independent backups elsewhere.
 
 ---
 
@@ -1400,7 +1410,7 @@ manual maintenance. Host updates also offer companion Receiver upkeep; the Setti
 1. Audio 탭 → **Buffer Size** 올리기 (256 → 512) / Audio tab → increase **Buffer Size** (256 → 512)
 2. CPU를 많이 쓰는 플러그인 Bypass 처리 / Bypass CPU-heavy plugins
 3. 오디오 인터페이스가 있다면 **ASIO** (Windows) 또는 **JACK** (Linux) 드라이버 사용 / Use **ASIO** (Windows) or **JACK** (Linux) driver if you have an audio interface
-4. 하단 상태 바 **CPU %** 및 **XRun** 수치 확인 — CPU 60% 이상이면 과부하, XRun은 60초간 버퍼 언더런 횟수 / Check **CPU %** and **XRun** in status bar — CPU above 60% means overload, XRun counts buffer underruns over 60s
+4. 끊김이 발생할 때 하단 상태 바의 **CPU %** 변화와 **XRun** 증가를 확인하세요. XRun은 최근 60초 동안 드라이버가 보고한 횟수이며, 장치가 값을 제공하지 않으면 `N/A`로 표시합니다. / When you hear a dropout, check for a rise in **CPU %** or **XRun** in the status bar. XRun counts events reported by the driver in the last 60 seconds and shows `N/A` when no count is available.
 5. XRun이 빠르게 증가하면 로그의 `XRun increased` 항목에서 장치명, SR, BS, active channel 정보를 확인 / If XRun rises quickly, check `XRun increased` log entries for device, SR, BS, and active-channel details
 6. **Windows Audio (Low Latency)** 에서 끊기면 → **Windows Audio**로 변경하고 실제 적용 버퍼 비교 (Windows 전용) / If crackling on **Low Latency**, try **Windows Audio** and compare the applied buffer (Windows only)
 
@@ -1464,11 +1474,17 @@ If the main audio device and monitor device have different sample rates, monitor
 > DirectPipe에서 모니터 장치의 시스템 기본 SR을 직접 변경할 수는 없습니다 (shared-mode 장치 제한).
 > DirectPipe cannot change the monitor device's system default SR directly (shared-mode device limitation).
 
+### 플러그인 오류 후 소리가 나지 않아요 / Output muted after a plugin error
+
+**Plugin error: output muted**가 표시되면 체인에서 문제 플러그인을 제거하세요. DirectPipe는 처리 오류를 감지하면 출력을 음소거합니다. 장치를 다시 연결해도 이 보호 상태는 해제되지 않습니다.
+
+If DirectPipe displays **Plugin error: output muted**, remove the faulty plugin from the chain. DirectPipe silences the output after a detected processing error. Reconnecting the audio device alone does not clear this state.
+
 ### 플러그인 스캔이 오래 걸려요 / Plugin scan takes long
 
-- 별도 프로세스에서 실행되므로 DirectPipe는 멈추지 않음 / Runs in separate process, DirectPipe won't freeze
-- 일부 플러그인은 최대 5분까지 걸릴 수 있음 / Some plugins may take up to 5 minutes
-- 크래시 유발 플러그인은 자동 블랙리스트 / Crash-causing plugins auto-blacklisted
+- **Cancel Scan**으로 중단하면 마지막 완료 목록을 유지합니다. / **Cancel Scan** stops scanning and keeps the last completed list.
+- 전체 검사는 각 스캐너의 진행 기록이 5분 동안 갱신되지 않으면 중단됩니다. 증분 검사와 폴더·파일별 검사는 시도당 5분이 제한입니다. / A full scan stops if a worker makes no checkpoint progress for five minutes. Incremental, folder and single-file scans have a five-minute limit per attempt.
+- 충돌한 모듈은 다음 증분 검사에서 파일이 그대로면 건너뜁니다. **Skipped files**에서 직접 다시 시도할 수 있습니다. / Incremental scans skip unchanged modules with a recorded crash. Use **Skipped files** to retry one.
 - 로그 / Log: Windows `%AppData%/DirectPipe/scanner-log.txt`, macOS `~/Library/Application Support/DirectPipe/scanner-log.txt`, Linux `~/.config/DirectPipe/scanner-log.txt`
 
 ### DirectPipe Receiver에서 끊김 / Receiver audio crackling
@@ -1483,6 +1499,12 @@ Current host/Receiver pairs support eight independent connections. `Connected
 (v1)` retains the old single-reader restriction. At `Receiver limit`, unload an
 unused Receiver filter or close its host app; closing only the editor does not release a slot. The waiting connection retries automatically. `Connecting...`
 can mean waiting for the host's first audio block, including while panic-muted.
+
+**Trimmed frames**는 송수신 속도 차이로 큐에 쌓인 오디오를 줄이기 위해 Receiver가 건너뛴 프레임 수입니다. **Dropped frames**와 별도로 집계합니다. / **Trimmed frames** counts frames the Receiver skips to correct queue growth from clock drift. It is tracked separately from **Dropped frames**.
+
+각 Receiver 편집창에서 현재 연결의 **Dropped frames**(큐가 넘쳐 송신 측에서 버린 프레임 수)와 **Short buffers**(재생 시작 뒤 요청을 다 채우지 못한 콜백 수)를 확인할 수 있습니다. 연결이 바뀌면 다시 집계합니다. 구형 v1 연결의 Dropped frames는 `N/A`입니다.
+
+Each Receiver editor shows **Dropped frames**, the frames discarded by the producer when this reader's queue filled, and **Short buffers**, the playback callbacks that received fewer frames than requested. Counts restart on reconnection. Dropped frames shows `N/A` with the legacy v1 transport.
 
 1. Receiver 플러그인 GUI에서 **Buffer** 한 단계 올리기 / Increase **Buffer** one step in Receiver plugin GUI
 2. DirectPipe와 OBS **샘플레이트 동일하게** 맞추기 (48000Hz 권장) / Match DirectPipe and OBS **sample rates** (48000Hz recommended)
@@ -1545,7 +1567,7 @@ Playing monitor output through speakers creates an **echo/feedback loop** as the
 | **Main OUT** (가상 케이블 → Discord) | Discord 마이크 즉시 무음 (가상 케이블에 오디오 전송 중단) / Discord mic goes silent immediately (audio to virtual cable stops) | DirectPipe 재시작 → 자동 복구 / Restart DirectPipe → auto-recovery |
 | **VST** (IPC → OBS Receiver) | DirectPipe Receiver가 연결 해제 감지 → **부드러운 페이드아웃** (64 샘플) → 무음 → "Disconnected" 표시 / Receiver detects disconnect → **smooth fadeout** (64 samples) → silence → "Disconnected" | DirectPipe 재시작 + IPC 켜기 → 자동 재연결 / Restart DirectPipe + enable IPC → auto-reconnect |
 | **MON** (모니터 → 헤드폰 / Monitor → Headphones) | 즉시 무음 (오디오 콜백 중단) / Immediate silence (audio callback stops) | DirectPipe 재시작 → 자동 복구 / Restart DirectPipe → auto-recovery |
-| **REC** (WAV 녹음 / WAV Recording) | 녹음 파일 자동 마무리 (FIFO 플러시 후 파일 닫기). 녹음 중이었다면 중단 시점까지 저장됨 / Recording file auto-finalized (FIFO flushed, file closed). Saved up to the point of closure | 재시작 후 수동 녹음 시작 / Manually start recording after restart |
+| **REC** (WAV 녹음 / WAV Recording) | 정상 종료 시 대기 중인 데이터를 쓰고 WAV를 닫습니다. 강제 종료·충돌·쓰기 오류가 발생하면 파일 끝이나 헤더가 불완전할 수 있습니다. / During normal shutdown the recorder drains its queue and closes the WAV. A forced exit, crash, or write error can leave audio or the header incomplete. | 녹음 폴더에서 파일을 확인하고 재시작 후 수동 녹음 시작 / Check the file in the recording folder and start a new recording after restart |
 
 > **OBS Receiver 자동 재연결**: DirectPipe를 다시 시작하면 DirectPipe Receiver의 background worker가 약 100ms마다 공유 메모리 연결을 확인합니다. DirectPipe에서 IPC를 켜면(VST 버튼 초록) 자동으로 재연결됩니다 — OBS를 재시작할 필요 없음.
 >
@@ -1572,8 +1594,9 @@ Config file base path varies by platform. `<CONFIG>` below refers to the paths l
 | 종료 복구 설정 / Shutdown recovery settings | `<CONFIG>/settings.shutdown-recovery.json` (종료 또는 오디오 정지·미준비 상태에서 완전 chain과 병합할 수 없을 때 보존하는 비플러그인 설정; 전체 저장은 준비 후 재개 / non-plugin recovery settings when shutdown or stopped/unprepared audio cannot safely merge with a complete chain; full saving resumes after preparation) |
 | 프리셋 슬롯 / Preset slots | `<CONFIG>/Slots/` |
 | 플러그인 캐시 / Plugin cache | `<CONFIG>/plugin-cache.xml` |
+| 검색 폴더 변경 사항 / Scan folder overrides (4.5.3) | `<CONFIG>/plugin-folders.xml` |
 | 스캐너 로그 / Scanner log | `<CONFIG>/scanner-log.txt` |
-| 녹음 폴더 / Recording folder | `Documents/DirectPipe Recordings/` |
+| 기본 녹음 폴더 / Default recording folder | `Documents/DirectPipe Recordings/` · Output에서 변경 가능 / Configurable in Output |
 | 포터블 모드 / Portable mode | `./config/` (실행 파일 옆 `portable.flag` 필요 / requires `portable.flag` next to executable) |
 
 ---

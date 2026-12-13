@@ -23,6 +23,7 @@
 
 #include "PluginChainEditor.h"
 #include "PluginScanner.h"
+#include "../Audio/PluginDiscovery.h"
 
 namespace directpipe {
 
@@ -51,46 +52,7 @@ PluginChainEditor::PluginRowComponent::PluginRowComponent(
         owner_.vstChain_.setPluginBypassed(rowIndex_, bypassButton_.getToggleState());
     };
 
-    removeButton_.onClick = [this] {
-        // IMPORTANT: Use slot->name ("Clear"), NOT nameLabel_.getText() ("1. Clear").
-        // nameLabel_ includes row number prefix — mismatch causes silent delete failure.
-        juce::String pluginName;
-        if (auto* slot = owner_.vstChain_.getPluginSlot(rowIndex_))
-            pluginName = slot->name;
-        else
-            return;
-        int capturedIndex = rowIndex_;
-        auto safeOwner = juce::Component::SafePointer<PluginChainEditor>(&owner_);
-        auto options = juce::MessageBoxOptions()
-            .withIconType(juce::MessageBoxIconType::QuestionIcon)
-            .withTitle("Remove Plugin")
-            .withMessage("Remove \"" + pluginName + "\" from the chain?")
-            .withButton("Remove")
-            .withButton("Cancel");
-        juce::AlertWindow::showAsync(options, [safeOwner, pluginName, capturedIndex](int result) {
-            if (result != 1 || !safeOwner) return;
-            // Try captured index first — most reliable if chain hasn't changed
-            if (capturedIndex < safeOwner->vstChain_.getPluginCount()) {
-                if (auto* s = safeOwner->vstChain_.getPluginSlot(capturedIndex)) {
-                    if (s->name == pluginName) {
-                        safeOwner->vstChain_.removePlugin(capturedIndex);
-                        safeOwner->refreshList();
-                        return;
-                    }
-                }
-            }
-            // Fallback: name scan (chain may have shifted)
-            for (int i = 0; i < safeOwner->vstChain_.getPluginCount(); ++i) {
-                if (auto* s = safeOwner->vstChain_.getPluginSlot(i)) {
-                    if (s->name == pluginName) {
-                        safeOwner->vstChain_.removePlugin(i);
-                        safeOwner->refreshList();
-                        return;
-                    }
-                }
-            }
-        });
-    };
+    removeButton_.onClick = [this] { owner_.confirmPluginRemoval(rowIndex_); };
 
     update(rowIndex);
 }
@@ -206,6 +168,7 @@ void PluginChainEditor::PluginRowComponent::itemDropped(const SourceDetails& det
 PluginChainEditor::PluginChainEditor(VSTChain& vstChain)
     : vstChain_(vstChain)
 {
+    vstChain_.getPluginLibrary()->loadOnce(plugin_scan::cacheFile());
     addAndMakeVisible(pluginList_);
     pluginList_.setModel(this);
     pluginList_.setRowHeight(32);
@@ -275,7 +238,7 @@ PluginChainEditor::PluginChainEditor(VSTChain& vstChain)
 
     addButton_.onClick = [this] { showAddPluginMenu(); };
     scanButton_.onClick = [this] { openScannerDialog(); };
-    removeButton_.onClick = [this] { removeSelectedPlugin(); };
+    removeButton_.onClick = [this] { confirmPluginRemoval(pluginList_.getSelectedRow()); };
 
     vstChain_.onChainChanged = [this] {
         refreshList();
@@ -433,7 +396,7 @@ void PluginChainEditor::showAddPluginMenu()
         builtinMenu.addItem(903, "Auto Gain (LUFS AGC)");
         menu.addSubMenu("Built-in", builtinMenu);
        #if JUCE_WINDOWS
-        menu.addItem(904, "Install DPWIM...", !dpwimInstaller_.isBusy());
+        menu.addItem(904, "Install DPWIM / Check for Updates...", !dpwimInstaller_.isBusy());
        #endif
         menu.addSeparator();
     }
@@ -496,7 +459,7 @@ void PluginChainEditor::showAddPluginMenu()
 
 void PluginChainEditor::openScannerDialog(const juce::File& directoryToScan)
 {
-    auto* scanner = new PluginScannerComponent(vstChain_);
+    auto* scanner = new PluginScannerComponent(vstChain_, directoryToScan);
     scanner->setSize(550, 500);
 
     auto safeThis = juce::Component::SafePointer<PluginChainEditor>(this);
@@ -512,7 +475,7 @@ void PluginChainEditor::openScannerDialog(const juce::File& directoryToScan)
     options.useNativeTitleBar = true;
     options.resizable = true;
     options.launchAsync();
-    if (directoryToScan.isDirectory()) scanner->scanDirectory(directoryToScan);
+    if (directoryToScan.isDirectory()) scanner->startScan();
 }
 
 void PluginChainEditor::installDpwim()
@@ -533,7 +496,7 @@ void PluginChainEditor::installDpwim()
                     if (safeThis && button == 1) safeThis->openScannerDialog(directory);
                 });
         })) {
-        addButton_.setButtonText("Installing DPWIM...");
+        addButton_.setButtonText("Checking DPWIM...");
         addButton_.setEnabled(false);
     }
    #endif
@@ -545,7 +508,15 @@ void PluginChainEditor::addPluginFromDescription(const juce::PluginDescription& 
     auto descCopy = desc;
     auto safeThis = juce::Component::SafePointer<PluginChainEditor>(this);
     juce::MessageManager::callAsync([safeThis, descCopy] {
-        if (safeThis) safeThis->vstChain_.addPlugin(descCopy);
+        if (!safeThis) return;
+        // JUCE identifier strings hash the path. Match the actual selected
+        // class even when another installation has the same hash and UID.
+        for (const auto& current : safeThis->vstChain_.getKnownPlugins().getTypes()) {
+            if (current.pluginFormatName == descCopy.pluginFormatName && current.isDuplicateOf(descCopy)) {
+                safeThis->vstChain_.addPlugin(current);
+                return;
+            }
+        }
     });
 }
 
@@ -576,48 +547,36 @@ void PluginChainEditor::addPluginFromFile()
     });
 }
 
-void PluginChainEditor::removeSelectedPlugin()
+void PluginChainEditor::confirmPluginRemoval(int row)
 {
-    int selected = pluginList_.getSelectedRow();
-    if (selected >= 0) {
-        juce::String pluginName;
-        if (auto* slot = vstChain_.getPluginSlot(selected))
-            pluginName = slot->name;
-        else
-            pluginName = "Plugin " + juce::String(selected + 1);
+    const auto* slot = vstChain_.getPluginSlot(row);
+    if (!slot) return;
+    const auto options = juce::MessageBoxOptions()
+        .withIconType(juce::MessageBoxIconType::QuestionIcon)
+        .withTitle("Remove Plugin")
+        .withMessage("Remove \"" + slot->name + "\" from the chain?")
+        .withButton("Remove")
+        .withButton("Cancel");
 
-        int capturedIndex = selected;
-        auto safeThis = juce::Component::SafePointer<PluginChainEditor>(this);
-        auto options = juce::MessageBoxOptions()
-            .withIconType(juce::MessageBoxIconType::QuestionIcon)
-            .withTitle("Remove Plugin")
-            .withMessage("Remove \"" + pluginName + "\" from the chain?")
-            .withButton("Remove")
-            .withButton("Cancel");
-        juce::AlertWindow::showAsync(options, [safeThis, pluginName, capturedIndex](int result) {
-            if (result != 1 || !safeThis) return;
-            // Try captured index first — most reliable if chain hasn't changed
-            if (capturedIndex < safeThis->vstChain_.getPluginCount()) {
-                if (auto* s = safeThis->vstChain_.getPluginSlot(capturedIndex)) {
-                    if (s->name == pluginName) {
-                        safeThis->vstChain_.removePlugin(capturedIndex);
-                        safeThis->refreshList();
-                        return;
-                    }
-                }
+    auto safeThis = juce::Component::SafePointer<PluginChainEditor>(this);
+    auto onChoice = [safeThis, id = slot->instanceId](int choice) {
+        if (!safeThis || choice != 1) return;
+        auto& chain = safeThis->vstChain_;
+        for (int i = 0; i < chain.getPluginCount(); ++i) {
+            const auto* current = chain.getPluginSlot(i);
+            if (current && current->instanceId == id) {
+                if (chain.removePlugin(i)) safeThis->refreshList();
+                return;
             }
-            // Fallback: name scan (chain may have shifted)
-            for (int i = 0; i < safeThis->vstChain_.getPluginCount(); ++i) {
-                if (auto* s = safeThis->vstChain_.getPluginSlot(i)) {
-                    if (s->name == pluginName) {
-                        safeThis->vstChain_.removePlugin(i);
-                        safeThis->refreshList();
-                        return;
-                    }
-                }
-            }
-        });
+        }
+    };
+#if defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
+    if (showRemoveConfirmationForTest) {
+        showRemoveConfirmationForTest(std::move(onChoice));
+        return;
     }
+#endif
+    juce::AlertWindow::showAsync(options, std::move(onChoice));
 }
 
 void PluginChainEditor::refreshList()

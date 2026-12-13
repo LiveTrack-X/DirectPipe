@@ -354,8 +354,7 @@ void StatusUpdater::tick(PresetManager* pm, int numPresetSlots)
     // ── Latency label ──
     // User-facing total: driver-reported (or one-buffer fallback) device I/O
     // latency + algorithmic latency reported by the active plugin graph.
-    // Callback execution time remains a CPU/XRun diagnostic and is not an
-    // additional sample-path delay.
+    // Callback duration measures CPU load. XRun counts come from the device.
     double mainLatency = monitor.getTotalLatencyVirtualMicMs() + chainPDCMs;
     auto& monOut = engine_.getMonitorOutput();
     auto& router = engine_.getOutputRouter();
@@ -406,8 +405,7 @@ void StatusUpdater::tick(PresetManager* pm, int numPresetSlots)
             cachedXruns_ = xruns;
             cachedLimiterActive_ = limActive;
             juce::String cpuText = "CPU: " + juce::String(cpuPct, 1) + "%";
-            if (xruns > 0)
-                cpuText += " | XRun: " + juce::String(xruns);
+            cpuText += " | XRun: " + (xruns < 0 ? juce::String("N/A") : juce::String(xruns));
             if (limActive)
                 cpuText += " | [LIM]";
             if (xruns > 0 || limActive) {

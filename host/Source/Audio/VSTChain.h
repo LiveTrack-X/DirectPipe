@@ -37,7 +37,12 @@
 #include <functional>
 #include <thread>
 
+#if defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
+class VSTChainTest_DelayedRemovalIgnoresNewGraphReusingOldNodeId_Test;
+#endif
+
 namespace directpipe {
+namespace plugin_scan { class Library; }
 
 /**
  * @brief Per-plugin latency information.
@@ -95,6 +100,7 @@ struct PluginSlot {
     juce::PluginDescription desc; ///< Full description for accurate re-loading
     bool bypassed = false;
     juce::AudioProcessorGraph::NodeID nodeId;
+    uint64_t instanceId = newInstanceId(); ///< Runtime identity retained on reorder, never serialized.
 
     /// Non-owning pointer to the VST plugin instance. NULL for built-in processors.
     /// The AudioProcessorGraph owns the actual instance via its Node.
@@ -116,6 +122,8 @@ struct PluginSlot {
             return builtinProcessor;
         return instance;
     }
+private:
+    static uint64_t newInstanceId() noexcept;
 };
 
 /**
@@ -156,10 +164,11 @@ public:
      * @param buffer Audio buffer to process in-place.
      * @param numSamples Number of samples to process.
      */
-    void processBlock(juce::AudioBuffer<float>& buffer, int numSamples);  // [RT thread — NO chainLock_, NO allocation]
+    void processBlock(juce::AudioBuffer<float>& buffer, int numSamples);  // [RT thread — no chainLock_]
 
     /**
-     * @brief Scan system for available VST plugins.
+     * @brief Scan the supplied directories synchronously in this process.
+     * The scanner UI uses child processes for discovery.
      * @param directoriesToScan List of directories to scan for VSTs.
      */
     void scanForPlugins(const juce::StringArray& directoriesToScan);
@@ -276,7 +285,8 @@ public:
     /**
      * @brief Get the list of known (scanned) plugin descriptions.
      */
-    const juce::KnownPluginList& getKnownPlugins() const { return knownPlugins_; }
+    const juce::KnownPluginList& getKnownPlugins() const;
+    std::shared_ptr<plugin_scan::Library> getPluginLibrary() const { return knownPlugins_; }
 
     /**
      * @brief Get the format manager (for scanner access).
@@ -310,7 +320,13 @@ public:
         juce::MemoryBlock stateData;
         bool hasState = false;
         PluginSlot::Type builtinType = PluginSlot::Type::VST;  ///< Non-VST = built-in processor (no DLL loading needed)
+        // Only for an unindexed path-only preset. The worker fills this before
+        // posting completion so post-swap validation uses the exact class ID.
+        std::shared_ptr<juce::PluginDescription> pendingDescription;
     };
+
+    /** Stage a synchronous preset load before replacing the current graph. */
+    bool replaceChainSync(std::vector<PluginLoadRequest> requests);
 
     /**
      * @brief Prepare an entire replacement chain asynchronously, then commit it.
@@ -339,10 +355,10 @@ public:
     /**
      * @brief Prepare a complete replacement chain without changing the live graph.
      *
-     * External plug-ins are constructed on the background loader thread. Built-in
-     * requests are carried through and constructed only during the later graph
-     * swap. The callback receives success only when every requested external
-     * plug-in was created; on failure the live chain is untouched.
+     * The background loader constructs external plug-ins on Windows and Linux.
+     * On macOS it dispatches construction to the message thread. Built-ins are
+     * constructed during the graph swap. The callback reports a complete set
+     * only after every requested external plug-in has been created.
      */
     void prepareChainAsync(
         std::vector<PluginLoadRequest> requests,
@@ -360,7 +376,8 @@ public:
      * @param onComplete Called after swap is complete.
      */
     bool replaceChainWithPreloaded(std::vector<PreloadedPlugin> preloaded,
-                                   std::function<void()> onComplete);
+                                   std::function<void()> onComplete,
+                                   const char* transition = "preloaded graph swap");
 
     /**
      * @brief Invalidate a pending async replacement without waiting for its
@@ -389,7 +406,16 @@ public:
     }
 
     void waitForAsyncWorkerForTest();
-    bool isProcessingAdmittedForTest() const { return processingAdmission_.load(); }
+    // An isolated host copy can run the held scanner fixture. Never launch
+    // the test executable itself when a host target is unavailable.
+   #if defined(DIRECTPIPE_TEST_HOST_PATH)
+    juce::File presetScannerForTest{DIRECTPIPE_TEST_HOST_PATH};
+   #else
+    juce::File presetScannerForTest;
+   #endif
+    friend class ::VSTChainTest_DelayedRemovalIgnoresNewGraphReusingOldNodeId_Test;
+    bool isProcessingAdmittedForTest() const { return (admissionAndFrames_.load() & kAdmissionOpen) != 0; }
+    void setBeforeSilenceCommitForTest(std::function<void()> hook) { beforeSilenceCommitForTest_ = std::move(hook); }
     unsigned getProcessingInFlightForTest() const { return processingInFlight_.load(); }
 #endif
 
@@ -408,6 +434,28 @@ public:
      */
     void suspendProcessing(bool suspend);
 
+    class ScopedProcessingSuspension;
+
+    /** Logs frames silenced by this preset's own synchronous graph suspensions. */
+    class ScopedPresetGapMeasurement {
+    public:
+        ScopedPresetGapMeasurement(VSTChain& chain, const char* path);
+        ~ScopedPresetGapMeasurement();
+    private:
+        VSTChain& chain_;
+        const char* path_;
+        static thread_local ScopedPresetGapMeasurement* active_;
+        ScopedPresetGapMeasurement* previous_;
+        uint64_t frames_ = 0;
+        double durationMs_ = 0.0;
+        double sampleRate_ = 0.0;
+        bool multipleRates_ = false;
+        bool durationKnown_ = true;
+        void addInterval(uint64_t frames, double rate);
+        friend class ScopedProcessingSuspension;
+        JUCE_DECLARE_NON_COPYABLE(ScopedPresetGapMeasurement)
+    };
+
     /** Holds graphControlLock_ before any chainLock_ acquisition. With suspend=true,
         drains rendering and owns a nestable suspension until scope exit. The
         control-side drain can wait indefinitely for a plug-in that never returns. */
@@ -419,6 +467,9 @@ public:
         VSTChain& chain_;
         const juce::ScopedLock controlLock_;
         const bool suspended_;
+        ScopedPresetGapMeasurement* measurement_ = nullptr;
+        uint64_t initialFrames_ = 0;
+        double sampleRate_ = 0.0;
         JUCE_DECLARE_NON_COPYABLE(ScopedProcessingSuspension)
     };
 
@@ -432,7 +483,10 @@ public:
     std::function<void(const juce::String&, const juce::String&)> onPluginLoadFailed;
 
 private:
+    void openProcessingAdmission();
     void closeProcessingAdmissionAndDrain(); // graphControlLock_ held; non-RT only
+    bool rejectBlockIfAdmissionClosed(int frames) noexcept;
+    uint64_t silencedFrameCount() const noexcept;
     void processAdmittedBlock(juce::AudioBuffer<float>& buffer, int numSamples);
     void audioProcessorParameterChanged(juce::AudioProcessor*, int, float) override {}
     void audioProcessorChanged(
@@ -465,7 +519,7 @@ private:
     // ═══════════════════════════════════════════════════════════════════
 
     juce::AudioPluginFormatManager formatManager_;       // [Message / serialized BG loader; creation follows platform rules]
-    juce::KnownPluginList knownPlugins_;                 // [Message thread only]
+    std::shared_ptr<plugin_scan::Library> knownPlugins_; // [Message thread only]
     std::unique_ptr<juce::AudioProcessorGraph> graph_;   // [RT: processBlock; non-RT: guarded graph/lifecycle changes]
 
     // I/O nodes in the graph
@@ -481,7 +535,12 @@ private:
     std::atomic<bool> prepared_{false};                   // [Non-RT control/lifecycle write, RT read]
     // SC admission handshake: a control mutation closes admission, then waits
     // outside RT for admitted callbacks. RT never waits or takes either lock.
-    std::atomic<bool> processingAdmission_{true};         // [Control write, RT read]
+    static constexpr uint64_t kAdmissionOpen = 1;
+    static_assert(std::atomic<uint64_t>::is_always_lock_free, "Audio admission requires lock-free 64-bit atomics");
+    std::atomic<uint64_t> admissionAndFrames_{kAdmissionOpen}; // Low bit: admission. Upper bits: silenced frames.
+#if defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
+    std::function<void()> beforeSilenceCommitForTest_;
+#endif
     std::atomic<unsigned> processingInFlight_{0};         // [RT write, Control read]
     unsigned scopedSuspensionDepth_ = 0;                 // [graphControlLock_]
     bool manuallySuspended_ = false;                     // [graphControlLock_]

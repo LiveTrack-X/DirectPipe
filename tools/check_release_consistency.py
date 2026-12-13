@@ -47,7 +47,10 @@ published = bool(re.search(r"^Status: Published\b", release_record.read_text(enc
 # Once published, current guides must not keep the pre-release version label.
 # Restrict this to version-qualified labels: test candidates and historical
 # checkpoint prose remain valid in current documents.
-stale_label = re.compile(rf"\b(?:v|Version\s+)?{re.escape(version)}\s+(?:candidate\b|후보|unreleased\b)", re.I)
+stale_label = re.compile(
+    rf"\b(?:v|Version\s+)?{re.escape(version)}(?:--dev\b|\s+\(?(?:candidate\b|후보|unreleased\b|"
+    rf"in development\b|development build\b|개발 (?:중|빌드|버전)))"
+    rf"|(?:Development version / 개발 버전|개발 버전)\s+{re.escape(version)}\b", re.I)
 inventory = []
 for rel in sorted(set(paths)):
     path = root / rel

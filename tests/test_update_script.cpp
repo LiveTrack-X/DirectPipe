@@ -1137,7 +1137,7 @@ TEST_F(UpdateScriptTest, SuccessfulZipUpdateStagesBeforeReplacingExecutable)
 {
     const auto currentExe = testDir_.getChildFile("DirectPipe.exe");
     const auto sourceExe = testDir_.getChildFile("archive-source.exe");
-    const auto updateZip = testDir_.getChildFile("DirectPipe_update.zip");
+    const auto updateZip = testDir_.getChildFile("DirectPipe's update [%TEMP%].zip");
     const auto backupExe = testDir_.getChildFile("DirectPipe_backup.exe");
     ASSERT_TRUE(currentExe.replaceWithText("known-good executable"));
     ASSERT_TRUE(copyVersionedTestExecutableTo(sourceExe));
@@ -1152,8 +1152,13 @@ TEST_F(UpdateScriptTest, SuccessfulZipUpdateStagesBeforeReplacingExecutable)
         zipOutput.flush();
     }
 
-    const auto script = directpipe::update_detail::buildWindowsUpdateInstallScript(
-        makeSpec(true));
+    auto spec = makeSpec(true);
+    spec.downloadedFilePath = windowsPath(updateZip);
+    spec.updateDirPath = windowsPath(testDir_.getChildFile("stage [%TEMP%]'s contents"));
+    spec.expectedPackageSha256 = juce::SHA256(updateZip).toHexString();
+    const auto receipt = testDir_.getChildFile("update-result.json");
+    spec.resultFilePath = windowsPath(receipt);
+    const auto script = directpipe::update_detail::buildWindowsHostUpdateScript(spec);
     const auto result = runInstallScript(script, testDir_.getChildFile("install.bat"));
 
     ASSERT_TRUE(result.started);
@@ -1161,6 +1166,8 @@ TEST_F(UpdateScriptTest, SuccessfulZipUpdateStagesBeforeReplacingExecutable)
     EXPECT_EQ(result.exitCode, 0) << result.output;
     ASSERT_TRUE(currentExe.existsAsFile()) << result.output;
     EXPECT_TRUE(currentExe.getVersion().startsWith(expectedVersion));
+    EXPECT_EQ(juce::SHA256(currentExe).toHexString(), juce::SHA256(sourceExe).toHexString());
+    EXPECT_TRUE(static_cast<bool>(juce::JSON::parse(receipt)["success"]));
     ASSERT_TRUE(backupExe.existsAsFile()) << result.output;
     EXPECT_EQ(backupExe.loadFileAsString(), "known-good executable");
 }

@@ -4,7 +4,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%20|%20macOS%20|%20Linux-0078d4?style=flat-square" alt="Platform">
-  <img src="https://img.shields.io/badge/version-v4.5.2-blue?style=flat-square" alt="DirectPipe 4.5.2">
+  <img src="https://img.shields.io/badge/version-v4.5.3-blue?style=flat-square" alt="DirectPipe 4.5.3">
   <img src="https://img.shields.io/badge/C%2B%2B17-JUCE%207-00599C?style=flat-square&logo=cplusplus" alt="C++17">
   <img src="https://img.shields.io/badge/license-GPL--3.0-green?style=flat-square" alt="License">
   <img src="https://img.shields.io/badge/VST2%20%2B%20VST3%20%2B%20AU-supported-ff6f00?style=flat-square" alt="VST">
@@ -22,9 +22,7 @@
 
 <h3 align="center">📖 <a href="docs/QUICKSTART.md">Quick Start</a> · <a href="docs/USER_GUIDE.md">User Guide</a> · <a href="#faq">FAQ</a> · 💬 <a href="https://litt.ly/livetrack">Contact</a></h3>
 
-> **4.5.2 released / 정식 릴리스** — Manual Built-in NoiseRemover (DSP) offers Learn/Realtime modes and live input/noise/reduction plots; new Receivers default to Medium. [Download 4.5.2](https://github.com/LiveTrack-X/DirectPipe/releases/tag/v4.5.2) · [Verification and scan results](docs/RELEASE_4_5_2.md).
->
-> 수동으로 추가하는 내장 NoiseRemover (DSP)에 Learn/Realtime 모드와 실시간 입력·노이즈·감쇄 그래프가 제공됩니다. 새 Receiver의 기본 버퍼는 Medium입니다. [4.5.2 다운로드](https://github.com/LiveTrack-X/DirectPipe/releases/tag/v4.5.2) · [검증·검사 결과](docs/RELEASE_4_5_2.md).
+> [**최신 공개판 다운로드 / Download the latest release**](https://github.com/LiveTrack-X/DirectPipe/releases/latest) · [4.5.3 변경 사항 / Changes](docs/ReleaseNote.md) · [검증 기록 / Release checks](docs/RELEASE_4_5_3.md)
 >
 > **Windows mic-level hold is off by default.** It affects the exact selected supported WASAPI shared input in all apps; manual Windows slider changes are corrected while enabled. ASIO is unsupported; mute and boost are unchanged. [Usage and limits](docs/USER_GUIDE.md#windows-mic-level-hold). / **Windows 마이크 레벨 유지는 기본 꺼짐**입니다. 정확히 식별한 선택 WASAPI 공유 입력에만 적용하며 다른 앱과 수동 Windows 볼륨 변경에도 영향을 줍니다. ASIO는 지원하지 않고 음소거·부스트는 바꾸지 않습니다. [사용법과 제한](docs/USER_GUIDE.md#windows-mic-level-hold).
 
@@ -68,7 +66,9 @@ Apply VST plugins (noise removal, EQ, compressor, etc.) to your USB mic and deli
 - **마이크 경로 보존** — 기존 mono/stereo 입력과 캡처 소스를 공통 latency timeline에서 믹싱 / Preserves the upstream mono/stereo path and mixes captured sources on a common latency timeline
 - **독립 companion 플러그인** — DirectPipe 런타임에 종속되지 않아 다른 호환 호스트에서도 사용 가능 / Standalone companion plug-in with no DirectPipe runtime dependency
 
-**[DPWIM 프로젝트·소스·빌드 안내 보기 →](https://github.com/LiveTrack-X/DPWIM)**
+Windows의 **Add Plugin → Install DPWIM / Check for Updates...**(4.5.2에서는 **Install DPWIM...**)에서 별도 VST3를 설치합니다. **Open Plugin List**로 검사한 뒤 체인에 추가하세요. / On Windows, use **Install DPWIM / Check for Updates...** (**Install DPWIM...** in 4.5.2), then **Open Plugin List** to scan and add the separate VST3.
+
+[설치와 버전별 차이 / Setup and versions](docs/DPWIM_WINDOWS_SETUP.md) · [DPWIM 프로젝트 / Project](https://github.com/LiveTrack-X/DPWIM)
 
 <p align="center">
   <img src="docs/images/main-ui.png" alt="DirectPipe earlier-version UI illustration" width="700">
@@ -181,7 +181,7 @@ External Control:
 
 - **VST2 + VST3** 플러그인 로드 및 인라인 실시간 처리 — Load and process plugins inline in real time
 - **드래그 앤 드롭** 플러그인 체인 편집 — Drag & drop to reorder plugins, toggle bypass, open native plugin GUIs
-- **Out-of-process 스캐너** — 별도 프로세스에서 안전 스캔. 크래시 시 자동 재시도 (10회), 블랙리스트 자동 등록 — Scans in a separate process; auto-retry up to 10 times, blacklists crashed plugins
+- **VST 스캔 / Plugin scanning** — 별도 프로세스에서 검사합니다. 4.5.3에서는 검색 폴더를 기억하고 전체 검사 대상이 32개 모듈 이상이면 스캐너 두 개가 나누어 검사합니다. / Scans run in a separate process. Version 4.5.3 remembers scan folders and splits full scans across two workers for 32 or more modules.
 - **플러그인 검색/정렬** — 스캐너에서 이름/벤더/포맷으로 실시간 검색 및 컬럼 정렬 — Real-time search and column sort by name, vendor, or format
 - **Quick Preset Slots (A-E)** — 5개 체인 전용 프리셋. 이름 지정 가능 (A|게임, B|토크 등). 같은 체인은 인스턴스를 재사용하고 다른 체인은 비동기 로딩. Keep-Old-Until-Ready는 로딩 중 기존 처리를 유지하지만 실제 상태 복원·교체 구간의 무음까지 없애지는 않음. 슬롯 내보내기/가져오기, 우클릭으로 복사/삭제/이름변경 — 5 chain-only presets with custom naming (A|Game, B|Talk). Matching instances are reused; other chains load asynchronously. Keep-Old-Until-Ready retains the old chain during loading, but state restore/commit can still create a gap. Right-click to rename, copy, export/import, or delete slots
 
@@ -196,7 +196,7 @@ External Control:
 - **실시간 L/R 레벨 미터** — 입력·출력 각각 독립 L/R RMS와 피크 홀드, dB 로그 스케일. 입력은 Mono 혼합·복제 전 캡처 채널에 게인·입력 뮤트를 반영, 출력은 최종 보호 후/목적지 볼륨·뮤트 전 — Independent L/R bars: input capture before Mono conversion with gain/mute applied, output after protection
 - **RNNoise 샘플레이트 지원** — 내장 노이즈 제거는 8-192 kHz를 내부 48 kHz로 변환하며, 48 kHz는 기존 경로를 유지합니다. 상태와 전체 처리 지연을 표시합니다 — Internal conversion supports 8-192 kHz; native 48 kHz avoids conversion. Receiver still requires matching sample rates
 - **Safety Guard** — VST 체인 이후 전역 샘플-피크 가드(legacy API/action name: SafetyLimiter). zero-latency runtime, instant attack + smooth release + hard clamp, 기본 ceiling -0.3 dBFS — Global sample-peak guard after VST chain (legacy API/action name: SafetyLimiter). Zero-latency runtime with instant attack + smooth release + hard clamp, default ceiling -0.3 dBFS
-- **Built-in Processors** — Filter (HPF+LPF), Noise Removal (RNNoise AI), Auto Gain (LUFS AGC + fixed post limiter), and manual-only [NoiseRemover (DSP)](docs/DSP_NOISE_REMOVAL.md) (Learn/frozen or Realtime/adaptive). Auto configures the first three. Windows에서는 바로 아래 `Install DPWIM...`으로 별도 DPWIM VST3를 설치·업데이트할 수 있습니다. DPWIM은 빌트인이나 Auto 구성 요소가 아닙니다. [설치와 사용법 / Setup](docs/DPWIM_WINDOWS_SETUP.md)
+- **내장 프로세서 / Built-in processors** — Auto 기본 구성은 Filter + Noise Removal (RNNoise) + Auto Gain입니다. / Auto defaults to Filter + Noise Removal (RNNoise) + Auto Gain. 수동 추가 / Add manually via [Add Plugin → Built-in → NoiseRemover (DSP)](docs/DSP_NOISE_REMOVAL.md).
 - **Clock Drift Compensation** — IPC uses bidirectional drift handling with hysteresis dead-band, and Monitor output trims stale ring-buffer frames when independent device clocks drift apart (auto buffer management helps reduce clicks/pops and prevents monitor latency from growing over time) / IPC는 히스테리시스 데드 밴드를 포함한 양방향 클록 드리프트 보상을 사용하고, Monitor 출력은 독립 장치 클록이 벌어질 때 오래된 링 버퍼 프레임을 정리합니다 (자동 버퍼 관리로 끊김/팝을 완화하고 모니터 지연 누적을 제한)
 
 ### 외부 제어 / External Control
@@ -240,7 +240,7 @@ External Control:
 
 ### 녹음 / Recording
 
-- **오디오 녹음** — Output 탭에서 VST 체인, Safety Guard, Safety Volume 이후의 최종 처리 오디오를 WAV로 녹음 (RT-safe try-lock/drop during teardown) — Record final processed audio after VST chain, Safety Guard, and Safety Volume to WAV in Output tab (RT-safe try-lock/drop during teardown)
+- **오디오 녹음 / WAV recording** — VST 체인, Safety Guard, Safety Volume을 거친 오디오를 녹음합니다. 4.5.3에서는 저장 중 오류가 나면 녹음을 중지하고 부분 파일 경로를 안내합니다. / Record audio after the VST chain, Safety Guard and Safety Volume. Version 4.5.3 stops on a write error and reports the partial file path.
 - **기본 폴더**: `Documents/DirectPipe Recordings` (사용자 문서 폴더), 파일명: `DirectPipe_YYYYMMDD_HHMMSS.wav` — Default folder (user Documents), naming format
 - **녹음 제어** — REC/STOP 버튼, 경과 시간 표시, Play (마지막 녹음 재생), Open Folder, 폴더 변경 — REC/STOP, elapsed time, Play last, Open Folder, change folder
 - **외부 제어** — Stream Deck (경과 시간 표시), HTTP API, WebSocket으로도 녹음 토글 가능 — Also controllable via Stream Deck (shows elapsed time), HTTP, WebSocket
@@ -392,8 +392,9 @@ thirdparty/               VST2 SDK, ASIO SDK (not included), RNNoise (BSD-3, inc
 - **[Quick Start](docs/QUICKSTART.md) — USB 마이크 5분 설정 가이드 / 5-minute USB mic setup guide**
 - [Platform Guide](docs/PLATFORM_GUIDE.md) — 플랫폼별 가이드 (Windows/macOS/Linux) / Platform-specific setup, features, and limitations
 - [Release Notes](docs/ReleaseNote.md) — 변경 이력 / Changelog and version history
-- [4.5.2 Verification](docs/RELEASE_4_5_2.md) — 이번 버전 검증·제한사항 / Version evidence and limitations
-- [4.5.2 Documentation Audit](docs/DOCUMENTATION_AUDIT_4_5_2.md) — 현재 릴리스 문서 검토 / Current release documentation review
+- [4.5.3 Verification](docs/RELEASE_4_5_3.md) — 릴리스 검증과 제한사항 / Release checks and limits
+- [4.5.2 Verification](docs/RELEASE_4_5_2.md) — 공개판 검증과 제한사항 / Published release checks and limits
+- [4.5.2 Documentation Audit](docs/DOCUMENTATION_AUDIT_4_5_2.md) — 4.5.2 문서 검토 / Documentation review for 4.5.2
 - [Published 4.5.0 Verification](docs/RELEASE_4_5_0.md) — 이전 공개 버전 기록 / Previous published-release evidence
 - [4.4.0 Changes and Validation](docs/MULTI_RECEIVER_4_4_0.md) — 독립 Receiver·프리셋 수정·업데이트와 검증 범위 / Independent Receivers, preset fixes, upgrade workflow and validation scope
 - [Auto Design](docs/AUTO_DESIGN.md) — [Auto] 설계 원칙 및 파라미터 근거 / Auto chain design principles, parameter rationale
@@ -750,16 +751,16 @@ Professional low-latency driver. Requires native ASIO driver from your audio int
 <details>
 <summary><b>플러그인 스캔 중 프로그램이 멈춘 것 같아요 / Plugin scan seems stuck</b></summary>
 
-플러그인 스캔은 **별도 프로세스**에서 실행되므로 DirectPipe가 멈추거나 크래시하지 않습니다. 일부 플러그인은 스캔에 시간이 오래 걸릴 수 있습니다 (최대 5분).
+**4.5.3**에서는 **Cancel Scan**으로 취소해도 마지막 완료 목록이 유지됩니다. 전체 검사는 스캐너별로 5분 동안 진행 기록이 갱신되지 않으면 중단됩니다. 일반 증분 검사는 시도당 5분이 제한입니다.
 
-- 크래시를 유발하는 플러그인은 자동으로 **블랙리스트**에 등록되어 다음 스캔에서 건너뜁니다
+- 충돌한 파일은 건너뛰고 다른 파일을 계속 검사합니다. 업데이트한 뒤 **Skipped files**에서 해당 파일만 다시 검사할 수 있습니다. 충돌 없이 불러오기에 실패한 파일은 다음 일반 검사에서 다시 시도합니다.
 - 스캔 로그 확인: Windows `%AppData%/DirectPipe/scanner-log.txt`, macOS `~/Library/Application Support/DirectPipe/scanner-log.txt`, Linux `~/.config/DirectPipe/scanner-log.txt`
 
 ---
 
-Plugin scanning runs in a **separate process**, so a plugin scan crash should not take down the main DirectPipe app. Some plugins may take a while to scan (up to 5 minutes).
+In **4.5.3**, **Cancel Scan** keeps the last completed list. A full scan stops if a worker makes no checkpoint progress for five minutes. Incremental scans have a five-minute limit per attempt.
 
-- Plugins that cause crashes are automatically **blacklisted** and skipped in future scans
+- A scanner can skip a module that crashed and resume. After updating the plugin, retry it under **Skipped files**. Files that failed to load without crashing are retried on the next regular scan.
 - Scan log: Windows `%AppData%/DirectPipe/scanner-log.txt`, macOS `~/Library/Application Support/DirectPipe/scanner-log.txt`, Linux `~/.config/DirectPipe/scanner-log.txt`
 </details>
 
@@ -1144,8 +1145,8 @@ DirectPipe는 **64-bit VST2/VST3 플러그인만** 지원합니다. 32-bit 플�
 
 **체크리스트:**
 1. **64-bit인지 확인** — 32-bit 전용 플러그인은 지원되지 않습니다
-2. **VST 경로 확인** — Audio 탭 > Scan Plugins > 스캔 경로에 플러그인 폴더가 포함되어 있는지 확인
-3. **블랙리스트 확인** — 이전 스캔에서 크래시한 플러그인은 블랙리스트에 등록됩니다. Settings > Clear Plugin Cache로 초기화 후 재스캔
+2. **VST 경로 확인** — **Scan...**을 열어 검색 폴더를 확인하고 **Scan for Plugins**를 실행하세요.
+3. **건너뛴 파일 확인** — 4.5.3에서는 **Skipped files**에서 파일 하나만 다시 검사할 수 있습니다. 전체 재검사는 **Clear Cache & Rescan**을 사용하세요.
 4. **플러그인 재설치** — 간혹 손상된 DLL/VST3 번들은 스캐너가 건너뜁니다
 
 ---
@@ -1154,8 +1155,8 @@ DirectPipe only supports **64-bit VST2/VST3 plugins**. 32-bit plugins won't appe
 
 **Checklist:**
 1. **Verify 64-bit** — 32-bit-only plugins are not supported
-2. **Check VST paths** — Audio tab > Scan Plugins > verify plugin folder is in scan paths
-3. **Check blacklist** — Plugins that crashed during previous scans are blacklisted. Reset via Settings > Clear Plugin Cache, then re-scan
+2. **Check VST paths** — Open **Scan...**, check the folder list and select **Scan for Plugins**.
+3. **Retry skipped files** — In 4.5.3, select one file under **Skipped files** or use **Clear Cache & Rescan** for a full scan.
 4. **Reinstall plugin** — Corrupted DLL/VST3 bundles may be silently skipped
 </details>
 
@@ -1269,9 +1270,3 @@ SDAD는 현재 범위, 검증 증거, 미해결 항목, 릴리즈나 공개 호�
 ## License
 
 GPL v3 — [LICENSE](LICENSE)
-
-### NoiseRemover (DSP) — 4.5.2
-
-Add manually with **Add Plugin → Built-in → NoiseRemover (DSP)**; AUTO defaults/reset keep Filter + RNNoise + Auto Gain. Learn captures two seconds of noise-only input and freezes the completed profile; Realtime adapts without replacing that saved manual profile. Mode, reduction (0–24 dB; default 12 dB) and completed profile persist in presets. The editor overlays live input (including speech) and estimated noise, then shows applied reduction for L/Mono or R. At 48 kHz the DSP path adds and reports 256 samples (5.333 ms), including learning/no profile/zero attenuation. Device, other plugin and Receiver delays are additional. Statistical estimation can affect weak or sustained voice; listening and hardware acceptance remain separate from software tests. See the [DSP guide](docs/DSP_NOISE_REMOVAL.md) and [current release evidence](docs/RELEASE_4_5_2.md).
-
-**Add Plugin → Built-in → NoiseRemover (DSP)**에서 수동 추가합니다. AUTO 기본 구성·초기화는 Filter + RNNoise + Auto Gain을 유지합니다. Learn은 잡음만 있는 입력을 2초간 학습해 프로필을 고정하고, Realtime은 저장된 수동 프로필을 덮어쓰지 않고 자동 적응합니다. 모드·감쇄량(0–24 dB, 기본 12 dB)·완료된 프로필은 프리셋에 저장됩니다. 편집창에서 L/Mono 또는 R의 실시간 입력(음성 포함)·추정 노이즈·실제 적용 감쇄를 확인할 수 있습니다. 48 kHz에서 DSP 지연은 256샘플(5.333 ms)이며 학습 중·프로필 없음·감쇄 0에서도 동일하게 보고합니다. 장치·다른 플러그인·Receiver 지연은 추가됩니다. 약하거나 지속적인 음성이 영향을 받을 수 있으며 청취·실기기 검증은 소프트웨어 검사와 별개입니다. [DSP 안내](docs/DSP_NOISE_REMOVAL.md)와 [현재 릴리스 검증 기록](docs/RELEASE_4_5_2.md)을 확인하세요.

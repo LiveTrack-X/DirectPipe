@@ -15,6 +15,9 @@
 #if defined(_WIN32)
 
 #include <Windows.h>
+#if defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
+ #include <string>
+#endif
 
 namespace directpipe {
 namespace Platform {
@@ -24,18 +27,29 @@ static HANDLE g_externalControlMutex = nullptr;
 
 int acquireExternalControlPriority(bool isPortable)
 {
+   #if defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
+    // A test must never compete with a running user's hotkeys, MIDI or API.
+    const auto suffix = L"_Test_" + std::to_wstring(GetCurrentProcessId());
+    const auto normalName = L"DirectPipe_NormalRunning" + suffix;
+    const auto externalName = L"DirectPipe_ExternalControl" + suffix;
+    const auto* normal = normalName.c_str();
+    const auto* external = externalName.c_str();
+   #else
+    constexpr auto* normal = L"DirectPipe_NormalRunning";
+    constexpr auto* external = L"DirectPipe_ExternalControl";
+   #endif
     if (!isPortable) {
         // Normal mode: check if a portable instance already owns external controls
-        HANDLE probe = OpenMutexW(SYNCHRONIZE, FALSE, L"DirectPipe_ExternalControl");
+        HANDLE probe = OpenMutexW(SYNCHRONIZE, FALSE, external);
         if (probe) {
             CloseHandle(probe);
             return -1;  // Portable has control -> must quit
         }
 
         // Claim both: signal that normal mode is running + own external controls
-        g_normalRunningMutex = CreateMutexW(nullptr, TRUE, L"DirectPipe_NormalRunning");
+        g_normalRunningMutex = CreateMutexW(nullptr, TRUE, normal);
         if (!g_normalRunningMutex) return -1;
-        g_externalControlMutex = CreateMutexW(nullptr, TRUE, L"DirectPipe_ExternalControl");
+        g_externalControlMutex = CreateMutexW(nullptr, TRUE, external);
         if (!g_externalControlMutex || GetLastError() == ERROR_ALREADY_EXISTS) {
             // Portable grabbed control between our OpenMutex check and CreateMutex
             if (g_externalControlMutex) { CloseHandle(g_externalControlMutex); g_externalControlMutex = nullptr; }
@@ -46,14 +60,14 @@ int acquireExternalControlPriority(bool isPortable)
     }
 
     // Portable mode: check if normal mode is running
-    HANDLE probe = OpenMutexW(SYNCHRONIZE, FALSE, L"DirectPipe_NormalRunning");
+    HANDLE probe = OpenMutexW(SYNCHRONIZE, FALSE, normal);
     if (probe) {
         CloseHandle(probe);
         return 0;  // Normal mode is running -> audio only
     }
 
     // Try to claim external controls (first portable wins)
-    g_externalControlMutex = CreateMutexW(nullptr, TRUE, L"DirectPipe_ExternalControl");
+    g_externalControlMutex = CreateMutexW(nullptr, TRUE, external);
     if (g_externalControlMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
         CloseHandle(g_externalControlMutex);
         g_externalControlMutex = nullptr;

@@ -355,7 +355,10 @@ void OutputPanel::updateRecordingState(bool isRecording, double seconds)
         recordTimeLabel_.setColour(juce::Label::textColourId, juce::Colour(kRedColour));
         playLastBtn_.setEnabled(false);
     } else {
-        recordTimeLabel_.setText("", juce::dontSendNotification);
+        const bool writeError = engine_.getRecorder().lastRecordingHadWriteError();
+        recordTimeLabel_.setText(writeError ? "WAV error" : "", juce::dontSendNotification);
+        if (writeError)
+            recordTimeLabel_.setColour(juce::Label::textColourId, juce::Colour(kRedColour));
         auto completedFile = engine_.getRecorder().getLastCompletedFile();
         // A completed take from the previously selected folder must not
         // overwrite the Play target after the user switches destinations.

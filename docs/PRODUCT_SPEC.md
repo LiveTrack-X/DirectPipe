@@ -4,9 +4,9 @@
 >
 > A reverse-engineered specification documenting the detailed behavior of all currently implemented features. For usage see [User Guide](USER_GUIDE.md), for architecture overview see [Architecture](ARCHITECTURE.md).
 
-> 역기획서 — v4.5.2 소스 기준입니다. [검증 기록](RELEASE_4_5_2.md)과 아래 과거 검증 이력을 구분합니다.
+> DirectPipe 4.5.3의 동작과 호환 범위는 [검증 기록](RELEASE_4_5_3.md)을 참조하세요.
 >
-> Reverse spec — current v4.5.2. See the [verification record](RELEASE_4_5_2.md); published-release evidence below remains historical.
+> See the [4.5.3 verification record](RELEASE_4_5_3.md) for tested behavior and compatibility limits.
 
 ---
 
@@ -21,7 +21,7 @@ DAW 없이, 설치 없이, 마이크에 VST 이펙트를 거는 가장 가벼운
 The lightest way to apply VST effects to a microphone — no DAW, no installation (Windows / macOS / Linux)
 
 ### 버전 / Version
-4.5.2 source / 소스 (publication and exact-artifact status: [verification record](RELEASE_4_5_2.md))
+4.5.3 · [검증 기록 / Verification](RELEASE_4_5_3.md)
 
 ### 개발 배경 / Background
 - DAW(Reaper, Ableton 등)를 마이크 이펙트 용도로 구동하는 것은 자원 낭비 / Running a DAW (Reaper, Ableton, etc.) just for mic effects is a waste of resources
@@ -100,7 +100,7 @@ Mic Input  → VST Plugin Chain   → Output
 |------|------|
 | 드라이버 타입 / Driver Type | **Windows**: 5종 — DirectSound (레거시 / legacy), WASAPI Shared (권장 / recommended), WASAPI Low Latency (IAudioClient3), WASAPI Exclusive, ASIO. **macOS**: CoreAudio. **Linux**: ALSA, JACK |
 | 드라이버 전환 / Driver Switching | 런타임 전환 가능 / Runtime switching supported. ASIO (Windows): 입력/출력을 하나의 duplex 드라이버로 취급, 동적 SR/BS, 채널 라우팅 / treats input/output as one duplex driver, dynamic SR/BS, channel routing. WASAPI: 입출력 분리 가능 / separate input/output possible |
-| ASIO SR/BS 정책 / ASIO SR/BS Policy | ASIO 장치는 SR/BS를 전역으로 소유 (장치를 공유하는 모든 앱에 영향). DirectPipe는 ASIO 시작/복원 시 저장된 BS를 강제하지 않고 실제 BS를 수용하지만, 저장 파일에 명시된 SR(예: 48k)이 있고 드라이버가 다른 SR(예: 44.1k)을 보고하면 그 SR을 다음 복원 대상으로 덮어쓰지 않는다. ASIO 컨트롤 패널에서 변경한 BS는 설정에 반영된다. WASAPI/CoreAudio/ALSA는 앱별 SR/BS이므로 저장된 값 강제 적용 (다른 앱에 영향 없음) / ASIO devices own SR/BS globally. On ASIO startup/restore, DirectPipe accepts the actual buffer size without forcing a driver restart, but if settings explicitly requested a sample rate (for example 48k) and the driver reports a different rate (for example 44.1k), the requested SR is preserved for the next restore. ASIO control-panel BS changes are saved. WASAPI/CoreAudio/ALSA use per-app SR/BS, so saved values are safely forced. |
+| 샘플레이트·버퍼 복원 / Rate and buffer restore | 저장된 ASIO 장치가 활성화되면 실제 버퍼 크기를 수용합니다. 드라이버가 명시적으로 요청한 샘플레이트와 다른 값을 보고해도 다음 복원에는 요청값을 유지합니다. WASAPI·CoreAudio·ALSA에는 저장된 값을 요청하고 실제 적용값을 확인합니다. / On the saved ASIO device, accept the actual buffer size and retain an explicit sample-rate request for the next restore if it differs from the driver rate. For WASAPI, CoreAudio and ALSA, request the saved values and check what the device accepted. |
 | 시작 흐름 / Startup Flow | Windows에서는 WASAPI로 먼저 시작 (안전한 폴백) → 설정 파일에서 드라이버 타입 로드 → ASIO 설정 시 저장된 ASIO 장치로만 전환 시도. 장치 초기화 시간은 드라이버에 따라 다름. 저장된 ASIO가 없으면 FL Studio ASIO/Realtek ASIO 같은 다른 ASIO로 넘어가지 않고 WASAPI에 남아 저장 target을 기다림 / On Windows, opens WASAPI first (safe fallback) → loads saved driver type from settings → switches only to the saved ASIO device if configured. Device initialization time depends on the driver. If the saved ASIO device is missing, DirectPipe stays on WASAPI and waits for the saved target instead of falling through to other ASIO drivers such as FL Studio ASIO or Realtek ASIO |
 | 채널 모드 / Channel Mode | Mono / Stereo (기본값 / default: Stereo, `channelMode_` = 2) |
 | 입력 캡처 / Input capture | Stereo pair (기본값) / Mono (single channel). 선택한 실제 입력 하나를 감쇠 없이 내부 L/R로 복제하며 기존 Channel Mode는 별도 유지 / Opt-in one physical input to internal L/R at unity; legacy Channel Mode remains independent |
@@ -271,7 +271,7 @@ not establish vocal quality or real-device acceptance. See the [DSP guide](DSP_N
 
 ---
 
-Windows-only `Install DPWIM...` sits immediately below the Built-in submenu.
+On Windows, `Install DPWIM / Check for Updates...` sits immediately below the Built-in submenu in 4.5.3. Version 4.5.2 labels it `Install DPWIM...`.
 It fetches the official stable Windows x64 VST3 release on explicit click,
 checks asset SHA-256 and bundle/PE version, then installs a per-user versioned
 copy. Equal/newer managed versions are retained; previous paths and active
@@ -285,13 +285,13 @@ type is introduced. [DPWIM setup](DPWIM_WINDOWS_SETUP.md).
 | 항목 / Item | 상세 / Details |
 |------|------|
 | 포맷 / Format | VST2 (SDK 2.4) + VST3 |
-| 스캐너 / Scanner | Out-of-process 자식 프로세스 / child process (`--scan` 인자 / argument). Dead Man's Pedal 패턴 / pattern. 10회 자동 재시도 / 10 auto-retries |
-| 블랙리스트 / Blacklist | 크래시한 플러그인 자동 블랙리스트 등록. 재스캔 시 건너뜀 / Crashed plugins auto-blacklisted. Skipped on rescan |
+| 스캐너 / Scanner | 전체 스캔은 검사할 모듈이 32개 미만이면 자식 프로세스 1개, 32개 이상이면 2개로 나눠 검사 / A full scan probes eligible modules in one worker below 32 modules and two workers at 32 or more. |
+| 크래시 복구 / Crash recovery | 검사 중 종료된 프로세스의 기록으로 해당 파일을 식별해 건너뛴다. `Skipped files`에서 파일 하나만 재검사 가능 / A worker records the file being probed so a crash can be attributed to that file. Select it under `Skipped files` to retry it individually. |
 | 스캔 UI / Scan UI | 실시간 텍스트 필터 + 칼럼 정렬 (이름/벤더/포맷) / Real-time text filter + column sorting (name/vendor/format). 프로그레스 바 / Progress bar |
 | 기본 스캔 경로 / Default Scan Paths | Windows: VST2 `C:\Program Files\Common Files\VST2`, VST3 `C:\Program Files\Common Files\VST3`. macOS: `/Library/Audio/Plug-Ins/VST`, `/Library/Audio/Plug-Ins/VST3`. Linux: `~/.vst`, `~/.vst3` |
-| 스캔 캐시 / Scan Cache | XML 파일로 캐시. 재스캔 불필요 / Cached as XML file. No rescan needed |
+| 스캔 캐시 / Scan Cache | 일반 스캔은 기존 XML 캐시를 이용해 변경되지 않은 모듈을 재사용하고, 추가·변경·삭제를 반영한다. 호환 캐시가 없거나 `Clear Cache & Rescan`을 누르면 전체 검사 / A normal scan reuses unchanged modules and updates the library for additions, changes and removals. A missing or incompatible cache, or `Clear Cache & Rescan`, triggers a full scan. |
 | 스캔 로그 / Scan Log | Windows: `%AppData%/DirectPipe/scanner-log.txt`, macOS: `~/Library/Application Support/DirectPipe/`, Linux: `~/.config/DirectPipe/` |
-| 스캔 타임아웃 / Scan Timeout | 플러그인당 300초 (5분) / 300 seconds (5 min) per plugin |
+| 스캔 타임아웃 / Scan Timeout | 전체 스캔은 작업 프로세스의 진행 기록이 5분간 바뀌지 않으면 중단한다. 증분·폴더·단일 파일 스캔은 프로세스 실행 한 번당 5분 / A full scan times out a worker after five minutes without a progress checkpoint. Incremental, targeted-folder and single-file scans allow five minutes per worker attempt. |
 
 #### 4.2.2 플러그인 체인 에디터 / Plugin Chain Editor
 | 기능 / Feature | 상세 / Details |
@@ -775,7 +775,7 @@ Hotkey / MIDI / WebSocket / HTTP → ControlManager → ActionDispatcher
 |---------|------|
 | REC 버튼 / REC Button | 녹음 토글 (녹음 중 눌린 상태) / Recording toggle (pressed state during recording) |
 | 타이머 라벨 / Timer Label | "0m 15s" 형식 / format |
-| Play 버튼 / Play Button | 현재 선택 폴더의 최신 완료 `DirectPipe_*.wav`를 기본 플레이어로 재생. 다른 폴더에서 늦게 도착한 완료 이벤트는 무시 / Play the newest completed `DirectPipe_*.wav` in the currently selected folder with the default player; ignore late completion from another folder |
+| Play 버튼 / Play Button | 현재 폴더에서 마지막으로 녹음을 마친 파일을 재생합니다. 시작·폴더 변경 시 수정 시각이 가장 최근인 `DirectPipe_*.wav`를 고릅니다. 부분 파일도 선택될 수 있습니다. / Play the last take in the selected folder. Startup and folder changes select the most recently modified `DirectPipe_*.wav`, which may be incomplete. Late notifications from a different folder are ignored. |
 | Open Folder 버튼 / Open Folder Button | Windows: `explorer.exe /select,{lastFile}`, macOS: `open -R`, Linux: `xdg-open` |
 | 폴더 변경 버튼 / Change Folder Button (...) | 녹음 폴더 선택 / Select recording folder |
 | 폴더 경로 라벨 / Folder Path Label | 말줄임표로 축약 표시 / Truncated with ellipsis |
@@ -829,10 +829,10 @@ Recording settings are persisted in `recording-config.json` in the app data dire
 |------|------|---------------|
 | Full Backup | `.dpfullbackup`으로 전체 백업 / Full backup to `.dpfullbackup` | 없음 (파일 선택) / None (file chooser) |
 | Full Restore | `.dpfullbackup`에서 전체 복원 / Full restore from `.dpfullbackup` | 있음 / Yes |
-| Clear Plugin Cache | 플러그인 스캔 캐시 삭제 / Delete plugin scan cache | 있음 / Yes |
-| Clear All Presets | 슬롯 A-E + Auto + 백업/임시 파일(`.bak`, `.backup`, `.tmp`) 삭제, 활성 체인과 런타임 슬롯 상태/프리로드 캐시 초기화 / Delete slots A-E + Auto + backup/temp files (`.bak`, `.backup`, `.tmp`), reset active chain and runtime slot/preload state | 있음 / Yes |
+| Clear Plugin Cache | 스캔 캐시를 삭제하고 검색 폴더 설정은 유지 / Delete `plugin-cache.xml` and keep saved scan folder overrides in `plugin-folders.xml` | 있음 / Yes |
+| Clear All Presets | `Slots/`와 `Presets/` 바로 아래 모든 파일을 삭제하고 활성 체인·슬롯 상태·프리로드 캐시를 초기화합니다. / Remove all files directly inside `Slots/` and `Presets/` including Auto, backups and temporary files. Reset the active chain, runtime slot state and preload cache. | 있음 / Yes |
 | Update Receiver... (Windows) | 설치된 VST2/VST3 버전·정확한 경로 확인, 사용자 폴더 선택, Receiver만 갱신 / Inspect installed versions/exact paths, choose custom folder, update Receiver independently | Update / Choose Folder... / Later; 사용 중이면 Retry / Later |
-| Factory Reset | 모든 데이터 삭제 (설정, 컨트롤, 프리셋(A-E + Auto), 캐시, 녹음 설정), 슬롯 이름/점유 캐시/프리로드 캐시도 초기화 / Delete all data (settings, controls, presets (A-E + Auto), cache, recording config), also clear slot names, occupancy cache, and preload cache | 있음 / Yes |
+| Factory Reset | 설정·컨트롤·프리셋(A–E와 Auto 포함)·스캔 캐시·검색 폴더 변경 사항·녹음 설정을 삭제하고 슬롯 및 프리로드 캐시를 초기화합니다. / Remove settings, controls, presets (including A–E and Auto), scan cache, scan folder overrides and recording configuration. Reset slot names, occupancy and preload state. WAV files in the default recording folder remain intact. | 있음 / Yes |
 
 #### 4.6.6 상태 바 / Status Bar (30px)
 | 요소 / Element | 설명 / Description |
@@ -951,6 +951,8 @@ This design prevents audio duplication between OBS source audio and DirectPipe a
 
 새 인스턴스의 기본값은 Medium(1024)이며, 기존 프로젝트에 저장된 선택은 그대로 복원한다. / New instances default to Medium (1024); saved project selections are restored unchanged.
 
+4.5.3은 4.5.2 프로젝트에 저장된 Mute와 Buffer를 읽는다. 유효한 상태에 둘 중 하나만 있으면 나머지는 현재 값을 유지한다. 중복되거나 유효하지 않은 Mute·Buffer 값이 있으면 두 설정 모두 유지한다. / 4.5.3 reads Mute and Buffer saved by 4.5.2. A valid partial state updates only the supplied parameter. A duplicate or invalid value for either parameter leaves both current settings in place.
+
 #### 버퍼 프리셋 / Buffer Presets
 | # | 이름 / Name | targetFillFrames | highFillThreshold | lowFillThreshold | 보고 버퍼 지연 / Reported buffering @48kHz |
 |---|------|-----------------|-------------------|------------------|----------------|
@@ -1017,7 +1019,7 @@ Automatically compensates buffer drift caused by slight differences between the 
 - 64샘플 전환은 짧은 callback 여러 개에 걸쳐 이어지며 일반 정상 샘플은 변경하지 않음 / The 64-sample event transition continues across short callbacks; steady-state samples are unchanged.
 - 리샘플링 없음. 실제 underrun·clock drift의 데이터 손실/무음은 여전히 가능 / No resampling; genuine underrun/clock drift can still cause data loss or silence.
 
-#### 에디터 UI / Editor UI (240×216px)
+#### 에디터 UI / Editor UI (240×282px)
 | 요소 / Element | 설명 / Description |
 |------|------|
 | 타이틀 / Title | "DirectPipe Receiver" (볼드 화이트 / bold white, 16pt) |
@@ -1027,7 +1029,8 @@ Automatically compensates buffer drift caused by slight differences between the 
 | Mute 버튼 / Mute Button | 빨강(ON) / 어두운(OFF) / Red (ON) / Dark (OFF), 32px 높이 / height |
 | Buffer ComboBox | 5개 프리셋 / 5 presets |
 | 레이턴시 라벨 / Latency Label | "X.XX ms (YYYY samples @ ZZZZ Hz)" |
-| SR 경고 / SR Warning | "SR mismatch: {source} vs {host}" (주황 / orange, 10pt) |
+| SR 경고 / SR Warning | 샘플레이트가 다르면 DirectPipe 송신값과 수신 앱의 값을 Hz로 표시하고 두 앱의 설정을 맞추도록 안내 / A mismatch shows both rates in Hz, labelled `DirectPipe` and `Host`, and prompts the user to match them. |
+| 버퍼 진단 / Buffer diagnostics | 현재 연결의 `Dropped frames`는 송신 큐가 가득 차 거부된 프레임, `Short buffers`는 재생 시작 후 데이터가 부족한 콜백 횟수, `Trimmed frames`는 드리프트 보정으로 건너뛴 프레임이다. / Counters for this connection show frames rejected by a full queue, short callbacks after playback starts, and queued frames discarded to correct drift. Legacy v1 shows `N/A` for drops. All three show `N/A` without a ready connection. |
 | 연결 안내 / Connection Detail | legacy 단일 Receiver 안내·충돌 경고, `8 in use: close an unused Receiver`, `Update host and Receiver together` / Legacy single-reader/conflict notice, slot-limit and update guidance |
 | 버전 / Version | `JucePlugin_VersionString` (우하단 / bottom-right, 10pt; 접두사 v 없음 / no v prefix) |
 | 갱신 / Update | 10Hz 타이머 콜백 / 10Hz timer callback |
@@ -1039,7 +1042,7 @@ Automatically compensates buffer drift caused by slight differences between the 
 #### 독립 수신 transport / Independent Receiver Transport (FanOut)
 
 - 공유 이름 / Mapping name: Windows `Local\\DirectPipeAudioFanOutV1`, POSIX `/DirectPipeAudioFanOutV1`. `FANOUT_VERSION=1`은 이 별도 transport의 버전이며 legacy `PROTOCOL_VERSION=1`과 별개 / The version belongs to this additive transport, independently of legacy protocol v1.
-- 64-byte 정렬 `FanOutHeader` 1664바이트 + 독립 PCM 큐 8개. 슬롯마다 owner/ack, write/read 위치, dropped frames와 overflow epoch 보유 / A 1664-byte aligned header plus eight PCM queues, each with separate owner/ack, positions and overflow counters.
+- 64-byte 정렬 `FanOutHeader` 1664바이트 + 독립 PCM 큐 8개. 슬롯마다 owner/ack, write/read 위치, dropped frames와 overflow epoch 보유 / The 1,664-byte header is aligned to 64 bytes. Each of the eight PCM queues has its own owner/ack, positions and overflow counters.
 - 기본 크기: 1664 + 8 × 16384 × 2 × 4 = 1,050,240바이트. capacity는 2..2^20의 2의 거듭제곱, 채널은 1..2, sample rate는 0이 아닌 장치 값 / Default size 1,050,240 bytes; bounded power-of-two capacity, mono/stereo and a nonzero device sample rate.
 - 초기화와 PCM 메모리 준비는 비RT에서 완료한 뒤 active를 게시. RT writer는 최대 8개 슬롯만 순회하고 각 큐의 남은 공간까지만 기록 / Initialization and memory touching precede publication; RT writes visit a fixed maximum of eight slots and never overwrite unread cells.
 - 공유 claim serial은 mapping 수명 안에서 재사용하지 않음. consumer는 고유 토큰을 확보하고 writer가 위치를 초기화한 뒤 같은 토큰을 ack할 때까지 읽지 않음 / Shared claim IDs do not repeat; readers wait for the writer to initialize and acknowledge their token.
@@ -1101,6 +1104,7 @@ protocol-v1 reserved bytes, preserving existing offsets and `PROTOCOL_VERSION=1`
 | 정지 / Stop | lock 안에서 `recording=false`, generation 무효화, writer flush/reset, 통계 snapshot, last-completed file publish / Invalidates state, flushes writer, snapshots stats, and publishes the completed file under the same lock |
 | 쓰기 / Write | recording/generation 확인 → SpinLock try-lock → ThreadedWriter가 수락한 block만 samplesWritten 증가; contention/FIFO rejection은 drop 집계 / Checks recording/generation, try-locks, counts only accepted blocks, and records contention/FIFO drops |
 | 자동 정지 / Auto-Stop | 오디오 장치 변경 시 / On audio device change |
+| 녹음 손실 / Recording loss | 저장된 WAV에 누락된 오디오 블록이 있으면 정지 후 파일명과 누락 블록 수를 경고한다. / If audio blocks were dropped from a saved WAV, a warning after recording stops identifies the file and the number of dropped blocks. |
 | 시간 표시 / Time Display | Timer 기반 / Timer-based. `getRecordedSeconds() = samplesWritten / sampleRate` |
 
 ---
@@ -1197,7 +1201,7 @@ legacy-format acceptance, warnings and transaction ordering remain unchanged.
   "version": 2,
   "platform": "windows",
   "exportDate": "2025-03-06T14:30:00Z",
-  "appVersion": "4.5.2",
+  "appVersion": "4.5.3",
   "audioSettings": { /* plugins 키 제거됨 */ },
   "controlConfig": {
     "hotkeys": [...],
@@ -1220,7 +1224,7 @@ legacy-format acceptance, warnings and transaction ordering remain unchanged.
   "type": "full",
   "platform": "windows",
   "exportDate": "...",
-  "appVersion": "4.5.2",
+  "appVersion": "4.5.3",
   "audioSettings": {
     "recordingFolder": "C:\\Users\\...\\Documents\\DirectPipe Recordings",
     /* plugins 포함 */
@@ -1239,9 +1243,9 @@ legacy-format acceptance, warnings and transaction ordering remain unchanged.
 |------|------|------|
 | Full Backup | `.dpfullbackup`으로 전체 백업 / Full backup to `.dpfullbackup` | 파일 선택 / File chooser |
 | Full Restore | `.dpfullbackup`에서 전체 복원. target settings 적용→complete VST prepare→disk/control/slot commit→single graph swap; prepare 실패는 무변경, commit/swap 실패는 recording folder 포함 외부 snapshot과 old runtime chain 롤백 / Full restore with target settings → complete VST prepare → disk/control/slot commit → one graph swap; readiness failure changes nothing, commit/swap failure restores external state (including recording folder) and the old chain | 확인 다이얼로그 / Confirmation dialog |
-| Clear Plugin Cache | 스캔 캐시 XML 삭제 / Delete scan cache XML | 확인 다이얼로그 / Confirmation dialog |
-| Clear All Presets | 슬롯 A-E + Auto 파일 + 백업/임시 파일 삭제, 활성 체인과 런타임 슬롯 상태/프리로드 캐시 초기화 / Delete slots A-E + Auto files + backup/temp files, reset active chain and runtime slot/preload state | 확인 다이얼로그 / Confirmation dialog |
-| Factory Reset | 모든 데이터 삭제 (설정, 컨트롤, 프리셋(A-E + Auto), 캐시, 녹음 설정), 슬롯 이름/점유 캐시/프리로드 캐시도 초기화 / Delete all data (settings, controls, presets (A-E + Auto), cache, recording config), also clear slot names, occupancy cache, and preload cache | 확인 다이얼로그 / Confirmation dialog |
+| Clear Plugin Cache | 스캔 캐시를 삭제하고 검색 폴더 설정은 유지 / Delete `plugin-cache.xml` and keep saved scan folder overrides in `plugin-folders.xml` | 확인 다이얼로그 / Confirmation dialog |
+| Clear All Presets | `Slots/`와 `Presets/` 바로 아래 모든 파일을 삭제하고 활성 체인·슬롯 상태·프리로드 캐시를 초기화합니다. / Remove all files directly inside `Slots/` and `Presets/` including Auto, backups and temporary files. Reset the active chain, runtime slot state and preload cache. | 확인 다이얼로그 / Confirmation dialog |
+| Factory Reset | 설정·컨트롤·프리셋(A–E와 Auto 포함)·스캔 캐시·검색 폴더 변경 사항·녹음 설정을 삭제하고 슬롯 및 프리로드 캐시를 초기화합니다. / Remove settings, controls, presets (including A–E and Auto), scan cache, scan folder overrides and recording configuration. Reset slot names, occupancy and preload state. WAV files in the default recording folder remain intact. | 확인 다이얼로그 / Confirmation dialog |
 
 ---
 
@@ -1348,7 +1352,7 @@ Later로 미룹니다. 시작 알림·강제 종료·다운그레이드는 추�
 | WebSocket | JUCE StreamingSocket + RFC 6455 | 커스텀 SHA-1 / Custom SHA-1 |
 | HTTP | JUCE StreamingSocket 수동 파싱 / manual parsing | — |
 | Stream Deck | @elgato/streamdeck SDK | v2.0.1 (SDKVersion 3) |
-| Stream Deck WebSocket | ws (npm) | v8.21.0 |
+| Stream Deck WebSocket | ws (npm) | v8.23.2 |
 | 번들러 / Bundler | Rollup | v4.59.0 |
 | 테스트 / Testing | Google Test | — |
 | IPC | SharedMemory + lock-free RingBuffer | Windows: CreateFileMapping, macOS: `shm_open`, Linux: POSIX shm |
@@ -1432,7 +1436,7 @@ DirectPipe/
 │       └── PluginEditor.h/cpp      → 240×216 UI, 연결·한도·호환/SR 경고 / Connection, limit, compatibility and SR status
 │
 ├── com.directpipe.directpipe.sdPlugin/ → Stream Deck 플러그인 / Stream Deck plugin
-│   ├── manifest.json               → SDKVersion 3, 10 액션 / actions, v4.5.2.0
+│   ├── manifest.json               → SDKVersion 3, 10 액션 / actions, v4.5.3.0
 │   ├── package.json                → ws v8.21, @elgato/streamdeck v2.0.1
 │   └── src/
 │       ├── plugin.js               → 진입점, UDP 디스커버리, 상태 관리 / Entry point, UDP discovery, state management

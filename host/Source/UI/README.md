@@ -54,10 +54,10 @@ MainComponent                           ← 최상위 윈도우 컴포넌트
 | `OutputPanel.h/cpp` | 모니터/IPC/녹음 제어. 완료 파일 Play는 현재 선택 폴더로 한정하고 녹음 폴더 저장 실패 시 이전 폴더로 롤백 |
 | `PluginChainEditor.h/cpp` | VST 플러그인 체인 에디터 — 추가/삭제/드래그 순서 변경/바이패스/네이티브 GUI |
 | `PluginScanner.h/cpp` | Out-of-process VST 스캐너 다이얼로그 (디렉토리 관리, 프로그레스, 검색/정렬) |
-| `PresetManager.h/cpp` | 프리셋 저장/로드 + 퀵 슬롯 A-E. 활성 슬롯 import는 파일군·runtime snapshot을 보존하고 성공 뒤 커밋, 실패 시 롤백 |
+| `PresetManager.h/cpp` | 프리셋 저장·복원과 퀵 슬롯 A–E·Auto. 활성 슬롯 가져오기는 교체할 체인을 준비한 뒤 파일과 그래프를 갱신한다. |
 | `PresetSlotBar.h/cpp` | A-E 프리셋 슬롯 버튼 (5개). Auto 슬롯(index 5)은 별도 Auto 버튼과 연동되며 A-E 순환에서 제외. 우클릭 컨텍스트 메뉴 |
 | `SettingsExporter.h/cpp` | 설정 내보내기/가져오기 — `.dpbackup` / `.dpfullbackup`, operation별 RestoreDiagnostics(단계·원인·다음 확인·불완전 rollback), 기존 형식/트랜잭션 유지 |
-| `StatusUpdater.h/cpp` | 30Hz UI/WebSocket 상태 업데이트. main은 드라이버 입력·출력 지연(미보고 방향은 한 버퍼) + 활성 chain PDC. monitor는 입력 지연 + PDC + adaptive queue target + monitor 출력 장치 지연이며 main 출력 지연을 더하지 않음. 콜백 실행시간은 별도 CPU/XRun 지표 |
+| `StatusUpdater.h/cpp` | 30Hz UI/WebSocket 상태 업데이트. main은 드라이버 입력·출력 지연(미보고 방향은 한 버퍼) + 활성 chain PDC. monitor는 입력 지연 + PDC + adaptive queue target + monitor 출력 장치 지연. 콜백 실행시간으로 CPU 부하를 계산하고, XRun은 장치가 보고한 횟수의 최근 60초 증가분을 표시한다. 미지원 장치는 N/A로 표시한다. |
 | `StreamDeckTab.h/cpp` | WebSocket/HTTP 서버 상태 표시 + Start/Stop 토글 |
 | `UpdateChecker.h/cpp` | GitHub 공개 릴리스 확인, Windows Receiver 설치 경로 미리보기/사용 중 확인, 다운로드·설치 진행. 시작 시 같거나 낮은 host 릴리스는 알리지 않음. v4.2.0+ asset은 exact-name SHA-256을 fail-closed 검증 |
 | `ReceiverUpdateSupport.h/cpp` | 표준/등록/선택한 VST 경로의 기존 Receiver 탐색, DLL 실행 없는 PE/제품/버전 검사, exact-file Restart Manager·접근 검사. 같은/상위 버전은 교체 대상에서 제외 |
@@ -81,8 +81,8 @@ MainComponent                           ← 최상위 윈도우 컴포넌트
 | `PluginChainEditor` | `[Message thread]` | 플러그인 추가는 callAsync + SafePointer |
 | `DspNoiseRemovalEditPanel` | `[Message thread]` | 20 Hz status/spectrum timer; atomic mode/reduction/Learn requests, no direct access to rendering spectra |
 | `DspNoiseSpectrumView` | `[Message thread]` | Editor 20Hz refresh reads coherent atomic telemetry; log conversion and drawing stay on UI thread |
-| `PluginScanner` | `[BG thread]` | `juce::Thread` 상속. 스캔은 별도 스레드에서 실행, UI 업데이트는 callAsync + `alive_` 플래그 |
-| `PresetManager` | `[Message thread]` | `loadSlotAsync`는 `VSTChain::replaceChainAsync` → BG 스레드 로드 후 callAsync 완료 |
+| `PluginScanner` | `[Message]` + `[BG]` + 자식 프로세스 | 작업 스레드가 `--scan` 자식의 진행·취소를 관리한다. 메시지 스레드가 완료 결과와 라이브러리 변경 여부를 확인한 뒤 목록을 갱신한다. |
+| `PresetManager` | `[Message]` + `[BG]` | `loadSlotAsync`는 현재 체인과 일치하면 상태를 복원한다. 준비된 인스턴스가 있으면 캐시를 사용하고, 없으면 비동기로 준비한다. 그래프 교체와 완료 알림은 메시지 스레드에서 수행한다. |
 | `PresetSlotBar` | `[Message thread]` | — |
 | `StatusUpdater` | `[Message thread]` | MainComponent의 timerCallback에서 tick() 호출 |
 | `UpdateChecker` | `[Message]` + `[BG workers]` | 메시지 스레드에서 UI·유지보수 flow·installer launch/결과 polling. worker는 API 요청, Receiver 탐색/사용 확인, 다운로드/검증/스크립트 준비를 담당. 결과는 `alive_`로 보호한 callAsync, 릴리스 검사 결과는 요청 generation도 검증 |
@@ -125,7 +125,7 @@ MainComponent                           ← 최상위 윈도우 컴포넌트
 | 업데이트 알림 안 뜸 | host가 공개 릴리스와 같거나 앞서면 정상적으로 조용함. 그 외 API 상태 → alive_/generation → callAsync 확인 | `UpdateChecker.cpp` |
 | 오래된 Receiver가 검색 안 됨 | Settings → Update Receiver... → Choose Folder... → 정확한 DLL/bundle 이름·제품·버전·경로 권한 확인. 탐색 경고도 확인 | `ReceiverUpdateSupport.cpp` |
 | Receiver 사용 중으로 업데이트 중단 | 표시된 OBS/오디오 앱을 직접 종료 → Retry. Later는 보류. 확인 불가 경로도 자동 덮어쓰지 않음 | `UpdateChecker.cpp` |
-| 플러그인 스캔 크래시 | Out-of-process 자식 프로세스 확인 → dead man's pedal → blacklist | `PluginScanner.cpp` |
+| 플러그인 스캔 중단 | `scanner-log.txt`와 **Skipped files**에서 경로 확인. 파일을 수정한 뒤 해당 항목만 재검사할 수 있다. | `PluginScanner.cpp`, `FullPluginScan.cpp` |
 | 설정 저장 안 됨 | settingsAutosaver_ dirty 플래그 → cooldown 카운터 → atomicWriteFile 성공 여부 | `SettingsAutosaver.cpp` |
 | 백업 복원 실패 | 오류창/로그의 단계·원인·다음 확인 및 rollback 상태 확인; legacy 허용 조건 유지 | `SettingsExporter.cpp`, `MainComponent.cpp` |
 
@@ -181,17 +181,15 @@ MainComponent                           ← 최상위 윈도우 컴포넌트
 - `loadingSlot_` atomic으로 동시 슬롯 전환을 방지한다.
 - `partialLoad_` atomic은 불완전 로드 후 자동 저장을 방지한다.
 - `asyncGeneration_` 카운터로 이전(stale) 콜백을 폐기한다.
-- reset/clear/import 전에 `VSTChain::cancelPendingAsyncLoad()`로 진행 중 결과를
-  무효화한다. 활성 슬롯 import는 원본 파일군과 runtime JSON을 유지하고 새
-  chain load가 성공한 뒤에만 교체를 확정한다.
+- 활성 슬롯 가져오기는 원본 파일군을 기록하고 새 체인을 준비한다. 준비 실패 시 기존 체인을 유지하며, 파일 반영 뒤 그래프 교체에 실패하면 원본 파일군을 복원한다.
+- VST 프리셋은 원래 위치의 클래스를 먼저 찾는다. 설치 위치가 바뀌었을 때는 저장된 포맷·클래스 ID로 새 위치를 하나로 식별할 수 있어야 한다. `[PRESET]` 로그의 `silenced frames`는 상태 복원·교체 중 그래프가 무음으로 출력한 프레임 수다.
 - fast restore와 staged swap은 `ScopedProcessingSuspension`으로 admission을 닫고 현재
   render를 drain한다. nested rebuild가 외부 scope를 먼저 재개할 수 없고, 새 RT 콜백은
   기다리지 않고 무음 처리한다. preload가 있어도 state/commit 시간과 청감 연속성은 보장하지 않는다.
 
 ### 3a. OutputPanel 녹음 폴더와 Play 대상
-- `lastCompletedFile_`은 현재 선택한 recording folder의 자식일 때만 Play
-  대상으로 사용할 수 있다. 폴더 A에서 녹음 후 B로 바꿨다면 A 파일을 다시
-  선택하지 않는다.
+- 폴더를 선택하면 바로 아래의 `DirectPipe_*.wav` 중 마지막 수정 시간이 가장 최근인 파일을 Play 대상으로 지정한다. 해당 파일이 없으면 Play를 비활성화한다.
+- 녹음이 끝나면 `OutputPanel`은 현재 폴더에서 완료된 파일로만 Play 대상을 갱신한다.
 - recording folder 설정 파일 저장 실패 시 UI와 live folder 모두 이전 값으로
   롤백하고 사용자에게 알린다.
 
@@ -209,9 +207,9 @@ MainComponent                           ← 최상위 윈도우 컴포넌트
 - **VSTChain `chainLock_` 내부에서 `writeToLog` 호출 금지** — 락 순서 위반으로 데드락 발생.
 
 ### 6. PluginScanner Out-of-Process 실행
-- `juce::Thread`를 상속하여 별도 스레드에서 스캔을 실행한다.
-- 크래시 안전: 자식 프로세스(`--scan`)가 크래시해도 호스트는 영향받지 않는다.
-- 스캔 결과는 캐시 파일에 저장되며, UI 업데이트는 callAsync로 전달한다.
+- 일반 검사는 변경되지 않은 성공 결과를 재사용한다. 사용자가 유지한 검색 폴더에 접근할 수 없으면 그 폴더의 기존 항목을 보존한다. **Clear Cache & Rescan**은 접근 가능한 검사 대상을 다시 확인한다.
+- 전체 검사는 고유 대상 모듈 32개부터 두 자식 프로세스에 나누어 실행한다. 충돌 기록에서 모듈을 확인하면 해당 프로세스의 작업만 재시도한다.
+- 취소·실패·오래된 결과는 기존 라이브러리를 교체하지 않는다. **Skipped files**에서 개별 항목 재검사가 성공하면 해당 모듈의 결과만 기존 목록에 병합한다.
 
 ---
 
@@ -224,7 +222,8 @@ MainComponent                           ← 최상위 윈도우 컴포넌트
 
 ## DPWIM installer
 
-Windows shows Install DPWIM directly below Built-in. `DpwimInstaller` owns an
-asynchronous optional external VST3 install/update; completion is lifetime
-guarded. Open Plugin List scans the installed directory in the existing child
-scanner. DPWIM uses its own external plugin editor. [Setup](../../../docs/DPWIM_WINDOWS_SETUP.md).
+On Windows, **Add Plugin → Install DPWIM / Check for Updates...** checks for
+updates to the optional DPWIM VST3. `DpwimInstaller` runs asynchronously.
+After a successful check or installation, **Open Plugin List** scans the
+installed bundle’s directory and merges the result into the plugin library.
+DPWIM uses its own plugin editor. [Setup](../../../docs/DPWIM_WINDOWS_SETUP.md).

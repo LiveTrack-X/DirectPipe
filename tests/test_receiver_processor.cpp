@@ -3,7 +3,7 @@
 // selected real-worker cases with unique test mapping names. The installed plugin,
 // production IPC endpoints, external hosts and audio devices are not exercised.
 #include <gtest/gtest.h>
-#include "../plugins/receiver/Source/PluginProcessor.h"
+#include "../plugins/receiver/Source/PluginEditor.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -130,6 +130,48 @@ protected:
     }
 };
 
+TEST_F(ReceiverProcessorTest, EditorRefreshesBothRatesWhileMismatchPersists) {
+    DirectPipeReceiverEditor editor(processor_);
+    auto* warning = dynamic_cast<juce::Label*>(editor.findChildWithID("sampleRateWarning"));
+    ASSERT_NE(warning, nullptr);
+    auto refresh = [&] { static_cast<juce::Timer&>(editor).timerCallback(); };
+
+    refresh();
+    EXPECT_TRUE(warning->getText().isEmpty());
+    processor_.setRateAndBufferSizeDetails(96000, 128);
+    refresh();
+    EXPECT_TRUE(warning->getText().contains("DirectPipe 48000 Hz / Host 96000 Hz"));
+
+    // Reconnect between editor polls so both snapshots report a mismatch.
+    DirectPipeReceiverProcessorTestAccess::disconnect(processor_);
+    producer_.initAsProducer(alignedMemory_, kCapacity, 2, 176400);
+    ASSERT_TRUE(DirectPipeReceiverProcessorTestAccess::connect(processor_, alignedMemory_, kMemorySize));
+    refresh();
+    EXPECT_TRUE(warning->getText().contains("DirectPipe 176400 Hz / Host 96000 Hz"));
+    processor_.setRateAndBufferSizeDetails(192000, 128);
+    refresh();
+    const auto lines = juce::StringArray::fromLines(warning->getText());
+    ASSERT_EQ(lines.size(), 2);
+    EXPECT_EQ(lines[0].toStdString(), "DirectPipe 176400 Hz / Host 192000 Hz");
+    EXPECT_EQ(lines[1].toStdString(), "Set both to the same sample rate.");
+    auto& look = warning->getLookAndFeel();
+    const auto textArea = look.getLabelBorderSize(*warning).subtractedFrom(warning->getLocalBounds());
+    const auto font = look.getLabelFont(*warning);
+    EXPECT_GE(textArea.getHeight(), 2 * font.getHeight());
+    for (const auto& line : lines)
+        EXPECT_GE(textArea.getWidth(), font.getStringWidthFloat(line));
+
+    processor_.setRateAndBufferSizeDetails(176400, 128);
+    refresh();
+    EXPECT_TRUE(warning->getText().isEmpty());
+    processor_.setRateAndBufferSizeDetails(48000, 128);
+    refresh();
+    EXPECT_FALSE(warning->getText().isEmpty());
+    DirectPipeReceiverProcessorTestAccess::disconnect(processor_);
+    refresh();
+    EXPECT_TRUE(warning->getText().isEmpty());
+}
+
 TEST_F(ReceiverProcessorTest, LowBufferTrimLeavesEnoughForLargerCallback) {
     processor_.getAPVTS().getParameter("buffer")->setValueNotifyingHost(0.25f);
     warmUp(0.5f);
@@ -138,6 +180,45 @@ TEST_F(ReceiverProcessorTest, LowBufferTrimLeavesEnoughForLargerCallback) {
     for (int i = 64; i < 1024; ++i)
         ASSERT_FLOAT_EQ(output.getSample(0, i), 0.5f) << "sample " << i;
     EXPECT_EQ(producer_.availableRead(), 0u);
+    EXPECT_EQ(processor_.getBufferDiagnostics().trimmedFrames, 1024u);
+    EXPECT_EQ(processor_.getBufferDiagnostics().shortBuffers, 0u);
+}
+
+TEST_F(ReceiverProcessorTest, ShortBuffersCountAfterPlaybackAndExcludeMuteAndStartup) {
+    EXPECT_FALSE(processor_.getBufferDiagnostics().droppedFrames.has_value()); // Legacy v1.
+    render(128);
+    render(128);
+    EXPECT_EQ(processor_.getBufferDiagnostics().shortBuffers, 0u);
+    ASSERT_EQ(write(0.0f, 128), 128u); // Valid silent audio is still a complete callback.
+    render(128);
+    ASSERT_EQ(write(0.0f, 64), 64u);
+    render(128); // Partial shortage.
+    render(128); // Total shortage in a second callback.
+    render(0);
+    EXPECT_EQ(processor_.getBufferDiagnostics().shortBuffers, 2u);
+
+    mute(true);
+    ASSERT_EQ(write(0.5f, 128), 128u);
+    render(128);
+    render(128);
+    mute(false);
+    render(128); // No input has resumed yet.
+    EXPECT_EQ(processor_.getBufferDiagnostics().shortBuffers, 2u);
+    ASSERT_EQ(write(0.5f, 64), 64u);
+    render(64);
+    render(64);
+    EXPECT_EQ(processor_.getBufferDiagnostics().shortBuffers, 3u);
+
+    DirectPipeReceiverEditor editor(processor_);
+    auto* label = dynamic_cast<juce::Label*>(editor.findChildWithID("bufferDiagnostics"));
+    ASSERT_NE(label, nullptr);
+    static_cast<juce::Timer&>(editor).timerCallback();
+    EXPECT_EQ(label->getText().toStdString(), "Dropped frames: N/A\nShort buffers: 3\nTrimmed frames: 0");
+    DirectPipeReceiverProcessorTestAccess::disconnect(processor_);
+    static_cast<juce::Timer&>(editor).timerCallback();
+    EXPECT_EQ(label->getText().toStdString(), "Dropped frames: N/A\nShort buffers: N/A\nTrimmed frames: N/A");
+    ASSERT_TRUE(DirectPipeReceiverProcessorTestAccess::connect(processor_, alignedMemory_, kMemorySize));
+    EXPECT_EQ(processor_.getBufferDiagnostics().shortBuffers, 0u);
 }
 
 TEST_F(ReceiverProcessorTest, OversizedAndMixedCallbacksConsumeEveryAvailableFrame) {
@@ -375,6 +456,44 @@ TEST_F(ReceiverFanOutTest, SuspendedFullReceiverDiscardsOldSpeechWithoutDisrupti
     expectConstant(render(second_, 128), -0.5f, 64);
 }
 
+TEST_F(ReceiverFanOutTest, DiagnosticsArePerConnectionAndIncludeDropsBeforeResumption) {
+    for (uint32_t i = 0; i < kCapacity / 256; ++i) {
+        ASSERT_EQ(write(0.4f, 256).droppedFrames, 0u);
+        render(first_, 256); // The second Receiver is suspended with a full queue.
+    }
+    ASSERT_EQ(write(0.4f, 24).droppedFrames, 24u);
+    render(first_, 24);
+    ASSERT_EQ(write(0.4f, 64).droppedFrames, 64u);
+    render(first_, 64);
+    render(first_, 64); // Short input affects only this Receiver.
+    EXPECT_EQ(first_.getBufferDiagnostics().droppedFrames, 0u);
+    EXPECT_EQ(first_.getBufferDiagnostics().shortBuffers, 1u);
+    EXPECT_EQ(second_.getBufferDiagnostics().droppedFrames, 88u);
+    EXPECT_EQ(second_.getBufferDiagnostics().shortBuffers, 0u);
+    render(second_, 128); // Overflow recovery flush.
+    render(second_, 128); // Waiting for playback to resume.
+    EXPECT_EQ(second_.getBufferDiagnostics().droppedFrames, 88u);
+    EXPECT_EQ(second_.getBufferDiagnostics().shortBuffers, 0u);
+
+    DirectPipeReceiverEditor editor(second_);
+    auto* label = dynamic_cast<juce::Label*>(editor.findChildWithID("bufferDiagnostics"));
+    ASSERT_NE(label, nullptr);
+    static_cast<juce::Timer&>(editor).timerCallback();
+    EXPECT_EQ(label->getText().toStdString(), "Dropped frames: 88\nShort buffers: 0\nTrimmed frames: 0");
+    auto& look = label->getLookAndFeel();
+    const auto textArea = look.getLabelBorderSize(*label).subtractedFrom(label->getLocalBounds());
+    const auto font = look.getLabelFont(*label);
+    EXPECT_GE(textArea.getHeight(), 3 * font.getHeight());
+    EXPECT_GE(textArea.getWidth(), font.getStringWidthFloat("Dropped frames: 18446744073709551615"));
+    EXPECT_GE(textArea.getWidth(), font.getStringWidthFloat("Short buffers: 18446744073709551615"));
+    EXPECT_GE(textArea.getWidth(), font.getStringWidthFloat("Trimmed frames: 18446744073709551615"));
+    DirectPipeReceiverProcessorTestAccess::disconnect(second_);
+    ASSERT_TRUE(DirectPipeReceiverProcessorTestAccess::connectFanOut(second_, aligned_, bytes_, producer_));
+    EXPECT_EQ(second_.getBufferDiagnostics().droppedFrames, 0u);
+    EXPECT_EQ(second_.getBufferDiagnostics().shortBuffers, 0u);
+    EXPECT_EQ(first_.getBufferDiagnostics().shortBuffers, 1u);
+}
+
 TEST_F(ReceiverFanOutTest, DisconnectAndReplacementLeaveTheOtherReaderContinuous) {
     DirectPipeReceiverProcessorTestAccess::disconnect(second_);
     for (int i = 0; i < 8; ++i) {
@@ -431,6 +550,66 @@ TEST_F(ReceiverProcessorTest, SavedBufferChoicesOverrideTheNewMediumDefault) {
     }
 }
 
+TEST_F(ReceiverProcessorTest, RestoresReleased452ReceiverChunksForEveryBufferAndMuteChoice) {
+    // Actual effGetChunk from released 4.5.2 Windows VST2, SHA-256
+    // f2876b7c371e008b56776805fd0fb3485d682498904db9f6d45979cad903ed91.
+    // All ten captured chunks were 135 bytes and differed only at these two digits.
+    char chunk[] = "VC2!\x7e\0\0\0"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?> <Parameters><PARAM id=\"buffer\" value=\"0.0\"/>"
+        "<PARAM id=\"mute\" value=\"0.0\"/></Parameters>";
+    static_assert(sizeof(chunk) == 135);
+    for (int buffer = 0; buffer < 5; ++buffer) {
+        for (int muted = 0; muted < 2; ++muted) {
+            chunk[85] = static_cast<char>('0' + buffer);
+            chunk[115] = static_cast<char>('0' + muted);
+            processor_.setStateInformation(chunk, sizeof(chunk));
+            EXPECT_EQ(processor_.getTargetFillFrames(), 256u << buffer);
+            EXPECT_EQ(processor_.getAPVTS().getRawParameterValue("mute")->load(), muted);
+        }
+    }
+}
+
+TEST_F(ReceiverProcessorTest, PartialStateRetainsOmittedParametersAndCorruptionIsAtomic) {
+    auto state = [](const juce::String& body) {
+        juce::MemoryBlock chunk;
+        auto xml = juce::parseXML("<Parameters>" + body + "</Parameters>");
+        juce::AudioProcessor::copyXmlToBinary(*xml, chunk);
+        return chunk;
+    };
+    auto restore = [&](const juce::String& body) {
+        const auto chunk = state(body);
+        processor_.setStateInformation(chunk.getData(), static_cast<int>(chunk.getSize()));
+    };
+    mute(true);
+    restore("<PARAM id=\"buffer\" value=\"4.0\"/><PARAM id=\"future\" value=\"1\"/>");
+    EXPECT_EQ(processor_.getTargetFillFrames(), 4096u);
+    EXPECT_EQ(processor_.getAPVTS().getRawParameterValue("mute")->load(), 1.0f);
+    restore("<PARAM id=\"mute\" value=\"0.0\"/>");
+    EXPECT_EQ(processor_.getTargetFillFrames(), 4096u);
+    EXPECT_EQ(processor_.getAPVTS().getRawParameterValue("mute")->load(), 0.0f);
+    mute(true);
+    juce::MemoryBlock before, after;
+    processor_.getStateInformation(before);
+    for (const auto& invalid : {"", "junk", "nan", "1suffix", "0.5", "-1", "5"}) {
+        restore("<PARAM id=\"mute\" value=\"0\"/><PARAM id=\"buffer\" value=\""
+                + juce::String(invalid) + "\"/>");
+        processor_.getStateInformation(after);
+        EXPECT_EQ(before, after) << invalid;
+    }
+    restore("<PARAM id=\"mute\" value=\"0\"/><PARAM id=\"mute\" value=\"1\"/>");
+    processor_.getStateInformation(after);
+    EXPECT_EQ(before, after);
+    auto broken = state("<PARAM id=\"mute\" value=\"0\"/>");
+    // The XML itself is valid but its envelope claims bytes that are absent.
+    static_cast<unsigned char*>(broken.getData())[6] = 1;
+    processor_.setStateInformation(broken.getData(), static_cast<int>(broken.getSize()));
+    processor_.getStateInformation(after);
+    EXPECT_EQ(before, after);
+    processor_.setStateInformation(nullptr, 64);
+    processor_.getStateInformation(after);
+    EXPECT_EQ(before, after);
+}
+
 TEST_F(ReceiverFanOutTest, OldHostFallsBackWithoutChangingSavedParameters) {
     const auto suffix = juce::Uuid().toString().removeCharacters("-").substring(0, 12).toStdString();
     const auto legacyName = std::string("Local\\DPRO_") + suffix;
@@ -451,6 +630,27 @@ TEST_F(ReceiverFanOutTest, OldHostFallsBackWithoutChangingSavedParameters) {
     std::vector<float> samples(256, 0.5f);
     ASSERT_EQ(oldProducer.write(samples.data(), 128), 128u);
     expectConstant(render(receiver, 128), 0.5f, 64);
+}
+
+TEST_F(ReceiverFanOutTest, InactiveLegacyProducerAndUnsupportedActiveVersionHaveDistinctStates) {
+    const auto prefix = std::string("Local\\DP_legacy_")
+        + juce::Uuid().toString().removeCharacters("-").substring(0, 12).toStdString();
+    directpipe::SharedMemory shared;
+    const auto size = directpipe::calculateSharedMemorySize(kCapacity, 2);
+    ASSERT_TRUE(shared.create(prefix, size));
+    directpipe::RingBuffer legacy;
+    legacy.initAsProducer(shared.getData(), kCapacity, 2, 48000);
+    auto* header = static_cast<directpipe::DirectPipeHeader*>(shared.getData());
+    header->producer_active.store(false);
+    ++header->version;
+    DirectPipeReceiverProcessor receiver;
+    DirectPipeReceiverProcessorTestAccess::prepare(receiver, 128);
+    EXPECT_FALSE(DirectPipeReceiverProcessorTestAccess::openNamed(receiver, prefix + "-absent", prefix));
+    EXPECT_EQ(receiver.getConnectionState(), DirectPipeReceiverProcessor::ConnectionState::Disconnected);
+    header->producer_active.store(true, std::memory_order_release);
+    EXPECT_FALSE(DirectPipeReceiverProcessorTestAccess::openNamed(receiver, prefix + "-absent", prefix));
+    EXPECT_EQ(receiver.getConnectionState(), DirectPipeReceiverProcessor::ConnectionState::Incompatible);
+    EXPECT_FALSE(header->consumer_active.load());
 }
 
 TEST_F(ReceiverFanOutTest, PendingPublicationDoesNotAddWorkerPeriodToBufferingLatency) {

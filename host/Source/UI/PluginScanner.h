@@ -30,30 +30,40 @@
 namespace directpipe {
 
 namespace plugin_scan {
+juce::File cacheFile();
+juce::StringArray loadScanFolders(const juce::File& preferences, const juce::StringArray& defaults,
+                                  const juce::File& legacyCache);
+bool saveScanFolders(const juce::File& preferences, const juce::StringArray& folders,
+                     const juce::StringArray& defaults);
 /** Apply scanner output without letting a targeted install erase the global cache.
     A nonempty managed root allows successful scans to retire only old managed
     DPWIM cache entries of the same VST3 identity; plugin files/instances stay intact. */
 void applyResults(juce::KnownPluginList& cached, const juce::XmlElement& results,
-                  bool targeted, const juce::File& managedDpwimRoot = {});
+                  bool targeted, const juce::File& managedDpwimRoot = {},
+                  const juce::XmlElement* previous = nullptr);
+/** Publish a complete result if the shared library still has its starting revision. */
+juce::Result commitScan(Library& cached, std::uint64_t startRevision, const juce::File& cacheFile,
+                        const juce::Result& childStatus, const juce::XmlElement* results,
+                        bool targeted, const juce::File& managedDpwimRoot = {});
 }
 
 /**
  * @brief Content component for the plugin scanner dialog.
  *
  * Provides:
- * - Default + custom scan directory list
- * - Background scanning with progress
+ * - Persistent search folders and isolated incremental or full scans
+ * - Cancellation, full-scan progress and individual skipped-file retries
  * - Discovered plugin list with name/vendor/format
  * - Selection and callback to add to chain
  */
 class PluginScannerComponent : public juce::Component,
                                 public juce::Thread,
-                                public juce::TableHeaderComponent::Listener {
+                                public juce::TableHeaderComponent::Listener,
+                                private juce::ChangeListener {
 public:
-    explicit PluginScannerComponent(VSTChain& vstChain);
+    explicit PluginScannerComponent(VSTChain& vstChain, const juce::File& directoryToScan = {});
     ~PluginScannerComponent() override;
-    /** Scan one explicitly installed bundle directory using the existing child scanner. */
-    void scanDirectory(const juce::File& directory);
+    void startScan();
 
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -64,21 +74,24 @@ public:
 private:
     // juce::Thread
     void run() override;
+    juce::Result runSingleScan(const juce::File& exe, const juce::String& roots,
+                               const juce::File& output, juce::StringArray& skipped);
+
+    void beginScan(bool forceFull, const juce::String& retryFile = {});
+    void refreshSkippedFilesButton();
 
     void addDefaultDirectories();
+    void setDirectories(juce::StringArray folders);
     void addCustomDirectory();
     void removeSelectedDirectory();
-    void startScan();
-    void clearCacheAndRescan();
     void refreshPluginList();
-    void loadCachedPlugins();
-    void saveCachedPlugins();
-    juce::File getCacheFile() const;
+    void changeListenerCallback(juce::ChangeBroadcaster*) override;
 
-    VSTChain& vstChain_;
+    std::shared_ptr<plugin_scan::Library> library_;
 
     // Directory list
     juce::StringArray scanDirectories_;
+    juce::StringArray defaultDirectories_;
     juce::ListBox directoryListBox_{"Scan Directories"};
 
     // Buttons
@@ -90,13 +103,16 @@ private:
 
     // Progress
     juce::Label progressLabel_;
-    juce::ProgressBar* progressBar_ = nullptr;
-    double scanProgress_ = 0.0;
+    juce::TextButton skippedFilesButton_{"Skipped files"};
     bool scanning_ = false;
-    bool targetedScan_ = false;  // Message-thread setup; immutable while a scan runs.
+    bool cancelling_ = false;
+    const bool targetedScan_;  // An installer-opened window always merges into the library.
+    bool forceFullScan_ = false;
+    juce::String retryFile_;
+    std::uint64_t scanRevision_ = 0;
 
     // Plugin list
-    juce::KnownPluginList scannedPlugins_;
+    juce::Array<juce::PluginDescription> displayedTypes_;
     juce::TableListBox pluginTable_{"Plugins"};
 
     // Section labels

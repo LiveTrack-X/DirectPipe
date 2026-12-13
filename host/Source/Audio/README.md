@@ -70,8 +70,10 @@ LatencyMonitor.markCallbackEnd()
 | `OutputRouter.h/cpp` | 처리된 오디오를 모니터(헤드폰) 출력으로 라우팅. 볼륨/활성화 제어, RMS 레벨 측정 |
 | `MonitorOutput.h/cpp` | 선택한 별도 shared-mode 디바이스를 기본 장치 bootstrap 없이 직접 여는 헤드폰 모니터링 (Windows: WASAPI, macOS: CoreAudio, Linux: ALSA). AudioRingBuffer로 RT<->모니터 스레드 브릿징, low-watermark priming, adaptive PLL fractional playback, near-overflow emergency trim |
 | `AudioRingBuffer.h` | SPSC lock-free 링 버퍼 (header-only). 메인 RT 콜백(producer) <-> 모니터 장치 콜백(consumer), integer read/discard 및 fractional interpolated read 지원 |
-| `AudioRecorder.h/cpp` | WAV 파일 녹음. start/stop writer 상태를 SpinLock으로 선형화하고 RT write path는 try-lock/drop, ThreadedWriter FIFO로 BG 스레드에서 디스크 flush |
+| `AudioRecorder.h/cpp` | WAV 파일 녹음. RT 콜백은 try-lock으로 FIFO에 기록한다. 파일 쓰기·탐색·동기화 결과를 확인해 누락 블록과 부분 파일을 알린다 |
 | `LatencyMonitor.h/cpp` | 드라이버가 보고한 입력·출력 지연(미보고 방향은 한 버퍼로 대체)과 별도 콜백 실행시간/CPU 측정. StatusUpdater/HTTP는 장치 지연에 활성 chain PDC를 추가하며 콜백 실행시간을 중복 합산하지 않음 |
+| `PluginDiscovery.h/cpp`, `PluginScanWorker.h/cpp`, `FullPluginScan.h/cpp` | 자식 프로세스에서 VST 후보를 검사한다. 전체 스캔은 검사 대상 경로가 32개 이상이면 두 작업자로 나눈다. 구형 프리셋의 비동기 복원은 색인에 없는 원래 파일만 별도로 확인하며 스캔 목록이나 스캐너 로그를 갱신하지 않는다. |
+| `PresetPluginResolution.h` | 프리셋의 VST 클래스와 원래 경로를 대조한다. 이동한 클래스는 형식과 ID로 한 위치를 특정해야 하며, ID 없는 구형 항목은 원래 위치에서만 찾는다. |
 | `PluginPreloadCache.h/cpp` | 프리셋 슬롯 전환용 플러그인 인스턴스 백그라운드 프리로딩. 캐시 hit 시 DLL 로딩 건너뜀 |
 | `PluginLoadHelper.h` | 크로스플랫폼 플러그인 인스턴스 생성 헬퍼 (header-only). macOS에서 AppKit 메인 스레드 디스패치 |
 | `SafetyLimiter.h/cpp` | RT-safe global Safety Guard (legacy class name). Atomic params (enabled, ceiling). Zero-latency stereo-linked sample-peak guard, instant attack, 50ms release smoothing, hard ceiling clamp. GR feedback for UI. Final `Safety Volume` trim (enable + dB) is applied in `AudioEngine` after guard processing |
@@ -79,7 +81,7 @@ LatencyMonitor.markCallbackEnd()
 | `BuiltinFilter.h/cpp` | 내장 HPF + LPF 필터 (AudioProcessor 상속). IIR 2차 버터워스. RT-safe. PDC 0 |
 | `BuiltinNoiseRemoval.h/cpp` | 내장 RNNoise, 독립 L/R, 8-192 kHz 내부 변환. 48 kHz에서 FIFO 480 + RNNoise 내부 960 = PDC 1440 samples. 지원 밖/미준비는 패스스루. power-of-two 출력 FIFO로 카운터 wrap 순서 보존 |
 | `StreamingStftDenoiser.h` | 사전 할당 STFT/Wiener mono core; native 8-192kHz, N-sample WOLA delay, frozen/adaptive noise profiles |
-| `BuiltinNoiseRemovalDSP.h/cpp` | Manual-only DSP noise remover, Learn/Realtime selection, exact latency and coherent completed-profile persistence; excluded from AUTO |
+| `BuiltinNoiseRemovalDSP.h/cpp` | Manually added DSP noise remover with Learn and Realtime modes. Both report 256 samples at 48 kHz. The completed Learn profile persists across mode changes and preset saves |
 | `StreamingSincResampler.h` | 사전 할당된 128-tap low-pass sinc 변환기. 비48 kHz RNNoise 경로 전용; Receiver 리샘플링과 독립 |
 | `BuiltinAutoGain.h/cpp` | 내장 LUFS AGC (AudioProcessor 상속). ITU-R BS.1770 K-weighting, 비대칭 보정 (Luveler Mode 2) + 고정 post limiter(ceiling 노출, 내부 lookahead/release 고정). 고정 지연 경로 사용 (PDC = lookahead samples) |
 
@@ -101,7 +103,7 @@ LatencyMonitor.markCallbackEnd()
 | VSTChain | `addPlugin`, `removePlugin`, `movePlugin` | `[Message thread]` | `graphControlLock_ -> chainLock_` 보호. `rebuildGraph(true)` |
 | VSTChain | `setPluginBypassed` | `[Message thread]` | `graphControlLock_ -> chainLock_` + `rebuildGraph(false)` |
 | VSTChain | `audioProcessorChanged`, `refreshPendingPluginLatency` | `[Plugin callback]` -> `[Message thread]` | 지연 변경 콜백은 atomic flag만 설정하고, 30Hz 상태 갱신이 활성 체인 PDC가 달라진 경우에만 graph render sequence를 재빌드 |
-| VSTChain | `replaceChainAsync`, `cancelPendingAsyncLoad` | `[Message thread]` -> `[BG thread]` -> `[Message thread]` | DLL 로딩은 BG, graph 삽입은 callAsync; generation으로 취소 결과 폐기 |
+| VSTChain | `replaceChainAsync`, `cancelPendingAsyncLoad` | `[Message thread]` -> `[BG thread]` -> `[Message thread]` | Windows/Linux는 로더에서 플러그인을 생성하고 macOS는 메시지 스레드에 생성을 요청한다. 그래프 반영은 메시지 스레드에서 진행하며 취소된 세대의 결과는 버린다 |
 | VSTChain | `replaceChainWithPreloaded` | `[Message thread]` | staging 시작 전 admission 차단·render drain. 준비/상태 복원 실패 시 구 chain 유지. 성공 로그/UI 알림은 swap scope 뒤 실행 |
 | OutputRouter | `routeAudio` | `[RT thread]` | atomic 볼륨/활성화. scaledBuffer_ 용량 클램프 |
 | MonitorOutput | `writeAudio` | `[RT thread]` | AudioRingBuffer producer. SC admission + in-flight counter only; no mutex, wait, or allocation |
@@ -110,14 +112,15 @@ LatencyMonitor.markCallbackEnd()
 | MonitorOutput | `initialize`, `shutdown`, `setDevice`, `checkReconnection` | `[Message thread]` | 선택 장치를 직접 open. Close producer admission and drain the bounded in-flight write before ring reset/resize; lifecycle generations reject stale deferred device work; 실패한 zero-active/reconnect는 약 3초 쿨다운 재적용; JUCE callback removal drains the consumer |
 | AudioRingBuffer | `write` (producer) | `[RT thread]` | SPSC. capacity는 power-of-2 필수 |
 | AudioRingBuffer | `read` / `readInterpolated` (consumer) | `[Monitor RT thread]` | SPSC 단일 소비자 |
-| AudioRecorder | `writeBlock` | `[RT thread]` | try-lock 후 ThreadedWriter FIFO에 push, lifecycle/FIFO 경합 시 drop counter 증가. 성공한 samples만 duration 반영 |
-| AudioRecorder | `startRecording`, `stopRecording` | `[Message / Device lifecycle thread]` | `writerLock_` (SpinLock) 하나로 writer·generation·recording publication/teardown 선형화 |
+| AudioRecorder | `writeBlock` | `[RT thread]` | 활성 녹음의 writer를 try-lock하고 FIFO에 전달한다. FIFO가 수락한 프레임이 진행 시간에 반영되며, 기록 중인 세대의 경합·FIFO 포화로 빠진 블록을 집계한다 |
+| AudioRecorder | `startRecording`, `stopRecording` | `[Message / Device lifecycle thread]` | `writerLock_`으로 writer 교체·종료, `dropCountLock_`으로 세대별 누락 집계를 정렬한다. 종료 시 대기 중인 PCM과 최종 WAV 헤더를 저장하고 결과를 확인한다 |
+| AudioRecorder | `CheckedOutput`, `stopIfWriteFailed` | 기록 스레드 / 제어 스레드 | 기록 중 약 1초 분량마다 디스크 동기화 결과를 확인한다. 쓰기·탐색·동기화 실패가 발생하면 제어 스레드에서 녹음을 종료하고 마지막 동기화 시점까지의 시간과 부분 파일 경로를 남긴다. |
 | LatencyMonitor | `markCallbackStart/End` | `[RT thread]` | `sampleRate_`, `bufferSize_`, `callbackStartTicks_`, `avgProcessingTime_` 모두 atomic (reset()과의 cross-thread 안전) |
 | LatencyMonitor | `reset` | `[Device lifecycle thread]` | audioDeviceAboutToStart에서 호출. atomic store(relaxed) |
 | LatencyMonitor | `get*Ms`, `getCpuUsagePercent` | `[Message thread]` | atomic read |
-| PluginPreloadCache | `preloadAllSlots` | `[Message thread]` -> `[BG thread]` | BG 스레드에서 DLL 로딩. `cacheMutex_`로 캐시 보호 |
-| PluginPreloadCache | `take`, `isCached` | `[Message thread]` | `cacheMutex_` 보호 |
-| PluginPreloadCache | `invalidateAll` | `[Message thread]` | non-blocking: `slotVersions_` bump + `cancelPreload_` |
+| PluginPreloadCache | `preloadAllSlots` | `[Message thread]` -> `[BG thread]` | 메시지 스레드에서 슬롯 파일과 플러그인 목록을 복사한다. 작업자는 다른 슬롯을 먼저, 활성 슬롯을 마지막에 준비한다. macOS에서는 메시지 스레드에서 플러그인을 생성한다 |
+| PluginPreloadCache | `take`, `isCached` | `[Message thread]` | `SharedState::cacheMutex` 보호 |
+| PluginPreloadCache | `invalidateAll` | `[Message thread]` | 슬롯 버전을 증가시키고 취소를 요청한다. 작업자 종료를 기다리지 않는다 |
 | SafetyLimiter | `process()` | `[RT audio]` | Atomics only, no alloc/mutex/logging |
 | SafetyLimiter | `set*/get*` | `[Any thread]` | Atomic reads/writes |
 | `BuiltinFilter` | `processBlock()` | `[RT audio]` | IIR 필터 적용. atomic freq 읽기, setCoefficients (스택 연산) |
@@ -148,7 +151,7 @@ LatencyMonitor.markCallbackEnd()
 | `AudioRecorder` (recorder_) | AudioEngine 생성자 | AudioEngine (stack) | AudioEngine 소멸자 | ThreadedWriter는 startRecording에서 생성 |
 | `SharedMemWriter` (sharedMemWriter_) | AudioEngine 생성자 | AudioEngine (stack) | AudioEngine 소멸자 | legacy와 fan-out 매핑을 독립적으로 open; 공통 connected_/in-flight gate로 종료 보호 |
 | `workBuffer_` | audioDeviceAboutToStart | AudioEngine | audioDeviceAboutToStart에서 setSize + clear | 8ch 사전 할당, RT 스레드 전용 |
-| `PluginPreloadCache` | PresetManager 생성자 | PresetManager (멤버) | PresetManager 소멸 시 | BG 스레드 프리로드, cacheMutex_ 보호 |
+| `PluginPreloadCache` | PresetManager 생성자 | PresetManager (멤버) | PresetManager 소멸 시 | 작업자가 준비한 인스턴스를 `SharedState::cacheMutex`로 보호 |
 | `loadThread_` (VSTChain) | prepareChainAsync | VSTChain (unique_ptr) | 다음 worker가 이전 thread를 join하거나 소멸 시 join | asyncGeneration_으로 stale 폐기; 활성 constructor join을 새 BG worker로 이전 |
 
 ---
@@ -228,9 +231,9 @@ MainComponent/slot UI: loadingSlot_ = true
 | 오디오 글리치/드롭아웃 | RT 콜백에서 할당/락 확인 → `audioDeviceIOCallbackWithContext` 내부 검사 | `AudioEngine.cpp` RT 콜백 |
 | 디바이스 연결 끊김 반복 | `desiredInputDevice_` vs 실제 디바이스 비교 → `intentionalChange_` 플래그 확인 → fallback 감지 로직 | `AudioEngine.cpp:checkReconnection` |
 | 모니터 출력 안 됨 | `monitorLost_` atomic 확인 → AudioRingBuffer fill/trim 상태 확인 → 별도 shared-mode 디바이스 상태 | `MonitorOutput.cpp` |
-| 프리셋 로딩 중 오디오 끊김 | replaceChainAsync의 Keep-Old-Until-Ready 패턴 확인 → graph swap 시점 | `VSTChain.cpp:replaceChainAsync` |
-| 프리셋 로딩 실패 | `partialLoad_` 플래그 → 어떤 플러그인이 실패했는지 로그 확인 → DLL 경로/포맷 | `VSTChain.cpp:replaceChainAsync` |
-| XRun 카운트 증가 | 버퍼 크기 확인 → processBlock 처리 시간 → CPU 우선순위 | `LatencyMonitor.cpp` |
+| 프리셋 로딩 중 오디오 끊김 | `[PRESET]` 로그의 무음 프레임과 구간별 샘플레이트 환산 시간을 확인한다. 계측 범위는 해당 전환의 그래프 처리 중단 구간이다 | `VSTChain.cpp:ScopedPresetGapMeasurement` |
+| 프리셋 로딩 실패 | `[PRESET]` 로그에 나온 플러그인의 원래 경로와 재스캔 결과를 확인한다. 이동한 클래스 ID가 여러 위치에 있으면 복원을 중단한다 | `PresetManager.cpp:resolveTargets`, `PresetPluginResolution.h` |
+| XRun 카운트 증가 | 현재 장치의 60초 집계와 버퍼 크기·콜백 실행시간을 확인한다. 미지원·비활성 장치의 값은 `-1`이며 다른 장치로 전환하면 이전 집계를 지운다 | `AudioEngine.cpp:updateXRunTracking`, `LatencyMonitor.cpp` |
 | IPC 데이터 안 감 | `ipcEnabled_` → `connected_` → SharedMem 매핑 상태 → Receiver VST 버퍼 설정 | `SharedMemWriter.cpp` |
 
 ---
@@ -255,13 +258,13 @@ MainComponent/slot UI: loadingSlot_ = true
 
 8. **MonitorOutput reconnection**: retryable device loss is set from `audioDeviceError`/external `audioDeviceStopped` and cleared by a successful `audioDeviceAboutToStart`. Initialization targets the selected shared-mode output directly, failed recovery re-arms the three-second cooldown, intentional monitor teardown is ignored, JUCE auto-fallback devices are rejected, and sample-rate mismatch stays disabled until the main sample rate or selected monitor changes.
 
-9. **PluginPreloadCache `invalidateAll()`은 thread join 하지 않음**: COM STA 데드락 방지. `cancelPreload_` + `slotVersions_` bump로 non-blocking 무효화.
+9. **PluginPreloadCache `invalidateAll()`은 thread join 하지 않음**: COM STA 데드락 방지. 공유 상태의 `cancelPreload`와 `slotVersions`로 진행 중인 작업자의 오래된 결과를 폐기한다.
 
 10. **RMS decimation counter**: `rmsDecimationCounter_`는 RT 스레드 전용 변수 (atomic 불필요). 다른 스레드에서 접근하면 data race.
 
 11. **Suspension ownership**: JUCE 7.0.12 `suspendProcessing(bool)` is a boolean flag, and direct `AudioProcessorGraph::processBlock` calls do not enforce the root flag. DirectPipe therefore owns an atomic admission/in-flight handshake. Public `VSTChain::suspendProcessing(bool)` stays idempotent (`true -> true -> false` resumes); `ScopedProcessingSuspension` separately tracks nested non-RT mutations and resumes on scope exit, including C++ exceptions. The control thread drains rendering before touching live plug-in state; RT never waits. A plug-in that never returns can still prevent safe state mutation; this is not plug-in process isolation.
 
-12. **`UpdateKind::async` vs 기본(sync)**: staged node/connection 변경은 `UpdateKind::async`로 재빌드를 모아 마지막 연결에서 한 번 확정한다. 구조 변경은 별도로 admission/drain으로 보호해야 한다. 중간 sync는 불필요한 재빌드를 만들며, admission을 닫지 않는 연결 변경에서는 중간 routing을 발행할 수 있다.
+12. **`UpdateKind::async` vs 기본(sync)**: staged node/connection 변경은 `UpdateKind::async`로 재빌드를 모아 연결 변경을 마친 뒤 명시적인 `graph_->rebuild()` 한 번으로 반영한다. 구조 변경은 별도로 admission/drain으로 보호해야 한다. 중간 sync는 불필요한 재빌드를 만들며, admission을 닫지 않는 연결 변경에서는 중간 routing을 발행할 수 있다.
 
 13. **`AudioProcessorGraph` render sequence**: JUCE atomically swaps render sequences for connection changes. That does not serialize plug-in state restoration or lifecycle work against an already running callback. Those mutations require DirectPipe's scoped admission/drain boundary. Callbacks emit silence while it is closed; the duration depends on the plug-in state/graph operation and is not a gap-free switching guarantee. Pure bypass connection changes retain the existing unsuspended path.
 

@@ -23,6 +23,7 @@
 
 #include "MainComponent.h"
 #include "Control/ControlMapping.h"
+#include "Audio/PluginDiscovery.h"
 #include "UI/SettingsExporter.h"  // Used by onSaveSettings/onLoadSettings callbacks
 #include "Platform/AutoStart.h"
 #include <thread>
@@ -193,6 +194,7 @@ MainComponent::MainComponent(bool enableExternalControls)
             if (windowsMicLevelKeeper_) windowsMicLevelKeeper_->setStartupReady(false);
             // Clear chain and add auto processors
             auto& chain = audioEngine_.getVSTChain();
+            const VSTChain::ScopedPresetGapMeasurement gap(chain, "first Auto setup");
             while (chain.getPluginCount() > 0) {
                 if (!chain.removePlugin(chain.getPluginCount() - 1)) {
                     showNotification("Auto setup: failed to remove plugin", NotificationLevel::Error);
@@ -291,6 +293,9 @@ MainComponent::MainComponent(bool enableExternalControls)
     // Settings panel owns logs, startup behavior, and maintenance actions.
     {
         auto settingsPanel = std::make_unique<LogPanel>();
+        settingsPanel->onPluginCacheCleared = [library = audioEngine_.getVSTChain().getPluginLibrary()] {
+            library->clearAfterDeletion();
+        };
         // Explicit maintenance discovers older installed Receivers and previews
         // destinations. Receiver-only installation keeps this host running.
         settingsPanel->onReceiverMaintenance = [safeThis = juce::Component::SafePointer<MainComponent>(this)] {
@@ -1086,6 +1091,7 @@ void MainComponent::mouseDown(const juce::MouseEvent& e)
 
                     // Reset: clear chain, add default processors, save
                     auto& chain = safeThis->audioEngine_.getVSTChain();
+                    const VSTChain::ScopedPresetGapMeasurement gap(chain, "Auto reset to defaults");
 
                     // Remove all plugins from chain
                     while (chain.getPluginCount() > 0) {
@@ -1135,6 +1141,7 @@ void MainComponent::mouseDown(const juce::MouseEvent& e)
 void MainComponent::timerCallback()
 {
     syncWindowsMicLevelKeeper();
+    audioEngine_.getRecorder().stopIfWriteFailed();
     // Drain notification queue
     {
         PendingNotification notif;
@@ -1142,6 +1149,11 @@ void MainComponent::timerCallback()
             showNotification(notif.message, notif.level);
 
         notificationBar_.tick();
+        if (!notificationBar_.isActive()) {
+            const auto warning = audioEngine_.getRecorder().takeNextRecordingLossWarning();
+            if (warning.isNotEmpty())
+                showNotification(warning, NotificationLevel::Warning);
+        }
         bool notifActive = notificationBar_.isActive();
         if (notifActive != cachedNotifActive_) {
             cachedNotifActive_ = notifActive;

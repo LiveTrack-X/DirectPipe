@@ -5,6 +5,25 @@ DirectPipe의 주요 변경 사항을 기록합니다. 이 저장소에서 관�
 
 ---
 
+## [4.5.3]
+
+- Reuse one crash marker per scanner and split full scans across two processes for 32 or more modules.
+- 각 스캐너가 충돌 추적 파일을 재사용하며, 전체 검사 대상이 32개 이상이면 두 프로세스가 나누어 검사합니다.
+
+- Preserve scan folder choices, show full scan progress and allow cancellation. Retain entries on disconnected drives and retry non-crashing failures on the next scan.
+- Restore a relocated plugin by its format and class ID only when a unique match exists. Preserve the active chain if loading fails.
+- Restore older presets that point to an existing plugin file missing from the scan list. Confirming removal now targets the selected instance even after reordering.
+- Report WAV write and flush errors, keep the partial file, and stop recording. Preserve mute on partial Receiver restores, reject malformed settings, and show frames trimmed for clock drift.
+- 스캔 폴더를 저장하고 전체 검사 진행률과 취소 기능을 제공합니다. 연결이 끊긴 폴더의 목록을 보존하고 충돌 없이 실패한 파일은 다음 검사에서 다시 시도합니다.
+- 플러그인이 이동해도 포맷과 클래스 ID가 일치하는 설치본이 하나면 복원합니다. 불러오기에 실패하면 기존 체인을 유지합니다.
+- 스캔 목록에 없어도 구형 프리셋에 저장된 원본 파일에서 플러그인을 복원합니다. 삭제 확인 중 순서가 바뀌어도 처음 선택한 플러그인만 제거합니다.
+- WAV 기록이나 디스크 동기화에 실패하면 녹음을 멈추고 부분 파일을 보존합니다. Receiver는 일부 설정만 불러올 때 음소거를 유지하고 잘못된 설정을 거부하며 시간 차이 보정을 위해 건너뛴 프레임 수를 표시합니다.
+
+- On Windows, isolate ZIP extraction from inherited PowerShell module paths. Use **Add Plugin → Install DPWIM / Check for Updates...** to manage the separate VST3.
+- Windows에서 외부 PowerShell 모듈 경로가 ZIP 압축 해제를 방해하지 않도록 수정했습니다. 별도 VST3는 **Add Plugin → Install DPWIM / Check for Updates...**에서 설치·업데이트합니다.
+- Update the Stream Deck WebSocket dependency to `ws` 8.23.2 for [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr).
+- Stream Deck의 WebSocket 의존성을 보안 수정이 포함된 `ws` 8.23.2로 갱신했습니다.
+
 ## [4.5.2] - 2026-11-16
 
 ### English

@@ -7,6 +7,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <locale>
+#include <sstream>
 
 DirectPipeReceiverProcessor::DirectPipeReceiverProcessor()
     : AudioProcessor(BusesProperties()
@@ -122,6 +124,7 @@ void DirectPipeReceiverProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     const auto overflowEpoch = ringBuffer.getOverflowEpoch();
     if (overflowEpoch != rtOverflowEpoch_) {
         rtOverflowEpoch_ = overflowEpoch;
+        connection->playbackStarted = false;
         // FanOut reports incoming-frame loss when this queue filled. Flush only
         // this acknowledged consumer's stale backlog, then fade/recover across
         // callbacks. Legacy v1 has no overflow epoch; this branch is inactive there.
@@ -138,6 +141,7 @@ void DirectPipeReceiverProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         // queue drained. A suspended host issues no callbacks; if its FanOut
         // queue overflowed meanwhile, the epoch triggers recovery on resumption.
         ringBuffer.discard(ringBuffer.availableRead());
+        connection->playbackStarted = false;
         resetOutputState();
         return;
     }
@@ -152,7 +156,8 @@ void DirectPipeReceiverProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 
     if (blocksSinceConnect_ > kDriftCheckWarmup && available > highThreshold) {
         const uint32_t excess = available - targetFill;
-        ringBuffer.discard(excess);
+        const auto trimmed = ringBuffer.discard(excess);
+        connection->trimmedFrames.fetch_add(trimmed, std::memory_order_relaxed);
         available = ringBuffer.availableRead();
         beginTransition();
     }
@@ -203,8 +208,29 @@ void DirectPipeReceiverProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         totalRead += readCount;
     }
 
-    if (totalRead < requested)
+    if (totalRead < requested) {
+        if (connection->playbackStarted)
+            connection->shortBuffers.fetch_add(1, std::memory_order_relaxed);
         applyFadeOut(buffer, static_cast<int>(totalRead), numSamples - static_cast<int>(totalRead), numChannels);
+    }
+    if (totalRead > 0)
+        connection->playbackStarted = true;
+}
+
+DirectPipeReceiverProcessor::BufferDiagnostics DirectPipeReceiverProcessor::getBufferDiagnostics() noexcept
+{
+    ConnectionLease lease(*this);
+    auto* connection = lease.get();
+    if (!connection || !connection->isProducerActive() || !connection->isReady()
+        || connection->getCurrentProducerGeneration() != connection->getAttachedProducerGeneration())
+        return {};
+
+    BufferDiagnostics result;
+    if (connection->usesFanOut)
+        result.droppedFrames = connection->fanOut.getDroppedFrames();
+    result.shortBuffers = connection->shortBuffers.load(std::memory_order_relaxed);
+    result.trimmedFrames = connection->trimmedFrames.load(std::memory_order_relaxed);
+    return result;
 }
 
 DirectPipeReceiverProcessor::ConnectionLease::ConnectionLease(
@@ -361,8 +387,14 @@ DirectPipeReceiverProcessor::openConnection()
     if (!connection->sharedMemory.open(legacyMappingName_, 0))
         return {};
     if (!connection->ringBuffer.attachAsConsumer(connection->sharedMemory.getData(),
-                                                  connection->sharedMemory.getSize()))
+                                                  connection->sharedMemory.getSize())) {
+        if (connection->sharedMemory.getSize() >= sizeof(directpipe::DirectPipeHeader)) {
+            const auto* header = static_cast<const directpipe::DirectPipeHeader*>(connection->sharedMemory.getData());
+            if (header->producer_active.load(std::memory_order_acquire) && header->version != directpipe::PROTOCOL_VERSION)
+                connectionState_.store(ConnectionState::Incompatible, std::memory_order_relaxed);
+        }
         return {};
+    }
     if (!connection->ringBuffer.isProducerActive())
         return {};
 
@@ -553,9 +585,39 @@ void DirectPipeReceiverProcessor::getStateInformation(juce::MemoryBlock& destDat
 
 void DirectPipeReceiverProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
-    std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, sizeInBytes));
-    if (xml && xml->hasTagName(apvts_.state.getType()))
-        apvts_.replaceState(juce::ValueTree::fromXml(*xml));
+    if (data == nullptr || sizeInBytes <= 8
+        || juce::ByteOrder::littleEndianInt(static_cast<const char*>(data) + 4)
+               > static_cast<uint32_t>(sizeInBytes - 8))
+        return;
+
+    auto xml = getXmlFromBinary(data, sizeInBytes);
+    if (!xml || !xml->hasTagName(apvts_.state.getType()))
+        return;
+
+    auto restored = juce::ValueTree::fromXml(*xml);
+    bool hasMute = false;
+    bool hasBuffer = false;
+    for (const auto& child : restored) {
+        const auto id = child.getProperty("id").toString();
+        if (id != "mute" && id != "buffer") continue;
+        bool& seen = id == "mute" ? hasMute : hasBuffer;
+        std::istringstream input(child.getProperty("value").toString().trim().toStdString());
+        input.imbue(std::locale::classic());
+        double value = 0;
+        const int maxValue = id == "mute" ? 1 : kNumBufferPresets - 1;
+        if (seen || !child.hasType("PARAM") || !(input >> value) || !input.eof()
+            || !std::isfinite(value) || value < 0 || value > maxValue || std::floor(value) != value)
+            return;
+        seen = true;
+    }
+    if (!hasMute && !hasBuffer) return;
+    if (!hasMute || !hasBuffer) {
+        // APVTS otherwise creates a missing parameter at its default (including unmuting).
+        auto current = apvts_.copyState();
+        const auto missing = current.getChildWithProperty("id", hasMute ? "buffer" : "mute");
+        restored.appendChild(missing.createCopy(), nullptr);
+    }
+    apvts_.replaceState(restored);
 }
 
 juce::AudioProcessorEditor* DirectPipeReceiverProcessor::createEditor()

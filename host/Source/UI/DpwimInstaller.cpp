@@ -282,11 +282,27 @@ Outcome installArchive(const juce::File& root, const Release& release, const juc
     const auto destination = root.getChildFile(name);
     if (destination.exists()) return errorOutcome("DPWIM destination already exists.");
    #if JUCE_WINDOWS
-    if (!MoveFileExW(work.directory.getFullPathName().toWideCharPointer(), destination.getFullPathName().toWideCharPointer(), MOVEFILE_WRITE_THROUGH))
+    // A newly written staging directory can briefly be held without delete
+    // sharing. Keep the publish lock and the same non-replacing move on retry.
+    constexpr int maxMoveAttempts = 10;
+    for (int attempt = 1; ; ++attempt) {
+        if (cancel.load()) return errorOutcome("DPWIM installation cancelled.");
+        if (MoveFileExW(work.directory.getFullPathName().toWideCharPointer(),
+                        destination.getFullPathName().toWideCharPointer(), MOVEFILE_WRITE_THROUGH))
+            break;
+        const auto error = GetLastError();
+        const bool retryable = error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION
+                            || error == ERROR_LOCK_VIOLATION;
+        if (!retryable || attempt >= maxMoveAttempts || destination.exists())
+            return errorOutcome("Cannot publish the DPWIM installation (Windows error " + juce::String(error) + ").");
+        if (attempt == 1)
+            juce::Logger::writeToLog("[DPWIM] Retrying installation publish after Windows error " + juce::String(error));
+        juce::Thread::sleep(50);
+    }
    #else
     if (!work.directory.moveFileTo(destination))
-   #endif
         return errorOutcome("Cannot publish the DPWIM installation.");
+   #endif
     const auto bundle = destination.getChildFile(bundleName);
     auto record = std::make_unique<juce::DynamicObject>();
     record->setProperty("version", release.version); record->setProperty("directory", name);

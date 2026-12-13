@@ -4,8 +4,8 @@ DirectPipe는 Windows, macOS, Linux를 지원합니다. 플랫폼에 따라 기�
 
 DirectPipe supports Windows, macOS, and Linux. Features, setup, and release maturity vary by platform.
 
-> **현재 공개 버전 / Current published release: 4.5.2.** 빌드·검사·공개 파일 검증과 실기기 미확인 범위는
-> [4.5.2 검증 기록](RELEASE_4_5_2.md)에 구분합니다. 소프트웨어 검사는 실제 장치·
+> **DirectPipe 4.5.3** · 플랫폼별 빌드·검사와 실기기 미확인 범위는
+> [4.5.3 검증 기록](RELEASE_4_5_3.md)에 구분합니다. 소프트웨어 검사는 실제 장치·
 > 드라이버·청취 검증을 대신하지 않습니다. / Exact-source platform builds, tests and
 > public-download verification are recorded separately from physical-device and
 > listening acceptance. [4.4.0 기록 / Historical record](MULTI_RECEIVER_4_4_0.md).
@@ -72,11 +72,11 @@ DirectSound는 지원하지 않습니다. mute·boost·DirectPipe 내부 gain은
 including manual slider changes. It leaves mute, boost and internal gain unchanged.
 See [usage and limits](USER_GUIDE.md#windows-mic-level-hold).
 
-> **ASIO SR/BS 정책**: ASIO 장치는 SR(샘플레이트)/BS(버퍼 크기)를 전역으로 소유합니다 — 장치를 공유하는 모든 앱에 영향을 줍니다. DirectPipe는 ASIO 시작/복원 시 저장된 BS를 강제하지 않고 실제 BS를 수용하지만, 저장 파일에 명시된 SR(예: 48k)이 있고 드라이버가 다른 SR(예: 44.1k)을 보고하면 그 SR을 다음 복원 대상으로 덮어쓰지 않습니다. ASIO 컨트롤 패널에서 BS를 변경하면 DirectPipe 설정에 자동으로 반영됩니다. WASAPI/CoreAudio/ALSA는 앱별 SR/BS이므로 저장된 값이 안전하게 적용됩니다 (다른 앱에 영향 없음).
+> **ASIO SR/BS 정책**: ASIO 장치는 SR(샘플레이트)/BS(버퍼 크기)를 전역으로 소유합니다 — 장치를 공유하는 모든 앱에 영향을 줍니다. DirectPipe는 ASIO 시작/복원 시 저장된 BS를 강제하지 않고 실제 BS를 수용하지만, 저장 파일에 명시된 SR(예: 48k)이 있고 드라이버가 다른 SR(예: 44.1k)을 보고하면 그 SR을 다음 복원 대상으로 덮어쓰지 않습니다. ASIO 컨트롤 패널에서 BS를 변경하면 DirectPipe 설정에 자동으로 반영됩니다. WASAPI·CoreAudio·ALSA에서는 저장한 값을 요청하고 장치를 연 뒤 실제 SR과 BS를 확인합니다. 선택 가능한 값은 장치와 드라이버에 따라 다릅니다.
 >
 > **시작 흐름**: WASAPI로 먼저 시작 (안전한 폴백) → 설정 파일에서 드라이버 타입 로드 → 저장된 ASIO 장치가 있으면 그 장치로만 전환 시도. 저장된 ASIO 장치가 없거나 실패하면 FL Studio ASIO/Realtek ASIO 같은 다른 ASIO로 넘어가지 않고 WASAPI에 남아 저장 target을 기다림.
 >
-> **ASIO SR/BS Policy**: ASIO devices own SR (sample rate) / BS (buffer size) globally — affects all apps sharing the device. On ASIO startup/restore, DirectPipe accepts the actual buffer size without forcing a driver restart, but if settings explicitly requested a sample rate (for example 48k) and the driver reports a different rate (for example 44.1k), the requested SR is preserved for the next restore. ASIO control-panel BS changes are saved. WASAPI/CoreAudio/ALSA use per-app SR/BS, so saved values are safely applied (no impact on other apps).
+> **ASIO SR/BS Policy**: ASIO devices own SR (sample rate) / BS (buffer size) globally — affects all apps sharing the device. On ASIO startup/restore, DirectPipe accepts the actual buffer size without forcing a driver restart, but if settings explicitly requested a sample rate (for example 48k) and the driver reports a different rate (for example 44.1k), the requested SR is preserved for the next restore. ASIO control-panel BS changes are saved. With WASAPI, CoreAudio and ALSA, DirectPipe requests the saved settings and reads the actual rate and buffer size after opening the device. Supported values depend on the device and driver.
 >
 > **Startup flow**: Opens WASAPI first (safe fallback) → loads saved driver type from settings → switches only to the saved ASIO device when one is configured. If the saved ASIO device is missing or fails, DirectPipe stays on WASAPI and waits for that target instead of falling through to other ASIO drivers such as FL Studio ASIO or Realtek ASIO.
 
@@ -121,11 +121,11 @@ host**; after launching the updated host, use **Settings > Update Receiver...** 
 VST3: `DirectPipe Receiver.vst3`를 VST3 폴더에 복사:
 - `C:\Program Files\Common Files\VST3\`
 
-본체와 Receiver가 같은 현재 버전이면 같은 처리 음성을 최대 8곳에 독립적으로 전송합니다.
-구형 Receiver는 legacy 연결 하나, 구형 본체에 연결한 새 Receiver는 단일 수신
-제약을 유지합니다. DirectPipe와 수신 앱의 샘플레이트는 같아야 합니다.
-/ Matching current host/Receiver versions support eight independent receivers. One legacy Receiver
-can coexist; fallback to an older host remains single-reader. Sample rates must match.
+본체와 Receiver가 모두 FanOut을 지원하면(4.4.0부터) 같은 처리 음성을 최대 8곳에 독립적으로 보낼 수 있습니다.
+기존 방식으로 연결한 Receiver 하나도 함께 사용할 수 있습니다. 새 Receiver가 구형 본체에 연결하면
+`Connected (v1)`이 표시되며 Receiver 하나만 사용할 수 있습니다. DirectPipe와 수신 앱의 샘플레이트를 같게 설정하세요.
+/ DirectPipe and Receiver support up to eight independent connections when both support FanOut (introduced in 4.4.0).
+One legacy Receiver can also connect. With an older DirectPipe host, a newer Receiver shows `Connected (v1)` and only one Receiver can use that connection. Match the sample rates in DirectPipe and the receiving app.
 
 ---
 
@@ -303,7 +303,7 @@ See [Build Guide](BUILDING.md) for platform-specific build instructions.
 
 ## Optional DPWIM (Windows only)
 
-Install DPWIM below Built-in manages a separate Windows x64 VST3 copy on explicit
-click. macOS/Linux do not show this action. DPWIM can mix Windows app playback
+On Windows, the action below Built-in manages a separate Windows x64 VST3 copy.
+It is labelled `Install DPWIM...` in 4.5.2 and `Install DPWIM / Check for Updates...` in 4.5.3. DPWIM can mix Windows app playback
 with an ASIO microphone path, subject to Windows process-loopback support.
 It is not multi-USB microphone aggregation. [Setup](DPWIM_WINDOWS_SETUP.md).

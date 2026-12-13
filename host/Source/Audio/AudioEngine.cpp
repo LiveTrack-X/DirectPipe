@@ -26,6 +26,7 @@
 #include "../Platform/PlatformAudio.h"
 #include "../Util/ScopedGuard.h"
 #include <cmath>
+#include <limits>
 
 namespace directpipe {
 namespace {
@@ -358,32 +359,11 @@ AudioEngine::~AudioEngine()
 
 bool AudioEngine::initialize()
 {
-    // Startup strategy: initialize with a safe default driver, then restore saved type.
-    //
-    // We always open with the system default driver (WASAPI on Windows) first,
-    // then switch to the saved driver type (e.g., ASIO) via importFromJSON.
-    //
-    // WHY NOT open ASIO directly
-    //   - ASIO driver may not be installed, or the saved device may be unplugged.
-    //     Opening ASIO directly would fail, leaving the app with no audio at all.
-    //   - WASAPI is always available on Windows and provides a safe fallback.
-    //   - The WASAPI-to-ASIO transition takes ~100ms and is invisible to the user
-    //     (happens before the window is shown).
-    //
-    // ASIO SR/BS policy:
-    //   ASIO devices own SR/BS globally (shared across all apps on the device).
-    //   Forcing a saved BS on ASIO would restart the driver, disrupting other
-    //   audio sources (DAWs, media players, etc.).
-    // importFromJSON calls syncDesiredFromDevice() for ASIO instead of
-    //     setSampleRate/setBufferSize. It accepts actual BS, but preserves an
-    //     explicit requested SR if ASIO reports a mismatched value (e.g. 44.1k).
-    // Non-ASIO drivers (WASAPI/CoreAudio/ALSA) use per-app SR/BS, so saved
-    //     values are safely forced via setSampleRate/setBufferSize.
-    //
-    // See also: importFromJSON in PresetManager.cpp (ASIO vs non-ASIO branch)
-    //           syncDesiredFromDevice() below (syncs desired from actual device)
-    //           audioDeviceAboutToStart callAsync (ASIO always syncs desired)
-    //
+    // Try the default device first. PresetManager restores the saved driver
+    // and endpoints later. A missing device can still leave audio unavailable.
+    // ASIO restoration adopts the driver's buffer size and preserves an
+    // explicit sample-rate request. Other drivers may negotiate different
+    // settings, so use the actual rate and block size for runtime processing.
     auto result = audio_device_recovery_detail::initialiseWithDefaultDeviceFallbacks(
         deviceManager_, "Default device init");
 
@@ -506,6 +486,7 @@ bool AudioEngine::initialize()
 
 void AudioEngine::shutdown()
 {
+    xrunDeviceActive_.store(false, std::memory_order_release);
     // A recovery or driver selection can attach callbacks before initialize()
     // sets running_. Always detach while all engine members are still alive.
     alive_->store(false);
@@ -1012,22 +993,9 @@ void AudioEngine::presetAudioParams(double sampleRate, int bufferSize)
 
 void AudioEngine::syncDesiredFromDevice()
 {
-    // Sync desiredSR/BS FROM the current audio device (not TO).
-    //
-    // Primary use case: ASIO devices.
-    // ASIO SR/BS is global; changing it restarts the driver and disrupts ALL apps
-    // sharing that device (DAWs, media players, etc.). Instead of forcing our saved
-    // values (which would cause an unnecessary driver restart), we accept the
-    // actual ASIO buffer size. If settings explicitly requested a sample rate,
-    // keep that requested SR when the driver reports a mismatched one.
-    //
-    // Called from:
-    //   - importFromJSON (ASIO path): on startup, accept device's actual BS and
-    //     preserve explicit requested SR across accidental driver mismatch
-    //   - Could also be called after ASIO control panel changes SR/BS externally
-    //
-    // NOT used for WASAPI/CoreAudio/ALSA those use per-app SR/BS, so forcing
-    // saved values is safe and expected (via setSampleRate/setBufferSize).
+    // Read the active device without reopening it. An ASIO buffer change
+    // can interrupt other clients. A valid snapshot updates runtime values
+    // while retaining a different, explicitly requested sample rate.
     auto* device = deviceManager_.getCurrentAudioDevice();
     if (!device) return;
 
@@ -2776,6 +2744,10 @@ bool AudioEngine::showAsioControlPanel()
 
 int AudioEngine::getRecentXRunCount() const
 {
+    if (!xrunDeviceActive_.load(std::memory_order_acquire)
+        || sampledXRunGeneration_.load(std::memory_order_acquire)
+            != deferredDeviceSnapshotGeneration_.load(std::memory_order_acquire))
+        return -1;
     return recentXRuns_.load(std::memory_order_relaxed);
 }
 
@@ -2783,40 +2755,40 @@ void AudioEngine::updateXRunTracking()
 {
     // Called from message-thread timer (~30Hz). Accumulates xrun deltas
     // into 1-second buckets in a 60-slot circular buffer.
+    const auto generation = deferredDeviceSnapshotGeneration_.load(std::memory_order_acquire);
     auto* device = deviceManager_.getCurrentAudioDevice();
-    if (!device) return;
-
-    // Device restart (WASAPI session event, internal JUCE recovery, etc.)
-    // only resync the baseline counter so delta calculation stays correct.
-    //   History is preserved so XRun display doesn't vanish on device restart.
-    if (xrunBaselineResync_.exchange(false, std::memory_order_acquire)) {
-        int xruns = device->getXRunCount();
-        lastDeviceXRunCount_ = (xruns >= 0) ? xruns : 0;
+    const bool active = xrunDeviceActive_.load(std::memory_order_acquire) && device && device->isPlaying();
+    const bool restarted = generation != sampledXRunGeneration_.load(std::memory_order_relaxed);
+    const auto now = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+    bool clearHistory = xrunResetRequested_.exchange(false, std::memory_order_acquire);
+    if (active && restarted) {
+        const auto setup = deviceManager_.getAudioDeviceSetup();
+        auto inputEndpoint = device->getWindowsInputEndpointId();
+        if (inputEndpoint.isEmpty())
+            inputEndpoint = setup.inputDeviceName;
+        const auto type = device->getTypeName();
+        if (type != xrunDeviceType_ || inputEndpoint != xrunInputEndpoint_
+            || setup.outputDeviceName != xrunOutputDevice_)
+            clearHistory = true;
+        xrunDeviceType_ = type;
+        xrunInputEndpoint_ = inputEndpoint;
+        xrunOutputDevice_ = setup.outputDeviceName;
     }
-
-    // User-initiated full reset (Action::XRunReset) clear everything.
-    if (xrunResetRequested_.exchange(false, std::memory_order_acquire)) {
-        int xruns = device->getXRunCount();
-        lastDeviceXRunCount_ = (xruns >= 0) ? xruns : 0;
+    if (clearHistory) {
         std::memset(xrunHistory_, 0, sizeof(xrunHistory_));
         xrunHistoryIdx_ = 0;
-        lastXRunBucketTime_ = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+        lastXRunBucketTime_ = now;
         lastXRunWarningTime_ = 0.0;
-        recentXRuns_.store(0, std::memory_order_relaxed);
-        return;
     }
 
-    int currentCount = device->getXRunCount();
-    if (currentCount < 0) return;  // Unsupported
-
-    int delta = currentCount - lastDeviceXRunCount_;
-    if (delta < 0) delta = 0;  // Device was reset
+    const int currentCount = active ? device->getXRunCount() : -1;
+    const int delta = currentCount >= 0 && lastDeviceXRunCount_ >= 0 && !restarted && !clearHistory
+        ? juce::jmax(0, currentCount - lastDeviceXRunCount_) : 0;
     lastDeviceXRunCount_ = currentCount;
 
     // Use real elapsed time for accurate 1-second bucket rotation
     // (JUCE timers are not perfectly 30Hz accumulated drift causes
     //  the 60-slot window to take longer than 60 seconds)
-    double now = juce::Time::getMillisecondCounterHiRes() / 1000.0;
     double elapsed = now - lastXRunBucketTime_;
 
     if (elapsed >= 1.0) {
@@ -2832,29 +2804,25 @@ void AudioEngine::updateXRunTracking()
             xrunHistoryIdx_ = (xrunHistoryIdx_ + 1) % 60;
             xrunHistory_[xrunHistoryIdx_] = 0;
         }
-
-        // Recompute total from all 60 slots
-        int total = 0;
-        for (int i = 0; i < 60; ++i)
-            total += xrunHistory_[i];
-        recentXRuns_.store(total, std::memory_order_relaxed);
     }
 
-    // Add current delta to the active slot
+    xrunHistory_[xrunHistoryIdx_] += delta;
+    int64_t total = 0;
+    for (auto bucket : xrunHistory_)
+        total += bucket;
+    const auto recent = currentCount < 0 ? -1 : static_cast<int>(
+        juce::jmin<int64_t>(total, (std::numeric_limits<int>::max)()));
+    recentXRuns_.store(recent, std::memory_order_relaxed);
+    // A tick during device startup must not consume the new generation before its first reading.
+    if (active)
+        sampledXRunGeneration_.store(generation, std::memory_order_release);
+
     if (delta > 0) {
         totalXRunEvents_.fetch_add(static_cast<uint64_t>(delta), std::memory_order_relaxed);
-        xrunHistory_[xrunHistoryIdx_] += delta;
-
-        // Update total immediately
-        int total = 0;
-        for (int i = 0; i < 60; ++i)
-            total += xrunHistory_[i];
-        recentXRuns_.store(total, std::memory_order_relaxed);
-
         if (now - lastXRunWarningTime_ >= 1.0) {
             lastXRunWarningTime_ = now;
             Log::warn("AUDIO", "XRun increased: delta=" + juce::String(delta)
-                + " recent60=" + juce::String(total)
+                + " recent60=" + juce::String(recent)
                 + " total=" + juce::String(static_cast<juce::int64>(
                     totalXRunEvents_.load(std::memory_order_relaxed)))
                 + " device='" + device->getName()
@@ -3329,6 +3297,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
 // ===========================================================================
 void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
 {
+    xrunDeviceActive_.store(false, std::memory_order_release);
     if (!device) return;
     const bool intentionalRestart =
         intentionalChange_.load(std::memory_order_acquire);
@@ -3803,12 +3772,7 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
         }
     }
 
-    // Signal message-thread to resync xrun baseline counter (avoids data race
-    // between device thread writing and message-thread timer reading).
-    // NOTE: Do NOT clear recentXRuns_ or history here; device restarts (WASAPI
-    // session events, internal JUCE recovery) would erase legitimate XRun display.
-    // Only the user-initiated XRunReset action clears history.
-    xrunBaselineResync_.store(true, std::memory_order_release);
+    xrunDeviceActive_.store(true, std::memory_order_release);
 
     // Pre-allocate work buffer conservatively to avoid heap allocation in audio callback
     // Use 8 channels minimum to handle any device channel configuration
@@ -3882,6 +3846,7 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
 
 void AudioEngine::audioDeviceStopped()
 {
+    xrunDeviceActive_.store(false, std::memory_order_release);
 #if defined(_WIN32)
     // AvRevertMmThreadCharacteristics must run on the same thread that called
     // AvSetMmThreadCharacteristics. If JUCE calls this from a control thread,
@@ -4182,7 +4147,7 @@ void AudioEngine::checkReconnection()
     // Chain crash notification (moved off RT thread detected here on message thread)
     if (chainCrashed_.load(std::memory_order_relaxed) && !chainCrashNotified_.load(std::memory_order_relaxed)) {
         chainCrashNotified_.store(true, std::memory_order_relaxed);
-        pushNotification("Plugin crash detected \xe2\x80\x94 chain bypassed. Remove the problematic plugin.", NotificationLevel::Error);
+        pushNotification("Plugin error: output muted. Remove the problematic plugin to restore audio.", NotificationLevel::Error);
     }
     if (!chainCrashed_.load(std::memory_order_relaxed))
         chainCrashNotified_.store(false, std::memory_order_relaxed);

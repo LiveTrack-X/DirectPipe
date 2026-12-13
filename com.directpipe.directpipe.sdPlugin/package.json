@@ -1,6 +1,6 @@
 {
   "name": "directpipe-streamdeck",
-  "version": "4.5.2",
+  "version": "4.5.3",
   "description": "Stream Deck plugin for DirectPipe - Control VST bypass, volume, presets, and panic mute via WebSocket.",
   "main": "src/plugin.js",
   "scripts": {
@@ -28,7 +28,7 @@
   "dependencies": {
     "@elgato/streamdeck": "2.0.1",
     "@elgato/utils": "file:vendor/elgato-utils",
-    "ws": "8.21.0"
+    "ws": "8.23.2"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

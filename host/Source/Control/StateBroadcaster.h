@@ -68,12 +68,12 @@ struct AppState {
     int activeSlot = 0;   // Quick preset slot index: 0=A, 1=B, 2=C, 3=D, 4=E, 5=Auto, -1=none
     bool autoSlotActive = false;  // Deprecated — auto-derived from activeSlot==5. Kept for backward compat.
     bool recording = false;
-    double recordingSeconds = 0.0;
+    double recordingSeconds = 0.0;  // Audio frames / sample rate. A stopped take can be partial.
     bool ipcEnabled = false;
     bool deviceLost = false;
     bool monitorLost = false;
     float outputVolume = 1.0f;  // Main output volume (0.0-1.0)
-    int xrunCount = 0;
+    int xrunCount = -1;  // Last 60 seconds for this device. -1 means no valid driver reading.
 
     // Safety Guard / Safety Volume (legacy safety_limiter JSON key)
     bool limiterEnabled = true;

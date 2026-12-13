@@ -287,7 +287,7 @@ void ActionHandler::handle(const ActionEvent& event)
                 auto file = dir.getNonexistentChildFile(
                     "DirectPipe_" + timestamp, ".wav", false);
                 if (!recorder.startRecording(file, sr, 2))
-                    if (onNotification) onNotification("Recording failed - check folder permissions",
+                    if (onNotification) onNotification("Recording failed - check the drive, free space and folder permissions",
                                                         NotificationLevel::Error);
             }
             break;

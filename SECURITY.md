@@ -21,16 +21,17 @@ If you discover a security vulnerability in DirectPipe, **please do NOT report i
 
 ## 지원 버전 / Supported Versions
 
-현재 공개 버전은 **v4.5.2**입니다. 보안 문제는 위 비공개 채널로 보고해 주세요.
-[검증 기록](docs/RELEASE_4_5_2.md)의 빌드·의존성·VirusTotal 검사는 완전한 보안 감사나 안전 보장이 아닙니다.
+[최신 공개 버전](https://github.com/LiveTrack-X/DirectPipe/releases/latest)을 사용하고 보안 문제는 위 비공개 채널로 보고해 주세요.
+[4.5.3 검증 기록](docs/RELEASE_4_5_3.md)의 소프트웨어 검사는 보안 감사나 안전 보증을 대신하지 않습니다.
 
-The current published release is **v4.5.2**. Report security issues through the
-private channel above. Build, dependency and VirusTotal checks in the
-[verification record](docs/RELEASE_4_5_2.md) are not a complete security audit or a safety guarantee.
+Use the [latest release](https://github.com/LiveTrack-X/DirectPipe/releases/latest) and report security issues through the
+private channel above. The [4.5.3 verification record](docs/RELEASE_4_5_3.md) documents specific checks.
+It does not guarantee security or cover a full security audit.
 
 | Version | Supported |
 |---|---|
-| v4.5.2 (current release / 현재 공개 버전) | ✅ |
+| v4.5.3 | ✅ |
+| v4.5.2 | ✅ |
 | v4.5.1 | ✅ |
 | v4.5.0 | ✅ |
 | v4.3.0 | ✅ |
@@ -159,21 +160,19 @@ maintenance leaves the host running. Host-only updates retain the batch path.
 
 ### VST 플러그인 보안 / VST Plugin Security
 
-- **Out-of-process 스캔**: VST 플러그인 스캔은 별도 자식 프로세스에서 실행됩니다. 플러그인이 스캔 중 크래시해도 호스트에 영향 없음
-- **블랙리스트**: 스캔 중 크래시한 플러그인은 자동으로 블랙리스트에 등록
-- **런타임 크래시 보호**: `processBlock` 호출은 Windows에서 `__try/__except` (SEH), 기타 플랫폼에서 `try/catch(...)`로 보호. 크래시 시 체인 자동 바이패스 + 사용자 알림
+- **검색 중 충돌** — 플러그인 검사는 별도 프로세스에서 실행됩니다. 4.5.3은 충돌한 모듈을 식별하면 그 파일을 건너뛰고 재시도합니다. 끝까지 검사하지 못하면 마지막 완료 목록을 유지합니다. 스캐너도 현재 사용자 권한으로 실행됩니다.
+- **오디오 처리 중 오류** — 체인에 추가한 플러그인은 호스트에서 실행됩니다. DirectPipe가 처리 예외를 감지하면 출력을 음소거하고 알립니다. 문제 플러그인을 제거해 오디오를 복구하세요. 플러그인 오류에 따라 앱이 멈추거나 종료될 수도 있습니다.
 
-- **Out-of-process scanning**: Plugin scanning runs in a separate child process. Host is not affected by scanner crashes
-- **Blacklisting**: Plugins that crash during scanning are automatically blacklisted
-- **Runtime crash protection**: `processBlock` is wrapped in `__try/__except` (SEH) on Windows, `try/catch(...)` on other platforms. On crash: chain auto-bypassed + user notified
+- **Scanning** — Separate scanner processes run with the user's permissions. In 4.5.3, a worker can skip an identified crashing module and retry. An incomplete scan leaves the previous library intact.
+- **Playback** — Loaded plugins run inside the host. DirectPipe catches some processing faults using Windows SEH or C++ exception handling on other platforms. A caught fault mutes output and triggers a notification. Remove the faulty plugin to restore audio. Other faults can still hang or terminate the host.
 
 ### 설정 백업 보안 / Settings Backup Security
 
 - **크로스 OS 보호**: `platform` 필드가 포함된 백업은 다른 OS에서 복원 시 차단됩니다. 단, **레거시 백업(플랫폼 필드 없음)은 호환성 때문에 허용될 수 있습니다**
-- **파일 무결성**: 모든 설정/프리셋 저장은 `atomicWriteFile()` 패턴 (.tmp → .bak → rename)을 사용하여 전원 중단 시에도 파일이 손상되지 않습니다
+- **설정·프리셋 저장** — `atomicWriteFile()`은 새 내용을 임시 파일에 쓴 뒤 기존 파일을 `.bak`으로 옮깁니다. 새 파일을 적용하지 못하면 백업 복원을 시도합니다. 전원 차단이나 저장 장치 오류로 파일이 손상될 수 있으므로 중요한 설정은 따로 백업하세요.
 
 - **Cross-OS protection**: Backups with a `platform` field are blocked on different OS. **Legacy backups without a platform field may still be accepted for backward compatibility**
-- **File integrity**: All settings/preset saves use `atomicWriteFile()` pattern (.tmp → .bak → rename) for crash-safe writes
+- **Settings and presets** — `atomicWriteFile()` stages the new contents in a temporary file and moves the previous file to `.bak`. If the final move fails, it attempts to restore the backup. Keep independent backups in case of power loss or storage failure.
 
 ### 로그 보안 주의 / Logging Security Note
 

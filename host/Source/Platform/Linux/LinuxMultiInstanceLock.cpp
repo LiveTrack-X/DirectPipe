@@ -6,7 +6,7 @@
  * @brief Linux multi-instance lock using JUCE InterProcessLock
  *
  * Same implementation as macOS — JUCE InterProcessLock uses
- * file-based locking (flock/fcntl) on POSIX platforms.
+ * fcntl record locks on POSIX platforms.
  */
 
 #include "../MultiInstanceLock.h"

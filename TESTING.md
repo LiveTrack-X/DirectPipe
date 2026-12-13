@@ -1,11 +1,8 @@
 # DirectPipe 테스트 가이드
 
-> **4.5.2 검증 / Version validation**: 현재 자동·격리 실행 결과와 미확인 범위는
-> [4.5.2 검증 기록](docs/RELEASE_4_5_2.md)에서 확인합니다. 현재 공개 버전은 4.5.2이며 4.5.0 및 이전 다중 Receiver의
-> [4.4.0 검증 기록](docs/MULTI_RECEIVER_4_4_0.md)은 당시 체크포인트로 보존합니다.
-> 아래 수동 체크리스트가 모두 완료됐다는 뜻은 아닙니다.
-> / Automated and isolated runtime evidence does not imply that every manual
-> checklist item, OBS frontend, device, listening or interactive UAC check passed.
+> [4.5.3 검증 / Release checks](docs/RELEASE_4_5_3.md) · [4.5.2 공개판 검증 / Published release](docs/RELEASE_4_5_2.md) · [4.4.0 다중 Receiver 검증 / Earlier Receiver checks](docs/MULTI_RECEIVER_4_4_0.md)
+>
+> 자동 검사 결과와 실제 OBS·DAW, 오디오 장치, 청취 및 대화형 UAC 검증은 따로 기록합니다. / Record OBS and DAW sessions, physical device checks, listening and interactive UAC separately from automated results.
 
 ## 릴리스 전 체크리스트 / Pre-Release Checklist
 
@@ -109,6 +106,23 @@ final-file identity/checksums and exact-hash scan evidence are separate release
 gates; keep the release as draft until they pass. See [current evidence](docs/RELEASE_4_5_2.md).
 
 ---
+
+## 4.5.3 안정화 회귀 검사 / Stabilization regressions
+
+Windows Release 빌드 후 다음 명령으로 관련 검사를 골라 실행합니다. 전체 검사 결과를 기록할 때는 건너뛴 항목과 재검사를 구분합니다.
+
+After building the Windows Release targets, run the focused checks below. Report skipped tests separately, including any later reruns.
+
+```powershell
+ctest --test-dir build -C Release --output-on-failure --no-tests=error -R 'FullPluginScan|DpwimInstallerTest|PresetManager(Portable)?Test|LegacyReceiverPresetTest|VSTChainTest.(BothRemoveButtons|DelayedRemoval)|AudioRecorderTest|ReceiverProcessorTest|ReceiverFanOutTest|ActionDispatcherTest.ConcurrentDispatch|PlatformTest.MultiInstance'
+```
+
+- **VST** — 31개와 32개 모듈에서 스캐너 수, 충돌 후 재개, 취소, 폴더 연결 해제와 삭제를 확인합니다. / Check the worker threshold, crash recovery, cancellation, disconnected folders and intentional removal.
+- **Presets** — 이동한 클래스가 하나일 때 복원하고, 중복이면 현재 체인과 원본 파일을 보존하는지 확인합니다. / Restore a unique relocated class and preserve both the live chain and saved preset on ambiguity.
+- **Legacy presets** — 스캔 목록에서 빠진 원래 DLL과 VST3 번들로 복원하고, 파일이 없거나 차단됐거나 클래스가 일치하지 않으면 복원을 중단하는지 확인합니다. / Restore the original unindexed DLL or VST3 bundle. Reject missing files, blocked modules and class mismatches.
+- **Removal** — 행의 X와 하단 Remove에서 확인을 보류한 뒤 같은 이름의 항목을 재정렬하거나 그래프를 교체합니다. / Defer confirmation on both removal buttons, reorder identical names and replace the graph with one reusing the previous node ID.
+- **WAV** — 출력 스트림의 쓰기·헤더·동기화 실패를 주입합니다. / Inject write, header and flush failures. Keep physical disk exhaustion separate.
+- **Receiver** — 누락·손상 상태와 연결별 진단을 검사합니다. 이전 VST2·VST3 바이너리에서 추출한 상태의 복원 결과는 [별도 기록](docs/RELEASE_4_5_3.md)에 있습니다. / The tests cover partial and corrupt state and per-connection counters. Replay of captured 4.5.2 wrapper states was a separate check.
 
 ## NoiseRemover (DSP) and Receiver defaults — 4.5.2
 
@@ -221,7 +235,7 @@ node tools/test_api.js
 | 32 | Volume Precision | 2 |
 | 33 | Panic During Operations | 3 |
 
-> 위 숫자는 이전 문서 작성 시점의 스냅샷으로 보존합니다. 4.5.0에서는 acceptance·실제 상태·fixture·WebSocket 검사가 추가됐으므로 현재 총합은 실행 로그와 [4.5.2 검증 기록](docs/RELEASE_4_5_2.md)을 확인합니다.
+> 위 숫자는 과거 실행 기록입니다. 현재 빌드의 총합은 해당 실행 로그에서 확인하세요. [4.5.3 검사](docs/RELEASE_4_5_3.md)와 [4.5.2 공개판 검증](docs/RELEASE_4_5_2.md)은 서로 다른 빌드의 기록입니다.
 >
 > Counts above are historical, not the current release gate total. Isolated mode fails missing required coverage; only explicitly unavailable audio sample progression can skip.
 
@@ -367,7 +381,7 @@ node tools/test_api.js
 78. Receiver 버퍼 사이즈 변경(5단계) → 반영 확인
 79. SR 불일치 시 Receiver에 경고 표시
 
-#### 독립 수신 (4.4.0에서 도입, 4.5.2 유지) / Independent reception
+#### 독립 수신 (4.4.0부터) / Independent reception since 4.4.0
 
 - [ ] 현재 후보 본체와 Receiver를 사용하고 같은 샘플레이트로 두 OBS 소스 또는
   OBS/DAW에 동시에 연결합니다. 두 곳에서 같은 처리 음성을 정상 수신해야 합니다.
@@ -446,6 +460,14 @@ and OBS-engine results do not mark installation, listening or UAC checks complet
 handling, cancellation, owner lifetime, atomic manifest publication, side-by-side
 updates and no downgrade. An optional exact published ZIP fixture exercises real
 identity/extraction without loading the plugin; tests use owned temporary roots.
-Actual GUI installation/scanner/live app capture are separate acceptance checks.
+The optional Windows tests read the following inputs. Supply the ZIP files by absolute path.
+
+- `DIRECTPIPE_DPWIM_TEST_ARCHIVE` points to the published 0.3.4 Windows x64 VST3 ZIP with the pinned SHA-256.
+- `DIRECTPIPE_DPWIM_TEST_ARCHIVE_035` supplies the 0.3.5 candidate alongside the 0.3.4 ZIP. The upgrade test simulates GitHub metadata and download responses, installs both archives in a temporary root, and checks that the old binary survives and a repeat check avoids a second download.
+- `DIRECTPIPE_DPWIM_ONLINE_SMOKE=1` separately checks the public release endpoint. This can select a different version than the candidate.
+
+0.3.4와 0.3.5 ZIP을 함께 사용하는 검사는 GitHub 응답을 모의합니다. 온라인 검사는 공개 릴리스만 사용합니다. 두 검사 모두 임시 폴더에서 실행하며 실제 사용자의 설치본을 변경하지 않습니다.
+
+Interactive GUI installation, plugin loading and live app capture require separate checks.
 AudioEngine regressions cover one-sided pair capture before Mono conversion,
 selected mono, input gain/mute, output levels and Panic. [Setup](docs/DPWIM_WINDOWS_SETUP.md).

@@ -304,11 +304,13 @@ private:
         juce::MemoryBlock stateData;
         bool hasState = false;
         PluginSlot::Type type = PluginSlot::Type::VST;  ///< Built-in or VST
+        std::shared_ptr<juce::PluginDescription> pendingDescription;
     };
 
     static std::vector<TargetPlugin> parseTargetPlugins(const juce::Array<juce::var>* pluginsArray);
     static bool isStructurallyValidPresetRoot(juce::DynamicObject* root);
     static std::vector<TargetPlugin> parseSlotFile(int slotIndex);
+    static bool resolveTargets(std::vector<TargetPlugin>& targets, VSTChain& chain, bool synchronous = false);
     static bool isSameChain(const std::vector<TargetPlugin>& targets, VSTChain& chain);
     static bool loadedChainMatchesTargets(const std::vector<TargetPlugin>& targets,
                                           VSTChain& chain,
@@ -329,7 +331,6 @@ private:
                                          bool deleteDestination,
                                          std::function<void(bool)> onComplete);
     static void applyFastPath(const std::vector<TargetPlugin>& targets, VSTChain& chain);
-    static void applySlowPath(const std::vector<TargetPlugin>& targets, VSTChain& chain);
 
     AudioEngine& engine_;
     int activeSlot_ = -1;

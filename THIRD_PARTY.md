@@ -46,7 +46,7 @@ Path: `com.directpipe.directpipe.sdPlugin/`
 ### Runtime dependencies
 - `@elgato/streamdeck` (`2.0.1`) — Elgato Stream Deck SDK bindings
 - `@elgato/utils` — complete MIT 0.4.1 package retained locally with a documented Zod 4.6.7 compatibility patch; [source and exact changes](com.directpipe.directpipe.sdPlugin/vendor/README.md)
-- `ws` (`8.21.0`) — WebSocket client library
+- `ws` (`8.23.2`) — WebSocket client library
 - Locked transitive runtime dependencies include `@elgato/schemas` and `zod`.
 
 ### Dev/build dependencies

@@ -23,6 +23,9 @@
 
 #include "VSTChain.h"
 #include "PluginLoadHelper.h"
+#include "PluginDiscovery.h"
+#include "FullPluginScan.h"
+#include "PresetPluginResolution.h"
 #include "../Control/Log.h"
 
 #if JUCE_WINDOWS
@@ -30,6 +33,12 @@
 #endif
 
 namespace directpipe {
+
+uint64_t PluginSlot::newInstanceId() noexcept
+{
+    static std::atomic<uint64_t> next{1};
+    return next.fetch_add(1, std::memory_order_relaxed);
+}
 
 namespace {
     juce::String dumpPluginParams(const juce::AudioProcessor* proc, int maxParams = 50) {
@@ -90,7 +99,7 @@ public:
     std::function<void()> onClosed;
 };
 
-VSTChain::VSTChain()
+VSTChain::VSTChain() : knownPlugins_(std::make_shared<plugin_scan::Library>())
 {
     // Register standard plugin formats (VST2, VST3)
     formatManager_.addDefaultFormats();
@@ -182,13 +191,24 @@ void VSTChain::suspendProcessing(bool suspend)
     if (suspend)
         closeProcessingAdmissionAndDrain();
     else if (scopedSuspensionDepth_ == 0)
-        processingAdmission_.store(true, std::memory_order_seq_cst);
+        openProcessingAdmission();
 }
 
 VSTChain::ScopedProcessingSuspension::ScopedProcessingSuspension(VSTChain& chain, bool suspend)
     : chain_(chain), controlLock_(chain.graphControlLock_), suspended_(suspend)
 {
     if (suspended_) {
+        // Only the outer scope that closes admission owns these silenced frames.
+        // Device reconfiguration on another thread has no active preset scope.
+        if (chain_.scopedSuspensionDepth_ == 0 && !chain_.manuallySuspended_) {
+            measurement_ = ScopedPresetGapMeasurement::active_;
+            while (measurement_ && &measurement_->chain_ != &chain_)
+                measurement_ = measurement_->previous_;
+            if (measurement_) {
+                initialFrames_ = chain_.silencedFrameCount();
+                sampleRate_ = chain_.currentSampleRate_;
+            }
+        }
         ++chain_.scopedSuspensionDepth_;
         chain_.closeProcessingAdmissionAndDrain();
     }
@@ -197,16 +217,83 @@ VSTChain::ScopedProcessingSuspension::ScopedProcessingSuspension(VSTChain& chain
 VSTChain::ScopedProcessingSuspension::~ScopedProcessingSuspension()
 {
     if (suspended_ && --chain_.scopedSuspensionDepth_ == 0 && !chain_.manuallySuspended_)
-        chain_.processingAdmission_.store(true, std::memory_order_seq_cst);
+        chain_.openProcessingAdmission();
+    if (measurement_) {
+        const auto endFrames = chain_.silencedFrameCount();
+        measurement_->addInterval(endFrames - initialFrames_, sampleRate_);
+    }
+}
+
+void VSTChain::openProcessingAdmission()
+{
+    admissionAndFrames_.fetch_or(kAdmissionOpen, std::memory_order_seq_cst);
 }
 
 void VSTChain::closeProcessingAdmissionAndDrain()
 {
-    processingAdmission_.store(false, std::memory_order_seq_cst);
+    admissionAndFrames_.fetch_and(~kAdmissionOpen, std::memory_order_seq_cst);
     // Only the non-RT control/lifecycle thread waits. The plug-in currently
     // rendering must finish before its state/resources can be changed safely.
     while (processingInFlight_.load(std::memory_order_seq_cst) != 0)
         std::this_thread::yield();
+}
+
+uint64_t VSTChain::silencedFrameCount() const noexcept
+{
+    return admissionAndFrames_.load(std::memory_order_relaxed) >> 1;
+}
+
+bool VSTChain::rejectBlockIfAdmissionClosed(int frames) noexcept
+{
+    auto state = admissionAndFrames_.load(std::memory_order_seq_cst);
+    if ((state & kAdmissionOpen) != 0)
+        return false;
+#if defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
+    if (beforeSilenceCommitForTest_)
+        beforeSilenceCommitForTest_();
+#endif
+    // Commit the entire block while the gate is still closed. If reopening wins,
+    // continue normal admission; no audio will be silenced on that observation.
+    const auto increment = static_cast<uint64_t>(frames) << 1;
+    while ((state & kAdmissionOpen) == 0) {
+        if (admissionAndFrames_.compare_exchange_weak(state, state + increment, std::memory_order_seq_cst))
+            return true;
+    }
+    return false;
+}
+
+thread_local VSTChain::ScopedPresetGapMeasurement* VSTChain::ScopedPresetGapMeasurement::active_ = nullptr;
+
+VSTChain::ScopedPresetGapMeasurement::ScopedPresetGapMeasurement(VSTChain& chain, const char* path)
+    : chain_(chain), path_(path), previous_(active_)
+{
+    active_ = this;
+}
+
+void VSTChain::ScopedPresetGapMeasurement::addInterval(uint64_t frames, double rate)
+{
+    frames_ += frames;
+    if (rate > 0.0) {
+        durationMs_ += 1000.0 * static_cast<double>(frames) / rate;
+        if (sampleRate_ > 0.0 && sampleRate_ != rate)
+            multipleRates_ = true;
+        sampleRate_ = rate;
+    } else if (frames > 0) {
+        durationKnown_ = false;
+    }
+}
+
+VSTChain::ScopedPresetGapMeasurement::~ScopedPresetGapMeasurement()
+{
+    active_ = previous_;
+    auto message = juce::String(path_) + ": " + juce::String(frames_) + " silenced frames";
+    if (durationKnown_) {
+        message += " (" + juce::String(durationMs_, 3) + " ms";
+        if (sampleRate_ > 0.0 && !multipleRates_)
+            message += " at " + juce::String(sampleRate_, 0) + " Hz";
+        message += ")";
+    }
+    Log::info("PRESET", message);
 }
 
 void VSTChain::processBlock(juce::AudioBuffer<float>& buffer, int numSamples)
@@ -219,13 +306,12 @@ void VSTChain::processBlock(juce::AudioBuffer<float>& buffer, int numSamples)
             || !juce::MessageManager::getInstance()->isThisTheMessageThread());
 
     if (numSamples <= 0 || numSamples > buffer.getNumSamples()) return;
-    if (!processingAdmission_.load(std::memory_order_seq_cst)) {
+    if (rejectBlockIfAdmissionClosed(numSamples)) {
         buffer.clear(0, numSamples);
         return;
     }
     processingInFlight_.fetch_add(1, std::memory_order_seq_cst);
-    if (!processingAdmission_.load(std::memory_order_seq_cst)
-        || !prepared_.load(std::memory_order_acquire)) {
+    if (rejectBlockIfAdmissionClosed(numSamples) || !prepared_.load(std::memory_order_acquire)) {
         processingInFlight_.fetch_sub(1, std::memory_order_seq_cst);
         buffer.clear(0, numSamples);
         return;
@@ -266,6 +352,11 @@ void VSTChain::processAdmittedBlock(juce::AudioBuffer<float>& buffer, int numSam
     emptyMidi_.clear();
 }
 
+const juce::KnownPluginList& VSTChain::getKnownPlugins() const
+{
+    return *knownPlugins_;
+}
+
 void VSTChain::scanForPlugins(const juce::StringArray& directoriesToScan)
 {
     juce::FileSearchPath searchPath;
@@ -276,7 +367,7 @@ void VSTChain::scanForPlugins(const juce::StringArray& directoriesToScan)
     for (int i = 0; i < formatManager_.getNumFormats(); ++i) {
         auto* format = formatManager_.getFormat(i);
         juce::PluginDirectoryScanner scanner(
-            knownPlugins_, *format, searchPath,
+            *knownPlugins_, *format, searchPath,
             true,   // recursive
             juce::File()  // dead-mans-pedal file
         );
@@ -286,6 +377,8 @@ void VSTChain::scanForPlugins(const juce::StringArray& directoriesToScan)
             // Scanning in progress
         }
     }
+    ++knownPlugins_->revision;
+    knownPlugins_->sendChangeMessage();
 }
 
 int VSTChain::addPlugin(const juce::PluginDescription& desc)
@@ -362,7 +455,7 @@ int VSTChain::addPlugin(const juce::String& pluginPath)
     bool found = false;
 
     // Search in known plugins first
-    for (const auto& d : knownPlugins_.getTypes()) {
+    for (const auto& d : knownPlugins_->getTypes()) {
         if (d.fileOrIdentifier == pluginPath) {
             desc = d;
             found = true;
@@ -1116,6 +1209,27 @@ std::unique_ptr<juce::AudioPluginInstance> VSTChain::loadPlugin(
 // WARNING: Windows에서 COM STA 초기화 필수 (VST3 플러그인 팩토리)
 // WARNING: formatMgr 참조 캡처 — 호출자의 수명이 보장되어야 함
 // ────────────────────────────────────────────────────────────────────────
+bool VSTChain::replaceChainSync(std::vector<PluginLoadRequest> requests)
+{
+    if (asyncLoading_.load() || loadWorkerActive_.load()) return false;
+    std::vector<PreloadedPlugin> prepared;
+    prepared.reserve(requests.size());
+    for (auto& request : requests) {
+        std::unique_ptr<juce::AudioPluginInstance> instance;
+        if (request.builtinType == PluginSlot::Type::VST) {
+            juce::String error;
+            instance = loadPlugin(request.desc, error);
+            if (!instance) {
+                juce::Logger::writeToLog("[PRESET] Could not load " + request.name + ": " + error);
+                if (onPluginLoadFailed) onPluginLoadFailed(request.name, error);
+                return false;
+            }
+        }
+        prepared.push_back({std::move(instance), std::move(request)});
+    }
+    return replaceChainWithPreloaded(std::move(prepared), nullptr, "synchronous graph rebuild");
+}
+
 void VSTChain::replaceChainAsync(std::vector<PluginLoadRequest> requests,
                                   std::function<void(bool)> onComplete,
                                   std::function<void()> preWork)
@@ -1136,7 +1250,7 @@ void VSTChain::replaceChainAsync(std::vector<PluginLoadRequest> requests,
             }
 
             const bool swapped =
-                replaceChainWithPreloaded(std::move(prepared), nullptr);
+                replaceChainWithPreloaded(std::move(prepared), nullptr, "background-prepared graph swap");
             juce::Logger::writeToLog(swapped
                 ? "[VST] Async chain load complete"
                 : "[VST] Async chain load aborted: staged swap failed");
@@ -1235,6 +1349,28 @@ void VSTChain::prepareChainAsync(
                     continue;
                 }
 
+                if (request.pendingDescription) {
+                   #if defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
+                    const auto scanner = presetScannerForTest;
+                   #else
+                    const auto scanner = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
+                   #endif
+                    // The destructor marks the chain dead before joining this
+                    // worker. Reap its scanner immediately on shutdown as well.
+                    const auto cancelled = [&] {
+                        return !aliveFlag->load(std::memory_order_acquire) || !isAsyncGenerationCurrent(generation);
+                    };
+                    const auto probe = plugin_scan::probePresetFile(
+                        scanner, request.path, request.name, request.desc, cancelled);
+                    if (cancelled()) break;
+                    if (probe.failed()) {
+                        result->failures.push_back({request.name, probe.getErrorMessage()});
+                        break;
+                    }
+                    *request.pendingDescription = request.desc;
+                    request.name = request.desc.name;
+                }
+
                 juce::String error;
                 auto instance = createPluginOnCorrectThread(
                     formatManager_, request.desc, sr, bs, error, aliveFlag);
@@ -1290,7 +1426,7 @@ void VSTChain::prepareChainAsync(
 }
 
 bool VSTChain::replaceChainWithPreloaded(std::vector<PreloadedPlugin> preloaded,
-                                          std::function<void()> onComplete)
+                                          std::function<void()> onComplete, const char* transition)
 {
     auto startMs = juce::Time::getMillisecondCounter();
 
@@ -1306,6 +1442,24 @@ bool VSTChain::replaceChainWithPreloaded(std::vector<PreloadedPlugin> preloaded,
         loadThread_->join();
     }
 
+    // A replaced VST2 binary may instantiate even with the old ID. Query it
+    // before suspending the live graph or applying state to the staged instances.
+    for (const auto& entry : preloaded) {
+        const auto& expected = entry.request.desc;
+        if (!entry.instance || expected.pluginFormatName.isEmpty()) continue;
+        try {
+            const auto actual = entry.instance->getPluginDescription();
+            const bool identified = expected.uniqueId != 0 || expected.deprecatedUid != 0;
+            if (expected.pluginFormatName == actual.pluginFormatName
+                && (identified ? preset_plugin::sameClass(expected, actual) : expected.name == actual.name))
+                continue;
+        } catch (...) {
+            // A third-party processor may throw while reporting its description.
+        }
+        juce::Logger::writeToLog("ERR [VST] Loaded plugin class differs from preset: " + entry.request.name);
+        return false;
+    }
+
     // Invalidate any stale callAsync from previous replaceChainAsync
     asyncGeneration_.fetch_add(1);
 
@@ -1314,6 +1468,7 @@ bool VSTChain::replaceChainWithPreloaded(std::vector<PreloadedPlugin> preloaded,
     juce::StringArray auditParams;
     bool swapOk = false;
     {
+        const ScopedPresetGapMeasurement gap(*this, transition);
         const ScopedProcessingSuspension suspension(*this);
         const juce::ScopedLock sl(chainLock_);
 

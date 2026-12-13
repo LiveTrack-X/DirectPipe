@@ -147,11 +147,10 @@ class DirectPipeClient extends EventEmitter {
     /**
      * Send a JSON message to the DirectPipe host.
      *
-     * If not currently connected, the message is queued and sent
-     * once the connection is established.
+     * While disconnected, retain the latest 50 messages for the next connection.
      *
      * @param {object} message - The message object to send.
-     * @returns {boolean} true if sent immediately, false if queued.
+     * @returns {boolean} true if sent immediately, false if queued or the input is invalid.
      */
     send(message) {
         if (!message || typeof message !== "object") {
@@ -346,7 +345,7 @@ class DirectPipeClient extends EventEmitter {
     }
 
     /**
-     * Flush queued messages that were sent while disconnected.
+     * Send messages queued while disconnected.
      * @private
      */
     _flushPendingMessages() {
