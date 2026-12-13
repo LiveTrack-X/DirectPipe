@@ -23,12 +23,6 @@
 <h3 align="center">📖 <a href="docs/QUICKSTART.md">Quick Start</a> · <a href="docs/USER_GUIDE.md">User Guide</a> · <a href="#faq">FAQ</a> · 💬 <a href="https://litt.ly/livetrack">Contact</a></h3>
 
 > [**최신 공개판 다운로드 / Download the latest release**](https://github.com/LiveTrack-X/DirectPipe/releases/latest) · [4.5.3 변경 사항 / Changes](docs/ReleaseNote.md) · [검증 기록 / Release checks](docs/RELEASE_4_5_3.md)
->
-> **Windows mic-level hold is off by default.** It affects the exact selected supported WASAPI shared input in all apps; manual Windows slider changes are corrected while enabled. ASIO is unsupported; mute and boost are unchanged. [Usage and limits](docs/USER_GUIDE.md#windows-mic-level-hold). / **Windows 마이크 레벨 유지는 기본 꺼짐**입니다. 정확히 식별한 선택 WASAPI 공유 입력에만 적용하며 다른 앱과 수동 Windows 볼륨 변경에도 영향을 줍니다. ASIO는 지원하지 않고 음소거·부스트는 바꾸지 않습니다. [사용법과 제한](docs/USER_GUIDE.md#windows-mic-level-hold).
-
-> **4.4.0** — Up to eight independent Receiver connections, plus one separate legacy Receiver, with existing A–E/Auto slots and OBS settings preserved. / A–E/Auto 슬롯과 OBS 설정을 유지하며 최대 8개의 독립 Receiver와 구형 Receiver 1개를 별도로 지원합니다. [Scope and validation / 변경 범위와 검증](docs/MULTI_RECEIVER_4_4_0.md).
->
-> **Upgrading from 4.3.0 / 4.3.0에서 갱신할 때:** Its updater replaces only the host. After launching the updated host, use **Settings > Update Receiver...** to update existing Receiver installations too. The first upgrade uses the updater in your installed version; see [update recovery](docs/WINDOWS_UPDATE_RECOVERY.md). / 4.3.0 업데이터는 본체만 교체합니다. 업데이트된 본체 실행 후 **Settings > Update Receiver...**에서 Receiver도 갱신하세요. 첫 갱신은 기존 설치본의 업데이터를 사용합니다. [업데이트 복구 안내](docs/WINDOWS_UPDATE_RECOVERY.md)를 참고하세요.
 
 ## 다운로드 / Download
 
