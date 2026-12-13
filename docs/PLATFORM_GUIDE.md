@@ -4,8 +4,8 @@ DirectPipe는 Windows, macOS, Linux를 지원합니다. 플랫폼에 따라 기�
 
 DirectPipe supports Windows, macOS, and Linux. Features, setup, and release maturity vary by platform.
 
-> **DirectPipe 4.5.3** · 플랫폼별 빌드·검사와 실기기 미확인 범위는
-> [4.5.3 검증 기록](RELEASE_4_5_3.md)에 구분합니다. 소프트웨어 검사는 실제 장치·
+> **DirectPipe 4.5.4 시험판 / Pre-release** · 플랫폼별 빌드·검사와 실기기 미확인 범위는
+> [4.5.4 검증 기록](RELEASE_4_5_4.md)에 구분합니다. 소프트웨어 검사는 실제 장치·
 > 드라이버·청취 검증을 대신하지 않습니다. / Exact-source platform builds, tests and
 > public-download verification are recorded separately from physical-device and
 > listening acceptance. [4.4.0 기록 / Historical record](MULTI_RECEIVER_4_4_0.md).
@@ -304,6 +304,6 @@ See [Build Guide](BUILDING.md) for platform-specific build instructions.
 ## Optional DPWIM (Windows only)
 
 On Windows, the action below Built-in manages a separate Windows x64 VST3 copy.
-It is labelled `Install DPWIM...` in 4.5.2 and `Install DPWIM / Check for Updates...` in 4.5.3. DPWIM can mix Windows app playback
+It is labelled `Install DPWIM...` in 4.5.2 and `Install DPWIM / Check for Updates...` in 4.5.4. DPWIM can mix Windows app playback
 with an ASIO microphone path, subject to Windows process-loopback support.
 It is not multi-USB microphone aggregation. [Setup](DPWIM_WINDOWS_SETUP.md).

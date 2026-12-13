@@ -1,6 +1,6 @@
 # [Auto] 설계 문서 — Design Principles & Parameter Rationale
 
-> **4.5.2–4.5.3 compatibility / 호환성** Optional single-channel capture feeds internal L/R
+> **4.5.2–4.5.4 compatibility / 호환성** Optional single-channel capture feeds internal L/R
 > before this chain. **Keep Windows mic level at 100** is a separate, default-off
 > device preference; choosing Auto does not enable or reset it. AutoGain and the
 > system input level remain separate controls. / 개별 입력 선택은 Auto 체인 전단에

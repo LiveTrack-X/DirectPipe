@@ -61,7 +61,7 @@ public:
     // --- Configuration (call from message thread) ---
     bool initialize(const juce::String& deviceName, double sampleRate, int bufferSize);  // [Message thread only]
     void shutdown();      // [Message thread only]
-    bool setDevice(const juce::String& deviceName);   // [Message thread only]
+    bool setDevice(const juce::String& deviceName, double mainSampleRate = 0.0); // [Message thread only]
     bool setBufferSize(int bufferSize);                // [Message thread only]
     int getPreferredBufferSize() const { return bufferSize_; }
 
@@ -105,13 +105,13 @@ public:
     /**
      * @brief True if the monitor device has a retryable loss/error.
      *
-     * Sample-rate mismatch is a stable configuration problem, not a hotplug loss;
-     * retrying it from the 30Hz UI timer can starve the message thread.
+     * Only an error on a configured monitor can be retried. Shutdown and
+     * sample-rate mismatch leave the monitor disabled until reconfigured.
      */
     bool isDeviceLost() const
     {
         return monitorLost_.load(std::memory_order_relaxed)
-            && status_.load(std::memory_order_relaxed) != VirtualCableStatus::SampleRateMismatch;
+            && status_.load(std::memory_order_relaxed) == VirtualCableStatus::Error;
     }
 
     // --- Setup guide ---
@@ -151,6 +151,7 @@ private:
     using TestWriteBarrier = void (*)(void* context);
     TestWriteBarrier testWriteBarrier_ = nullptr;
     void* testWriteBarrierContext_ = nullptr;
+    std::unique_ptr<juce::AudioDeviceManager> nextDeviceManagerForTest_;
 #endif
     std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);  // [callAsync lifetime guard]
     std::atomic<uint64_t> lifecycleGeneration_{0};       // [Lifecycle/Device write, Message read] Invalidates stale callAsync work

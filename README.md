@@ -4,7 +4,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%20|%20macOS%20|%20Linux-0078d4?style=flat-square" alt="Platform">
-  <img src="https://img.shields.io/badge/version-v4.5.3-blue?style=flat-square" alt="DirectPipe 4.5.3">
+  <img src="https://img.shields.io/badge/version-v4.5.4-blue?style=flat-square" alt="DirectPipe 4.5.4 pre-release">
   <img src="https://img.shields.io/badge/C%2B%2B17-JUCE%207-00599C?style=flat-square&logo=cplusplus" alt="C++17">
   <img src="https://img.shields.io/badge/license-GPL--3.0-green?style=flat-square" alt="License">
   <img src="https://img.shields.io/badge/VST2%20%2B%20VST3%20%2B%20AU-supported-ff6f00?style=flat-square" alt="VST">
@@ -22,11 +22,11 @@
 
 <h3 align="center">📖 <a href="docs/QUICKSTART.md">Quick Start</a> · <a href="docs/USER_GUIDE.md">User Guide</a> · <a href="#faq">FAQ</a> · 💬 <a href="https://litt.ly/livetrack">Contact</a></h3>
 
-> [**최신 공개판 다운로드 / Download the latest release**](https://github.com/LiveTrack-X/DirectPipe/releases/latest) · [4.5.3 변경 사항 / Changes](docs/ReleaseNote.md) · [검증 기록 / Release checks](docs/RELEASE_4_5_3.md)
+> [**안정판 다운로드 / Download stable**](https://github.com/LiveTrack-X/DirectPipe/releases/latest) · [**4.5.4 시험판 / Pre-release**](https://github.com/LiveTrack-X/DirectPipe/releases/tag/v4.5.4) · [변경 사항 / Changes](docs/ReleaseNote.md) · [검증 기록 / Release checks](docs/RELEASE_4_5_4.md)
 
 ## 다운로드 / Download
 
-- **Latest release (최신 공개 버전)**: [다운로드 / Download](https://github.com/LiveTrack-X/DirectPipe/releases/latest) — Windows stable, macOS beta, Linux experimental.
+- **Latest stable release (최신 안정판)**: [다운로드 / Download](https://github.com/LiveTrack-X/DirectPipe/releases/latest) — Windows stable, macOS beta, Linux experimental.
 
 
 <p align="center">
@@ -175,7 +175,7 @@ External Control:
 
 - **VST2 + VST3** 플러그인 로드 및 인라인 실시간 처리 — Load and process plugins inline in real time
 - **드래그 앤 드롭** 플러그인 체인 편집 — Drag & drop to reorder plugins, toggle bypass, open native plugin GUIs
-- **VST 스캔 / Plugin scanning** — 별도 프로세스에서 검사합니다. 4.5.3에서는 검색 폴더를 기억하고 전체 검사 대상이 32개 모듈 이상이면 스캐너 두 개가 나누어 검사합니다. / Scans run in a separate process. Version 4.5.3 remembers scan folders and splits full scans across two workers for 32 or more modules.
+- **VST 스캔 / Plugin scanning** — 별도 프로세스에서 검사합니다. 4.5.4에서는 검색 폴더를 기억하고 전체 검사 대상이 32개 모듈 이상이면 스캐너 두 개가 나누어 검사합니다. / Scans run in a separate process. Version 4.5.4 remembers scan folders and splits full scans across two workers for 32 or more modules.
 - **플러그인 검색/정렬** — 스캐너에서 이름/벤더/포맷으로 실시간 검색 및 컬럼 정렬 — Real-time search and column sort by name, vendor, or format
 - **Quick Preset Slots (A-E)** — 5개 체인 전용 프리셋. 이름 지정 가능 (A|게임, B|토크 등). 같은 체인은 인스턴스를 재사용하고 다른 체인은 비동기 로딩. Keep-Old-Until-Ready는 로딩 중 기존 처리를 유지하지만 실제 상태 복원·교체 구간의 무음까지 없애지는 않음. 슬롯 내보내기/가져오기, 우클릭으로 복사/삭제/이름변경 — 5 chain-only presets with custom naming (A|Game, B|Talk). Matching instances are reused; other chains load asynchronously. Keep-Old-Until-Ready retains the old chain during loading, but state restore/commit can still create a gap. Right-click to rename, copy, export/import, or delete slots
 
@@ -234,7 +234,7 @@ External Control:
 
 ### 녹음 / Recording
 
-- **오디오 녹음 / WAV recording** — VST 체인, Safety Guard, Safety Volume을 거친 오디오를 녹음합니다. 4.5.3에서는 저장 중 오류가 나면 녹음을 중지하고 부분 파일 경로를 안내합니다. / Record audio after the VST chain, Safety Guard and Safety Volume. Version 4.5.3 stops on a write error and reports the partial file path.
+- **오디오 녹음 / WAV recording** — VST 체인, Safety Guard, Safety Volume을 거친 오디오를 녹음합니다. 4.5.4에서는 저장 중 오류가 나면 녹음을 중지하고 부분 파일 경로를 안내합니다. / Record audio after the VST chain, Safety Guard and Safety Volume. Version 4.5.4 stops on a write error and reports the partial file path.
 - **기본 폴더**: `Documents/DirectPipe Recordings` (사용자 문서 폴더), 파일명: `DirectPipe_YYYYMMDD_HHMMSS.wav` — Default folder (user Documents), naming format
 - **녹음 제어** — REC/STOP 버튼, 경과 시간 표시, Play (마지막 녹음 재생), Open Folder, 폴더 변경 — REC/STOP, elapsed time, Play last, Open Folder, change folder
 - **외부 제어** — Stream Deck (경과 시간 표시), HTTP API, WebSocket으로도 녹음 토글 가능 — Also controllable via Stream Deck (shows elapsed time), HTTP, WebSocket
@@ -386,7 +386,7 @@ thirdparty/               VST2 SDK, ASIO SDK (not included), RNNoise (BSD-3, inc
 - **[Quick Start](docs/QUICKSTART.md) — USB 마이크 5분 설정 가이드 / 5-minute USB mic setup guide**
 - [Platform Guide](docs/PLATFORM_GUIDE.md) — 플랫폼별 가이드 (Windows/macOS/Linux) / Platform-specific setup, features, and limitations
 - [Release Notes](docs/ReleaseNote.md) — 변경 이력 / Changelog and version history
-- [4.5.3 Verification](docs/RELEASE_4_5_3.md) — 릴리스 검증과 제한사항 / Release checks and limits
+- [4.5.4 Verification](docs/RELEASE_4_5_4.md) — 릴리스 검증과 제한사항 / Release checks and limits
 - [4.5.2 Verification](docs/RELEASE_4_5_2.md) — 공개판 검증과 제한사항 / Published release checks and limits
 - [4.5.2 Documentation Audit](docs/DOCUMENTATION_AUDIT_4_5_2.md) — 4.5.2 문서 검토 / Documentation review for 4.5.2
 - [Published 4.5.0 Verification](docs/RELEASE_4_5_0.md) — 이전 공개 버전 기록 / Previous published-release evidence
@@ -745,14 +745,14 @@ Professional low-latency driver. Requires native ASIO driver from your audio int
 <details>
 <summary><b>플러그인 스캔 중 프로그램이 멈춘 것 같아요 / Plugin scan seems stuck</b></summary>
 
-**4.5.3**에서는 **Cancel Scan**으로 취소해도 마지막 완료 목록이 유지됩니다. 전체 검사는 스캐너별로 5분 동안 진행 기록이 갱신되지 않으면 중단됩니다. 일반 증분 검사는 시도당 5분이 제한입니다.
+**4.5.4**에서는 **Cancel Scan**으로 취소해도 마지막 완료 목록이 유지됩니다. 전체 검사는 스캐너별로 5분 동안 진행 기록이 갱신되지 않으면 중단됩니다. 일반 증분 검사는 시도당 5분이 제한입니다.
 
 - 충돌한 파일은 건너뛰고 다른 파일을 계속 검사합니다. 업데이트한 뒤 **Skipped files**에서 해당 파일만 다시 검사할 수 있습니다. 충돌 없이 불러오기에 실패한 파일은 다음 일반 검사에서 다시 시도합니다.
 - 스캔 로그 확인: Windows `%AppData%/DirectPipe/scanner-log.txt`, macOS `~/Library/Application Support/DirectPipe/scanner-log.txt`, Linux `~/.config/DirectPipe/scanner-log.txt`
 
 ---
 
-In **4.5.3**, **Cancel Scan** keeps the last completed list. A full scan stops if a worker makes no checkpoint progress for five minutes. Incremental scans have a five-minute limit per attempt.
+In **4.5.4**, **Cancel Scan** keeps the last completed list. A full scan stops if a worker makes no checkpoint progress for five minutes. Incremental scans have a five-minute limit per attempt.
 
 - A scanner can skip a module that crashed and resume. After updating the plugin, retry it under **Skipped files**. Files that failed to load without crashing are retried on the next regular scan.
 - Scan log: Windows `%AppData%/DirectPipe/scanner-log.txt`, macOS `~/Library/Application Support/DirectPipe/scanner-log.txt`, Linux `~/.config/DirectPipe/scanner-log.txt`
@@ -1140,7 +1140,7 @@ DirectPipe는 **64-bit VST2/VST3 플러그인만** 지원합니다. 32-bit 플�
 **체크리스트:**
 1. **64-bit인지 확인** — 32-bit 전용 플러그인은 지원되지 않습니다
 2. **VST 경로 확인** — **Scan...**을 열어 검색 폴더를 확인하고 **Scan for Plugins**를 실행하세요.
-3. **건너뛴 파일 확인** — 4.5.3에서는 **Skipped files**에서 파일 하나만 다시 검사할 수 있습니다. 전체 재검사는 **Clear Cache & Rescan**을 사용하세요.
+3. **건너뛴 파일 확인** — 4.5.4에서는 **Skipped files**에서 파일 하나만 다시 검사할 수 있습니다. 전체 재검사는 **Clear Cache & Rescan**을 사용하세요.
 4. **플러그인 재설치** — 간혹 손상된 DLL/VST3 번들은 스캐너가 건너뜁니다
 
 ---
@@ -1150,7 +1150,7 @@ DirectPipe only supports **64-bit VST2/VST3 plugins**. 32-bit plugins won't appe
 **Checklist:**
 1. **Verify 64-bit** — 32-bit-only plugins are not supported
 2. **Check VST paths** — Open **Scan...**, check the folder list and select **Scan for Plugins**.
-3. **Retry skipped files** — In 4.5.3, select one file under **Skipped files** or use **Clear Cache & Rescan** for a full scan.
+3. **Retry skipped files** — In 4.5.4, select one file under **Skipped files** or use **Clear Cache & Rescan** for a full scan.
 4. **Reinstall plugin** — Corrupted DLL/VST3 bundles may be silently skipped
 </details>
 

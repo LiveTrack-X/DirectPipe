@@ -4,9 +4,9 @@
 >
 > A reverse-engineered specification documenting the detailed behavior of all currently implemented features. For usage see [User Guide](USER_GUIDE.md), for architecture overview see [Architecture](ARCHITECTURE.md).
 
-> DirectPipe 4.5.3의 동작과 호환 범위는 [검증 기록](RELEASE_4_5_3.md)을 참조하세요.
+> DirectPipe 4.5.4 시험판의 동작과 호환 범위는 [검증 기록](RELEASE_4_5_4.md)을 참조하세요.
 >
-> See the [4.5.3 verification record](RELEASE_4_5_3.md) for tested behavior and compatibility limits.
+> See the [4.5.4 pre-release checks](RELEASE_4_5_4.md) for tested behavior and compatibility limits.
 
 ---
 
@@ -21,7 +21,7 @@ DAW 없이, 설치 없이, 마이크에 VST 이펙트를 거는 가장 가벼운
 The lightest way to apply VST effects to a microphone — no DAW, no installation (Windows / macOS / Linux)
 
 ### 버전 / Version
-4.5.3 · [검증 기록 / Verification](RELEASE_4_5_3.md)
+4.5.4 · [검증 기록 / Verification](RELEASE_4_5_4.md)
 
 ### 개발 배경 / Background
 - DAW(Reaper, Ableton 등)를 마이크 이펙트 용도로 구동하는 것은 자원 낭비 / Running a DAW (Reaper, Ableton, etc.) just for mic effects is a waste of resources
@@ -271,7 +271,7 @@ not establish vocal quality or real-device acceptance. See the [DSP guide](DSP_N
 
 ---
 
-On Windows, `Install DPWIM / Check for Updates...` sits immediately below the Built-in submenu in 4.5.3. Version 4.5.2 labels it `Install DPWIM...`.
+On Windows, `Install DPWIM / Check for Updates...` sits immediately below the Built-in submenu in 4.5.4. Version 4.5.2 labels it `Install DPWIM...`.
 It fetches the official stable Windows x64 VST3 release on explicit click,
 checks asset SHA-256 and bundle/PE version, then installs a per-user versioned
 copy. Equal/newer managed versions are retained; previous paths and active
@@ -951,7 +951,7 @@ This design prevents audio duplication between OBS source audio and DirectPipe a
 
 새 인스턴스의 기본값은 Medium(1024)이며, 기존 프로젝트에 저장된 선택은 그대로 복원한다. / New instances default to Medium (1024); saved project selections are restored unchanged.
 
-4.5.3은 4.5.2 프로젝트에 저장된 Mute와 Buffer를 읽는다. 유효한 상태에 둘 중 하나만 있으면 나머지는 현재 값을 유지한다. 중복되거나 유효하지 않은 Mute·Buffer 값이 있으면 두 설정 모두 유지한다. / 4.5.3 reads Mute and Buffer saved by 4.5.2. A valid partial state updates only the supplied parameter. A duplicate or invalid value for either parameter leaves both current settings in place.
+4.5.4는 4.5.2 프로젝트에 저장된 Mute와 Buffer를 읽는다. 유효한 상태에 둘 중 하나만 있으면 나머지는 현재 값을 유지한다. 중복되거나 유효하지 않은 Mute·Buffer 값이 있으면 두 설정 모두 유지한다. / 4.5.4 reads Mute and Buffer saved by 4.5.2. A valid partial state updates only the supplied parameter. A duplicate or invalid value for either parameter leaves both current settings in place.
 
 #### 버퍼 프리셋 / Buffer Presets
 | # | 이름 / Name | targetFillFrames | highFillThreshold | lowFillThreshold | 보고 버퍼 지연 / Reported buffering @48kHz |
@@ -1201,7 +1201,7 @@ legacy-format acceptance, warnings and transaction ordering remain unchanged.
   "version": 2,
   "platform": "windows",
   "exportDate": "2025-03-06T14:30:00Z",
-  "appVersion": "4.5.3",
+  "appVersion": "4.5.4",
   "audioSettings": { /* plugins 키 제거됨 */ },
   "controlConfig": {
     "hotkeys": [...],
@@ -1224,7 +1224,7 @@ legacy-format acceptance, warnings and transaction ordering remain unchanged.
   "type": "full",
   "platform": "windows",
   "exportDate": "...",
-  "appVersion": "4.5.3",
+  "appVersion": "4.5.4",
   "audioSettings": {
     "recordingFolder": "C:\\Users\\...\\Documents\\DirectPipe Recordings",
     /* plugins 포함 */
@@ -1436,7 +1436,7 @@ DirectPipe/
 │       └── PluginEditor.h/cpp      → 240×216 UI, 연결·한도·호환/SR 경고 / Connection, limit, compatibility and SR status
 │
 ├── com.directpipe.directpipe.sdPlugin/ → Stream Deck 플러그인 / Stream Deck plugin
-│   ├── manifest.json               → SDKVersion 3, 10 액션 / actions, v4.5.3.0
+│   ├── manifest.json               → SDKVersion 3, 10 액션 / actions, v4.5.4.0
 │   ├── package.json                → ws v8.21, @elgato/streamdeck v2.0.1
 │   └── src/
 │       ├── plugin.js               → 진입점, UDP 디스커버리, 상태 관리 / Entry point, UDP discovery, state management

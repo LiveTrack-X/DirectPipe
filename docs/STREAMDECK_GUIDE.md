@@ -1,6 +1,6 @@
 # DirectPipe Stream Deck Plugin / 스트림 덱 플러그인
 
-> **DirectPipe 4.5.3 · Stream Deck 4.5.3.0** · [검증 기록 / Release checks](RELEASE_4_5_3.md)
+> **DirectPipe 4.5.4 · Stream Deck 4.5.4.0** · [검증 기록 / Release checks](RELEASE_4_5_4.md)
 
 > **4.4.0.0** — Action IDs, saved settings and the control protocol are unchanged. Receiver upkeep is available through the Windows host **Settings > Update Receiver...**, separately from Stream Deck installation. The 4.3.0 host updater replaces only the host; update Receivers after launching 4.4.0. / 액션·설정·프로토콜은 유지합니다. 4.3.0 자동 갱신은 본체만 교체하므로 4.4.0 실행 후 Windows Settings에서 Receiver도 갱신하세요.
 
@@ -172,9 +172,9 @@ No settings required. / 설정 불필요.
 
 - **Press** — Start or stop recording processed audio to WAV / 녹음 시작/중지
 
-**Display** — The idle button shows `REC`. During recording it shows the elapsed time, for example `REC 01:23`. Returning to idle does not confirm that the WAV was saved. Check DirectPipe for **WAV error** if a take stops unexpectedly in 4.5.3.
+**Display** — The idle button shows `REC`. During recording it shows the elapsed time, for example `REC 01:23`. Returning to idle does not confirm that the WAV was saved. Check DirectPipe for **WAV error** if a take stops unexpectedly in 4.5.4.
 
-대기 중에는 `REC`, 녹음 중에는 `REC 01:23`처럼 경과 시간을 표시합니다. 버튼이 대기로 돌아와도 WAV 저장 성공 여부는 알 수 없습니다. 4.5.3에서 예상보다 일찍 녹음이 끝났다면 DirectPipe의 **WAV error** 표시를 확인하세요.
+대기 중에는 `REC`, 녹음 중에는 `REC 01:23`처럼 경과 시간을 표시합니다. 버튼이 대기로 돌아와도 WAV 저장 성공 여부는 알 수 없습니다. 4.5.4에서 예상보다 일찍 녹음이 끝났다면 DirectPipe의 **WAV error** 표시를 확인하세요.
 
 No settings required. / 설정 불필요.
 
@@ -303,7 +303,7 @@ Dual-app setup with VB-Cable (Discord) + DirectPipe Receiver (OBS) + Monitor (he
 
 ### SDK Version / SDK 버전
 
-Built with `@elgato/streamdeck` v2.0.1 (npm), SDKVersion 3 in manifest, plugin version 4.5.3.0. Uses `SingletonAction` class-based architecture. / `@elgato/streamdeck` v2.0.1 (npm), manifest SDKVersion 3, 플러그인 버전 4.5.3.0. SingletonAction 클래스 기반 아키텍처.
+Built with `@elgato/streamdeck` v2.0.1 (npm), SDKVersion 3 in manifest, plugin version 4.5.4.0. Uses `SingletonAction` class-based architecture. / `@elgato/streamdeck` v2.0.1 (npm), manifest SDKVersion 3, 플러그인 버전 4.5.4.0. SingletonAction 클래스 기반 아키텍처.
 
 ### WebSocket 클라이언트 / WebSocket Client (`websocket-client.js`)
 

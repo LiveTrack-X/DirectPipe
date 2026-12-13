@@ -15,17 +15,31 @@ namespace {
 struct NamedInputState {
     juce::String typeName { "Audio Settings Test" };
     juce::StringArray inputNames { "Analog 1", "Analog 2", "Analog 3" };
+    bool interfaceConnected = false;
     int rejectedInput = -1;
     bool rejectSingleInput = false;
+    bool remapSecondInput = false;
 };
 
 class NamedInputDevice final : public juce::AudioIODevice {
 public:
-    explicit NamedInputDevice(std::shared_ptr<NamedInputState> state)
-        : juce::AudioIODevice("Test Interface", state->typeName), state_(std::move(state)) {}
+    NamedInputDevice(std::shared_ptr<NamedInputState> state,
+                     const juce::String& input, const juce::String& output)
+        : juce::AudioIODevice(input.isEmpty() ? output : input, state->typeName),
+          state_(std::move(state)), input_(input), output_(output) {}
 
-    juce::StringArray getInputChannelNames() override { return state_->inputNames; }
-    juce::StringArray getOutputChannelNames() override { return { "Playback 1", "Playback 2" }; }
+    juce::StringArray getInputChannelNames() override
+    {
+        if (input_ == "USB Interface")
+            return { "Analog 1", "Analog 2", "Analog 3", "Analog 4" };
+        return state_->inputNames;
+    }
+    juce::StringArray getOutputChannelNames() override
+    {
+        if (output_ == "USB Interface")
+            return { "Playback 1", "Playback 2", "Playback 3", "Playback 4" };
+        return { "Playback 1", "Playback 2" };
+    }
     juce::Array<double> getAvailableSampleRates() override { return { 44100.0, 48000.0 }; }
     juce::Array<int> getAvailableBufferSizes() override { return { 128, 256 }; }
     int getDefaultBufferSize() override { return 128; }
@@ -36,9 +50,13 @@ public:
                 && inputs.findNextSetBit(0) == state_->rejectedInput)
             || (state_->rejectSingleInput && inputs.countNumberOfSetBits() == 1))
             return "Test interface rejected the requested input";
-        if (inputs.getHighestBit() >= state_->inputNames.size())
+        if (inputs.getHighestBit() >= getInputChannelNames().size())
             return "Test interface input is unavailable";
+        if (outputs.getHighestBit() >= getOutputChannelNames().size())
+            return "Test interface output is unavailable";
         inputs_ = inputs;
+        if (state_->remapSecondInput && inputs == juce::BigInteger(2))
+            inputs_ = juce::BigInteger(1);
         outputs_ = outputs;
         sampleRate_ = sampleRate;
         bufferSize_ = bufferSize;
@@ -74,6 +92,7 @@ public:
 
 private:
     std::shared_ptr<NamedInputState> state_;
+    juce::String input_, output_;
     juce::BigInteger inputs_, outputs_;
     juce::AudioIODeviceCallback* callback_ = nullptr;
     double sampleRate_ = 0.0;
@@ -86,13 +105,19 @@ public:
     explicit NamedInputType(std::shared_ptr<NamedInputState> state)
         : juce::AudioIODeviceType(state->typeName), state_(std::move(state)) {}
     void scanForDevices() override {}
-    juce::StringArray getDeviceNames(bool) const override { return { "Test Interface" }; }
+    juce::StringArray getDeviceNames(bool) const override
+    {
+        if (state_->interfaceConnected)
+            return { "Test Interface", "USB Interface" };
+        return { "Test Interface" };
+    }
     int getDefaultDeviceIndex(bool) const override { return 0; }
     int getIndexOfDevice(juce::AudioIODevice* device, bool) const override { return device ? 0 : -1; }
     bool hasSeparateInputsAndOutputs() const override { return true; }
     juce::AudioIODevice* createDevice(const juce::String& output, const juce::String& input) override
     {
-        return output.isNotEmpty() || input.isNotEmpty() ? new NamedInputDevice(state_) : nullptr;
+        return output.isNotEmpty() || input.isNotEmpty()
+            ? new NamedInputDevice(state_, input, output) : nullptr;
     }
 
 private:
@@ -601,4 +626,150 @@ TEST(AudioSettingsTest, UnavailableSavedAsioTargetKeepsCurrentMonoInputSelection
     EXPECT_EQ(device->getName(), "Test Interface");
     EXPECT_EQ(harness.engine.getActiveInputChannelOffset(), 1);
     EXPECT_FALSE(warnings.isEmpty());
+
+    const auto saved = juce::JSON::parse(manager.exportToJSON());
+    EXPECT_FALSE(static_cast<bool>(saved["monoInputEnabled"]));
+    EXPECT_EQ(saved["inputChannelMask"].size(), 2);
+}
+
+TEST(AudioSettingsTest, DeferredPresetKeepsSavedInputAcrossNativeMonoFallback)
+{
+    for (bool mono : { true, false }) {
+        SCOPED_TRACE(mono);
+        AudioSettingsHarness harness;
+        ASSERT_TRUE(harness.open(false, 1).isEmpty());
+        PresetManager manager(harness.engine);
+        juce::StringArray warnings;
+        manager.onImportWarning = [&](const juce::String& warning) { warnings.add(warning); };
+        ASSERT_TRUE(manager.importFromJSON(mono
+            ? R"({"version":4,"deviceType":"Audio Settings Test","inputDevice":"USB Interface",
+                "outputDevice":"Test Interface","monoInputEnabled":true,"inputChannelMask":[1],"outputChannelMask":[0,1]})"
+            : R"({"version":4,"deviceType":"Audio Settings Test","inputDevice":"USB Interface",
+                "outputDevice":"Test Interface","monoInputEnabled":false,"inputChannelMask":[0,1],"outputChannelMask":[0,1]})"));
+        ASSERT_FALSE(warnings.isEmpty());
+        ASSERT_TRUE(harness.engine.isInputDeviceLost());
+        EXPECT_FALSE(harness.engine.isMonoInputEnabled());
+        EXPECT_EQ(harness.activeInputs(), juce::BigInteger(1));
+
+        const auto saved = juce::JSON::parse(manager.exportToJSON());
+        EXPECT_EQ(saved["inputDevice"].toString(), "USB Interface");
+        EXPECT_EQ(static_cast<bool>(saved["monoInputEnabled"]), mono);
+        ASSERT_EQ(saved["inputChannelMask"].size(), mono ? 1 : 2);
+        EXPECT_EQ(static_cast<int>(saved["inputChannelMask"][0]), mono ? 1 : 0);
+        if (!mono) {
+            EXPECT_EQ(static_cast<int>(saved["inputChannelMask"][1]), 1);
+        }
+
+        harness.state->interfaceConnected = true;
+        harness.engine.checkReconnection();
+        EXPECT_FALSE(harness.engine.isDeviceLost());
+        EXPECT_EQ(harness.engine.getDeviceManager().getAudioDeviceSetup().inputDeviceName, "USB Interface");
+        EXPECT_EQ(harness.engine.isMonoInputEnabled(), mono);
+        EXPECT_EQ(harness.activeInputs(), juce::BigInteger(mono ? 2 : 3));
+    }
+}
+
+TEST(AudioSettingsTest, DeferredPresetOutputRestoresItsOwnPairAndKeepsLiveMonoInput)
+{
+    AudioSettingsHarness harness;
+    ASSERT_TRUE(harness.open().isEmpty());
+    PresetManager manager(harness.engine);
+    ASSERT_TRUE(manager.importFromJSON(R"({"version":4,"deviceType":"Audio Settings Test",
+        "inputDevice":"Test Interface","outputDevice":"USB Interface",
+        "monoInputEnabled":true,"inputChannelMask":[1],"outputChannelMask":[2,3]})"));
+    ASSERT_TRUE(harness.engine.isMonoInputEnabled());
+    ASSERT_EQ(harness.activeInputs(), juce::BigInteger(2));
+    const auto saved = juce::JSON::parse(manager.exportToJSON());
+    EXPECT_EQ(saved["outputDevice"].toString(), "USB Interface");
+    ASSERT_EQ(saved["outputChannelMask"].size(), 2);
+    EXPECT_EQ(static_cast<int>(saved["outputChannelMask"][0]), 2);
+    EXPECT_EQ(static_cast<int>(saved["outputChannelMask"][1]), 3);
+
+    harness.state->interfaceConnected = true;
+    harness.engine.checkReconnection();
+    EXPECT_FALSE(harness.engine.isDeviceLost());
+    EXPECT_EQ(harness.activeInputs(), juce::BigInteger(2));
+    const auto setup = harness.engine.getDeviceManager().getAudioDeviceSetup();
+    EXPECT_EQ(setup.outputDeviceName, "USB Interface");
+    EXPECT_EQ(setup.outputChannels, juce::BigInteger(12));
+}
+
+TEST(AudioSettingsTest, DeferredLegacyPresetDoesNotBindFallbackMasksToMissingDevices)
+{
+    AudioSettingsHarness harness;
+    ASSERT_TRUE(harness.open().isEmpty());
+    ASSERT_TRUE(harness.engine.setInputCaptureMode(true, 1));
+    PresetManager manager(harness.engine);
+    ASSERT_TRUE(manager.importFromJSON(R"({"version":4,"deviceType":"Audio Settings Test",
+        "inputDevice":"USB Interface","outputDevice":"USB Interface"})"));
+    EXPECT_TRUE(harness.engine.isMonoInputEnabled());
+    EXPECT_EQ(harness.activeInputs(), juce::BigInteger(2));
+    const auto saved = juce::JSON::parse(manager.exportToJSON());
+    EXPECT_EQ(saved["inputDevice"].toString(), "USB Interface");
+    EXPECT_EQ(saved["outputDevice"].toString(), "USB Interface");
+    EXPECT_FALSE(saved.hasProperty("inputChannelMask"));
+    EXPECT_FALSE(saved.hasProperty("outputChannelMask"));
+    EXPECT_FALSE(static_cast<bool>(saved["monoInputEnabled"]));
+
+    harness.state->interfaceConnected = true;
+    harness.engine.checkReconnection();
+    EXPECT_FALSE(harness.engine.isDeviceLost());
+    EXPECT_FALSE(harness.engine.isMonoInputEnabled());
+    const auto setup = harness.engine.getDeviceManager().getAudioDeviceSetup();
+    EXPECT_EQ(setup.inputDeviceName, "USB Interface");
+    EXPECT_EQ(setup.outputDeviceName, "USB Interface");
+    EXPECT_EQ(harness.activeInputs(), juce::BigInteger(3));
+    EXPECT_EQ(setup.outputChannels, juce::BigInteger(3));
+}
+
+TEST(AudioSettingsTest, EmptyMasksWithoutEndpointsPreserveCapturePreference)
+{
+    AudioEngine engine;
+    PresetManager manager(engine);
+    juce::StringArray warnings;
+    manager.onImportWarning = [&](const juce::String& warning) { warnings.add(warning); };
+    ASSERT_TRUE(manager.importFromJSON(R"({"version":4,"inputDevice":"","outputDevice":"",
+        "monoInputEnabled":true,"inputChannelMask":[],"outputChannelMask":[]})"));
+    EXPECT_TRUE(engine.isMonoInputEnabled());
+    // No device was opened. The normal refresh warning is still expected,
+    // but the saved capture preference itself is valid.
+    ASSERT_EQ(warnings.size(), 1);
+    EXPECT_EQ(warnings[0], "Some settings could not be restored: Audio device restore refresh failed: "
+                           "No audio device available for restore refresh");
+    EXPECT_FALSE(engine.isDeviceLost());
+}
+
+TEST(AudioSettingsTest, RemappedMonoPresetWarnsAndKeepsWorkingPair)
+{
+    AudioSettingsHarness harness;
+    ASSERT_TRUE(harness.open(false, 2).isEmpty());
+    harness.state->remapSecondInput = true;
+    PresetManager manager(harness.engine);
+    juce::StringArray warnings;
+    manager.onImportWarning = [&](const juce::String& warning) { warnings.add(warning); };
+    ASSERT_TRUE(manager.importFromJSON(R"({"version":4,"inputDevice":"Test Interface",
+        "monoInputEnabled":true,"inputChannelMask":[1],"outputChannelMask":[0,1]})"));
+    EXPECT_FALSE(warnings.isEmpty());
+    EXPECT_TRUE(harness.engine.isCurrentAudioDeviceReady());
+    EXPECT_FALSE(harness.engine.isMonoInputEnabled());
+    EXPECT_EQ(harness.activeInputs(), juce::BigInteger(3));
+}
+
+TEST(AudioSettingsTest, RejectedOrInvalidMonoPresetWarnsAndKeepsWorkingPair)
+{
+    for (const auto* mask : { "[1]", "[3]", "[0,1]", "[]", "[true]", "[4294967296]" }) {
+        SCOPED_TRACE(mask);
+        AudioSettingsHarness harness;
+        ASSERT_TRUE(harness.open(false, 2).isEmpty());
+        harness.state->rejectedInput = 1;
+        PresetManager manager(harness.engine);
+        juce::StringArray warnings;
+        manager.onImportWarning = [&](const juce::String& warning) { warnings.add(warning); };
+        ASSERT_TRUE(manager.importFromJSON(juce::String(R"({"version":4,"inputDevice":"Test Interface",
+            "monoInputEnabled":true,"inputChannelMask":)") + mask + R"(,"outputChannelMask":[0,1]})"));
+        EXPECT_FALSE(warnings.isEmpty());
+        EXPECT_TRUE(harness.engine.isCurrentAudioDeviceReady());
+        EXPECT_FALSE(harness.engine.isMonoInputEnabled());
+        EXPECT_EQ(harness.activeInputs(), juce::BigInteger(3));
+    }
 }

@@ -1,13 +1,13 @@
 # Quick Start: USB 마이크 설정 가이드 / USB Mic Setup Guide
 
-> **DirectPipe 4.5.3** 본체와 Receiver를 함께 갱신하세요. 4.4.0에서
+> **DirectPipe 4.5.4 시험판 / Pre-release** 본체와 Receiver를 함께 갱신하세요. 4.4.0에서
 > 도입한 독립 다중 Receiver는 유지됩니다. 첫 갱신에는 현재 설치된 구형
 > 업데이터가 사용되므로, 구형 본체 전용 갱신이나 수동 교체 뒤에는
 > **Settings > Update Receiver...**에서 Receiver도 확인하세요.
 > / Update the host and Receiver together. Independent reception from 4.4.0
 > remains available. The first upgrade uses your installed older updater; after
 > an older host-only or manual update, review **Settings > Update Receiver...**.
-> 소프트웨어 검증과 미확인 범위: [4.5.3 검증 / Verification](RELEASE_4_5_3.md).
+> 소프트웨어 검증과 미확인 범위: [4.5.4 검증 / Verification](RELEASE_4_5_4.md).
 
 > USB 마이크 사용자를 위한 5분 온보딩 가이드. 자세한 내용은 [User Guide](USER_GUIDE.md) 참조.
 >
@@ -274,4 +274,4 @@ DirectPipe stays in the system tray (Windows/Linux) or menu bar (macOS). The X b
 | ASIO 저지연 설정 (Windows) / ASIO low-latency (Windows) | [User Guide — 드라이버 선택](USER_GUIDE.md#드라이버-선택-가이드--driver-selection-guide) |
 | 소리 안 남 / No audio | [User Guide — 문제 해결](USER_GUIDE.md#문제-해결--troubleshooting) |
 
-Windows 앱 소리를 합치려면 Built-in 바로 아래의 DPWIM 메뉴를 사용하세요. 4.5.2의 메뉴명은 `Install DPWIM...`, 4.5.3의 메뉴명은 `Install DPWIM / Check for Updates...`입니다. 설치 후 Open Plugin List에서 별도 VST3를 스캔해 체인에 추가합니다. Auto에는 포함되지 않습니다. [설치와 사용법](DPWIM_WINDOWS_SETUP.md).
+Windows 앱 소리를 합치려면 Built-in 바로 아래의 DPWIM 메뉴를 사용하세요. 4.5.2의 메뉴명은 `Install DPWIM...`, 4.5.4의 메뉴명은 `Install DPWIM / Check for Updates...`입니다. 설치 후 Open Plugin List에서 별도 VST3를 스캔해 체인에 추가합니다. Auto에는 포함되지 않습니다. [설치와 사용법](DPWIM_WINDOWS_SETUP.md).

@@ -42,6 +42,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 
 #include "../UI/NotificationBar.h"
 
@@ -61,6 +62,7 @@ struct DriverTypeSnapshot {
     juce::BigInteger inputChannels;   // Preserve per-driver channel routing
     juce::BigInteger outputChannels;  // Preserve per-driver channel routing
     bool outputNone = false;  // "None" output selection state
+    bool monoInputEnabled = false;  // A single bit can also be a native mono mic in pair mode.
 };
 
 /**
@@ -114,17 +116,25 @@ public:
     int getDesiredBufferSize() const { return desiredBufferSize_; }
     /** Adopt the device buffer and runtime rate, keeping an explicit rate request on mismatch. */
     void syncDesiredFromDevice();
-    /** @brief Returns true only when the current audio device reports usable SR/BS. */
+    /** @brief Verify playback, negotiated parameters and active channels. */
     bool isCurrentAudioDeviceReady();
     /** @brief Re-applies the current desired setup if the audio device is stopped/invalid. */
     [[nodiscard]] ActionResult ensureAudioDeviceReady();
     /** @brief Remember saved startup device targets even if the first open fails. */
     void rememberRestoredDeviceTargets(const juce::String& deviceType,
                                        const juce::String& inputDevice,
-                                       const juce::String& outputDevice);
+                                       const juce::String& outputDevice,
+                                       const juce::BigInteger& inputChannels = {},
+                                       const juce::BigInteger& outputChannels = {},
+                                       std::optional<bool> monoInput = std::nullopt);
+    // Message thread. Keep the saved route independent of any temporary device.
+    juce::BigInteger getPendingInputChannels() const { return pendingInputChannels_; }
+    juce::BigInteger getPendingOutputChannels() const { return pendingOutputChannels_; }
+    std::optional<bool> getPendingMonoInput() const { return pendingMonoInput_; }
     /** @brief Applies a full device setup as an intentional change, preventing false device-loss state. */
     [[nodiscard]] ActionResult applyAudioDeviceSetup(const juce::AudioDeviceManager::AudioDeviceSetup& setup,
-                                                     const juce::String& context);
+                                                     const juce::String& context,
+                                                     bool requireExactInput = false);
     // Dynamic capabilities (depends on current device type and device)
     juce::Array<double> getAvailableSampleRates() const;
     juce::Array<int> getAvailableBufferSizes() const;
@@ -335,9 +345,9 @@ public:
     double getCurrentSampleRateForTest() const noexcept { return currentSampleRate_.load(); }
     int getCurrentBufferSizeForTest() const noexcept { return currentBufferSize_.load(); }
     juce::AudioDeviceManager& getAudioDeviceManagerForTest() noexcept { return deviceManager_; }
-    bool recoverActiveChannelsWithDriverDefaultsForTest(const juce::String& reason)
+    bool recoverActiveChannelsForTest(const juce::String& reason)
     {
-        return recoverActiveChannelsWithDriverDefaults(reason);
+        return recoverActiveChannels(reason);
     }
     void setDesiredInputDeviceForTest(const juce::String& desiredInputDevice);
     bool markInputEndpointRestartPendingForTest(const juce::AudioDeviceManager::AudioDeviceSetup& setup,
@@ -398,13 +408,16 @@ private:
         const DeviceRecoverySnapshot& previousRecoveryState,
         juce::String& failureMessage,
         const juce::String& context);
+    void clearPendingChannelSelection();
+    void prepareRecoveryChannels(juce::AudioDeviceManager::AudioDeviceSetup& setup,
+                                 bool restoreInput, bool restoreOutput) const;
     void autoMuteOutputForDeviceLoss() noexcept;
     void releaseAutomaticOutputMute() noexcept;
     void publishInputDeviceLoss() noexcept;
     bool markActiveChannelLossIfNeeded(const juce::AudioDeviceManager::AudioDeviceSetup& setup,
                                        juce::AudioIODevice* device,
                                        const juce::String& reason);
-    bool recoverActiveChannelsWithDriverDefaults(const juce::String& reason);
+    bool recoverActiveChannels(const juce::String& reason);
     void scheduleActiveChannelRecovery(const juce::String& reason);
     struct SuspendedMonitorState {
         bool suspended = false;
@@ -505,6 +518,8 @@ private:
     std::atomic<uint64_t> sameDeviceReopenGeneration_{0}; // [Message write/read] Invalidates stale delayed same-device reopen callbacks
     double endpointEventSuppressedUntilMs_ = 0.0;       // [Message thread only] Ignores notifications emitted by DirectPipe's own forced reopen
     bool startupRestorePending_ = false;                // [Message thread only] Saved startup target is not active yet; keep retrying instead of accepting fallback
+    juce::BigInteger pendingInputChannels_, pendingOutputChannels_; // [Message thread only]
+    std::optional<bool> pendingMonoInput_;             // [Message thread only] Capture policy of the saved input
     int reconnectCooldown_ = 0;                         // [Message thread only] Ticks before next reconnect attempt (30Hz timer)
     int reconnectMissCount_ = 0;                        // [Message thread only] Consecutive failed reconnect attempts
     static constexpr int kMaxReconnectMisses = 5;       // ~15s at 3s intervals

@@ -1190,7 +1190,7 @@ AutoHotkey로 커스텀 핫키:
 | `channel_mode` | number | 1=Mono, 2=Stereo |
 | `monitor_enabled` | bool | 모니터 출력 활성 여부 |
 | `recording` | bool | 녹음 중 여부 |
-| `recording_seconds` | number | 녹음 길이(초). 4.5.3은 저장 실패 시 마지막으로 동기화를 확인한 시점까지만 보고합니다. |
+| `recording_seconds` | number | 녹음 길이(초). 4.5.4는 저장 실패 시 마지막으로 동기화를 확인한 시점까지만 보고합니다. |
 | `ipc_enabled` | bool | IPC (DirectPipe Receiver) 활성 여부 |
 | `safety_limiter` | object | Safety Guard / Safety Volume 상태 `{enabled, ceiling_dB, headroom_enabled, headroom_dB, gain_reduction_dB, is_limiting}` |
 | `chain_pdc_samples` | number | 플러그인 체인 총 PDC (샘플) |

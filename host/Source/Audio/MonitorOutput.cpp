@@ -192,7 +192,11 @@ bool MonitorOutput::initializeInternal(const juce::String& deviceName,
     adaptiveTargetState_ = {};
     monitor_drift::resetPll(pllState_);
 
-    deviceManager_ = std::make_unique<SharedModeAudioDeviceManager>();
+#if defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
+    deviceManager_ = std::move(nextDeviceManagerForTest_);
+#endif
+    if (!deviceManager_)
+        deviceManager_ = std::make_unique<SharedModeAudioDeviceManager>();
 
     // Open the selected shared-mode output directly. Opening the Windows default
     // endpoint first can fail when the main device owns that endpoint in ASIO or
@@ -291,6 +295,11 @@ void MonitorOutput::shutdown()
         deviceManager_.reset();
         intentionalTeardown_.store(false, std::memory_order_release);
     }
+    // Keep the preferred device and buffer for presets and deliberate reopens.
+    // Once callbacks have drained, even a previously lost monitor must stay
+    // disabled (the main output may now own that endpoint exclusively).
+    monitorLost_.store(false, std::memory_order_relaxed);
+    status_.store(VirtualCableStatus::NotConfigured, std::memory_order_release);
 #if defined(_WIN32)
     const auto ownerThread = mmcssThreadId_.exchange(0, std::memory_order_relaxed);
     if (auto h = mmcssTaskHandle_.exchange(nullptr, std::memory_order_relaxed))
@@ -304,10 +313,9 @@ void MonitorOutput::shutdown()
     monitor_drift::resetPll(pllState_);
 }
 
-bool MonitorOutput::setDevice(const juce::String& deviceName)
+bool MonitorOutput::setDevice(const juce::String& deviceName, double mainSampleRate)
 {
-    // Re-initialize with the new device, keeping current sample rate/buffer
-    return initialize(deviceName, sampleRate_, bufferSize_);
+    return initialize(deviceName, mainSampleRate > 0.0 ? mainSampleRate : sampleRate_, bufferSize_);
 }
 
 double MonitorOutput::getEstimatedQueueAndOutputLatencyMs() const

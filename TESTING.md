@@ -1,6 +1,6 @@
 # DirectPipe 테스트 가이드
 
-> [4.5.3 검증 / Release checks](docs/RELEASE_4_5_3.md) · [4.5.2 공개판 검증 / Published release](docs/RELEASE_4_5_2.md) · [4.4.0 다중 Receiver 검증 / Earlier Receiver checks](docs/MULTI_RECEIVER_4_4_0.md)
+> [4.5.4 검증 / Release checks](docs/RELEASE_4_5_4.md) · [4.5.2 공개판 검증 / Published release](docs/RELEASE_4_5_2.md) · [4.4.0 다중 Receiver 검증 / Earlier Receiver checks](docs/MULTI_RECEIVER_4_4_0.md)
 >
 > 자동 검사 결과와 실제 OBS·DAW, 오디오 장치, 청취 및 대화형 UAC 검증은 따로 기록합니다. / Record OBS and DAW sessions, physical device checks, listening and interactive UAC separately from automated results.
 
@@ -107,16 +107,17 @@ gates; keep the release as draft until they pass. See [current evidence](docs/RE
 
 ---
 
-## 4.5.3 안정화 회귀 검사 / Stabilization regressions
+## 4.5.4 안정화 회귀 검사 / Stabilization regressions
 
 Windows Release 빌드 후 다음 명령으로 관련 검사를 골라 실행합니다. 전체 검사 결과를 기록할 때는 건너뛴 항목과 재검사를 구분합니다.
 
 After building the Windows Release targets, run the focused checks below. Report skipped tests separately, including any later reruns.
 
 ```powershell
-ctest --test-dir build -C Release --output-on-failure --no-tests=error -R 'FullPluginScan|DpwimInstallerTest|PresetManager(Portable)?Test|LegacyReceiverPresetTest|VSTChainTest.(BothRemoveButtons|DelayedRemoval)|AudioRecorderTest|ReceiverProcessorTest|ReceiverFanOutTest|ActionDispatcherTest.ConcurrentDispatch|PlatformTest.MultiInstance'
+ctest --test-dir build -C Release --output-on-failure --no-tests=error -R 'DeviceRoutingTest|AudioEngineTest.InputSwitch|AudioSettingsTest|MonitorOutputTest|FullPluginScan|DpwimInstallerTest|PresetManager(Portable)?Test|LegacyReceiverPresetTest|VSTChainTest.(BothRemoveButtons|DelayedRemoval)|AudioRecorderTest|ReceiverProcessorTest|ReceiverFanOutTest|ActionDispatcherTest.ConcurrentDispatch|PlatformTest.MultiInstance'
 ```
 
+- **Audio** — 1채널 마이크에서 다채널 인터페이스로 전환하고, 출력 재연결 중 입력 채널 유지와 모니터 재시작을 확인합니다. / Test native mono to multichannel switching, microphone selection during output recovery and monitor restarts.
 - **VST** — 31개와 32개 모듈에서 스캐너 수, 충돌 후 재개, 취소, 폴더 연결 해제와 삭제를 확인합니다. / Check the worker threshold, crash recovery, cancellation, disconnected folders and intentional removal.
 - **Presets** — 이동한 클래스가 하나일 때 복원하고, 중복이면 현재 체인과 원본 파일을 보존하는지 확인합니다. / Restore a unique relocated class and preserve both the live chain and saved preset on ambiguity.
 - **Legacy presets** — 스캔 목록에서 빠진 원래 DLL과 VST3 번들로 복원하고, 파일이 없거나 차단됐거나 클래스가 일치하지 않으면 복원을 중단하는지 확인합니다. / Restore the original unindexed DLL or VST3 bundle. Reject missing files, blocked modules and class mismatches.
@@ -235,7 +236,7 @@ node tools/test_api.js
 | 32 | Volume Precision | 2 |
 | 33 | Panic During Operations | 3 |
 
-> 위 숫자는 과거 실행 기록입니다. 현재 빌드의 총합은 해당 실행 로그에서 확인하세요. [4.5.3 검사](docs/RELEASE_4_5_3.md)와 [4.5.2 공개판 검증](docs/RELEASE_4_5_2.md)은 서로 다른 빌드의 기록입니다.
+> 위 숫자는 과거 실행 기록입니다. 현재 빌드의 총합은 해당 실행 로그에서 확인하세요. [4.5.4 검사](docs/RELEASE_4_5_4.md)와 [4.5.2 공개판 검증](docs/RELEASE_4_5_2.md)은 서로 다른 빌드의 기록입니다.
 >
 > Counts above are historical, not the current release gate total. Isolated mode fails missing required coverage; only explicitly unavailable audio sample progression can skip.
 

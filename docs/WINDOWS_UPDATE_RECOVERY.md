@@ -1,9 +1,9 @@
 # Windows update diagnosis and recovery
 
 Date: 2026-11-12
-The 4.5.0 investigation below describes earlier updater behavior. See the [4.5.2 verification record](RELEASE_4_5_2.md) and the [4.5.3 verification record](RELEASE_4_5_3.md).
+The 4.5.0 investigation below describes earlier updater behavior. See the [4.5.2 verification record](RELEASE_4_5_2.md) and the [4.5.4 verification record](RELEASE_4_5_4.md).
 
-## DirectPipe 4.5.3
+## DirectPipe 4.5.4
 
 The Windows host updater uses .NET Framework `ZipFile.ExtractToDirectory` for ZIP staging. This avoids loading an incompatible `Expand-Archive` module through an inherited `PSModulePath`. Extraction still runs under Windows PowerShell. The updater checks for a single `DirectPipe.exe` before replacing the installed host. If extraction fails, the installed executable stays in place. Check the `extract` stage in the update log.
 

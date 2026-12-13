@@ -225,9 +225,9 @@ Cycles backward to the previous occupied preset slot. / 이전 사용 중인 프
 { "type": "action", "action": "recording_toggle", "params": {} }
 ```
 
-Record processed audio to the folder selected in **Output**. The default is `Documents/DirectPipe Recordings`. Panic mute stops recording and blocks a new take until unmuted. A stopped state alone cannot confirm a successful save. In 4.5.3, check DirectPipe for **WAV error** and the partial file path if recording stops unexpectedly.
+Record processed audio to the folder selected in **Output**. The default is `Documents/DirectPipe Recordings`. Panic mute stops recording and blocks a new take until unmuted. A stopped state alone cannot confirm a successful save. In 4.5.4, check DirectPipe for **WAV error** and the partial file path if recording stops unexpectedly.
 
-처리된 오디오를 **Output**에서 선택한 폴더에 저장합니다. 기본 위치는 `문서/DirectPipe Recordings`입니다. 패닉 뮤트를 켜면 녹음이 중지되고 해제할 때까지 시작할 수 없습니다. `recording: false`만으로 저장 성공 여부를 알 수 없습니다. 4.5.3에서 녹음이 예기치 않게 멈추면 DirectPipe의 **WAV error** 표시와 부분 파일 경로를 확인하세요.
+처리된 오디오를 **Output**에서 선택한 폴더에 저장합니다. 기본 위치는 `문서/DirectPipe Recordings`입니다. 패닉 뮤트를 켜면 녹음이 중지되고 해제할 때까지 시작할 수 없습니다. `recording: false`만으로 저장 성공 여부를 알 수 없습니다. 4.5.4에서 녹음이 예기치 않게 멈추면 DirectPipe의 **WAV error** 표시와 부분 파일 경로를 확인하세요.
 
 ---
 
@@ -393,7 +393,7 @@ Not blocked by panic mute. / 패닉 뮤트에 의해 차단되지 않음.
 | `channel_mode` | number | 1=Mono, 2=Stereo (default: 2) |
 | `monitor_enabled` | boolean | Monitor output enabled / 모니터 출력 활성화 |
 | `recording` | boolean | Audio recording active / 오디오 녹음 중 |
-| `recording_seconds` | number | Recorded audio duration in seconds. After a detected write failure, 4.5.3 reports duration through the last confirmed flush. / 녹음된 오디오 길이(초). 4.5.3에서 저장 실패를 감지하면 마지막으로 동기화가 확인된 시점까지 표시합니다. |
+| `recording_seconds` | number | Recorded audio duration in seconds. After a detected write failure, 4.5.4 reports duration through the last confirmed flush. / 녹음된 오디오 길이(초). 4.5.4에서 저장 실패를 감지하면 마지막으로 동기화가 확인된 시점까지 표시합니다. |
 | `ipc_enabled` | boolean | IPC output (DirectPipe Receiver) enabled / IPC 출력 (DirectPipe Receiver) 활성화 |
 | `safety_limiter` | object | Safety Guard state (legacy field name) / Safety Guard 상태 (레거시 필드 이름) |
 | `safety_limiter.enabled` | boolean | Limiter enabled / 리미터 활성화 |

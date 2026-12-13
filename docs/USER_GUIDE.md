@@ -1,6 +1,6 @@
 # DirectPipe User Guide / 사용자 가이드
 
-> **Guide Version 4.5.3 / 가이드 4.5.3** · [4.5.3 verification / 검증 기록](RELEASE_4_5_3.md) · [Releases / 릴리스](https://github.com/LiveTrack-X/DirectPipe/releases)
+> **Guide Version 4.5.4 pre-release / 4.5.4 시험판 가이드** · [4.5.4 verification / 검증 기록](RELEASE_4_5_4.md) · [Releases / 릴리스](https://github.com/LiveTrack-X/DirectPipe/releases)
 > 4.3.0 자동 갱신은 본체만 교체합니다. 새 본체 실행 후 **Settings > Update Receiver...**에서 Receiver도 갱신하세요. / The 4.3.0 updater replaces only the host; after launching the updated host, update existing Receivers from **Settings > Update Receiver...** too.
 
 ## 시작하기 / Getting Started
@@ -450,6 +450,22 @@ Analog 1 or Analog 2. That channel feeds internal L/R at unity before effects;
 later stereo effects stay stereo. The existing **Channel Mode** setting is
 independent and retains its saved value.
 
+**헤드셋 마이크에서 오디오 인터페이스로 전환할 때** — 입력이 하나인 마이크에서
+여러 입력을 지원하는 장치로 바꾸면 기본 캡처 모드에서 첫 두 채널을 요청합니다.
+4.5.2에서 장치 선택이 되돌아간다면 기존 마이크가 선택된 상태에서 먼저
+**Input capture → Mono (single channel)**을 선택하세요. 그런 다음 **Input**에서
+인터페이스를 고르고 **Input Ch**에서 마이크를 연결한 입력(예: `Analogue 1`)을
+선택하세요. 스테레오 입력이 필요하면 전환 후 **Stereo pair (existing)**으로
+돌아갈 수 있습니다. **Channel Mode**와 출력 설정은 그대로 두세요.
+
+**Switching from a headset microphone to an audio interface** — In pair mode,
+switching from a one-input microphone to a multichannel device requests the
+first two inputs. If the selection reverts in 4.5.2, choose **Input capture →
+Mono (single channel)** while the original microphone is selected. Then select
+the interface under **Input** and the microphone socket under **Input Ch**
+(for example, `Analogue 1`). For stereo capture, switch back to **Stereo pair
+(existing)** afterwards. Leave **Channel Mode** and the output settings unchanged.
+
 예전 설정/백업에는 새 항목이 없어도 기존 입력 쌍과 Mono 혼합 방식으로 복원합니다.
 모노 입력 선택을 끄면 해당 채널이 속한 완전한 스테레오 쌍으로 돌아갑니다.
 짝이 없는 마지막 채널에서는 다른 채널을 고르거나 모노 입력을 유지하도록
@@ -463,7 +479,9 @@ feedback. Physical-device behavior still requires verification on that device.
 - **Stereo** (기본값) — 입력 채널이 그대로 L/R로 통과 / Input channels pass through as-is
 - **Mono** — 선택한 입력 쌍의 L/R을 VST 체인 전에 평균하여 하나의 모노 신호로 만들고, 같은 신호를 내부 L/R에 복제합니다. 이후 VST 체인·메인 출력·모니터·IPC·녹음은 이 2채널 dual-mono 신호를 처리하며, 선택한 출력 쌍에도 같은 처리 결과를 보냅니다. 실제 1채널 장치는 감쇠 없이 해당 채널을 내부 L/R에 복제합니다. / Averages the selected input pair before the VST chain, duplicates the mono signal to internal L/R, and processes that two-channel dual-mono signal through the VST chain, main output, monitor, IPC, and recording. The processed L/R is sent to the selected output pair. A genuine one-channel device duplicates its single channel without attenuation.
 
-> 채널 모드는 신호 처리 방식입니다. 장치 복원/재연결 실패 시 DirectPipe는 특정 1채널을 강제하지 않고 드라이버 기본 채널로 재시도하므로, 모노 장치와 스테레오 장치가 각각 자기 기본 레이아웃으로 열릴 수 있습니다. / Channel mode is a signal-processing mode. During device restore/reconnect fallback, DirectPipe retries driver default channels instead of forcing a specific single channel, so mono and stereo devices can open with their native layouts.
+> 채널 모드는 신호 처리 방식입니다. 저장한 인터페이스가 늦게 연결돼도 해당 장치의 입력 채널과 모노 설정을 유지합니다. 출력 장치를 다시 연결해도 선택한 마이크 채널은 유지됩니다. 모노 채널을 복원할 수 없다는 경고가 뜨면 **Input Ch**에서 연결한 단자를 확인하세요.
+>
+> Channel Mode controls signal processing. DirectPipe keeps the saved input channel and capture mode for an interface that connects later. Reconnecting a speaker also preserves the selected microphone channel. If a warning says the mono channel could not be restored, check the microphone socket under **Input Ch**.
 
 Mono는 **효과 처리 전 입력**에 적용합니다. 모노 출력 플러그인은 다음 스테레오
 단계와 최종 L/R에 같은 신호를 보내며, 이후 효과가 만든 스테레오는 유지합니다.
@@ -898,7 +916,7 @@ DirectPipe/
     ├── settings.dppreset      ← 오디오/출력 설정 / audio & output settings
     ├── directpipe-controls.json  ← 핫키/MIDI/서버 설정 / hotkey, MIDI, server config
     ├── plugin-cache.xml       ← 플러그인 스캔 캐시 / plugin scan cache
-    ├── plugin-folders.xml     ← 검색 폴더 추가·제외 설정 / scan folder overrides (4.5.3)
+    ├── plugin-folders.xml     ← 검색 폴더 추가·제외 설정 / scan folder overrides (4.5.4)
     ├── scanner-log.txt        ← 스캐너 로그 / scanner log
     └── Slots/                 ← 프리셋 슬롯 A-E + Auto / preset slots A-E + Auto
         ├── slot_A.dppreset
@@ -1313,10 +1331,10 @@ View all app events (audio engine, plugins, WebSocket, HTTP, etc.) in real-time.
 |---|---|
 | **Full Backup** | 전체 백업 (설정 + 녹음 폴더 + VST 체인 + 슬롯 A-E + Auto + 컨트롤) → `.dpfullbackup` 파일. 백업에 플랫폼 정보 포함 / Full backup (settings + recording folder + VST chain + slots A-E + Auto + controls) → `.dpfullbackup` file. Includes platform info |
 | **Full Restore** | `.dpfullbackup` 파일에서 전체 복원. **같은 OS끼리만 가능** (Windows 백업은 Windows에서만, macOS 백업은 macOS에서만 복원). slot 파일 clear/write가 실패하면 건드린 quick-slot 파일은 이전 상태로 롤백됨 / Restore from `.dpfullbackup`. **Same OS only** (Windows backup → Windows, macOS → macOS). If slot clear/write fails, touched quick-slot files roll back to their previous state |
-| **Clear Plugin Cache** | 스캔 결과를 삭제합니다. 4.5.3에서 직접 추가·제외한 폴더 설정은 유지합니다. / Clear the plugin list and rebuild it on the next scan. In 4.5.3, saved folder overrides remain intact. |
+| **Clear Plugin Cache** | 스캔 결과를 삭제합니다. 4.5.4에서 직접 추가·제외한 폴더 설정은 유지합니다. / Clear the plugin list and rebuild it on the next scan. In 4.5.4, saved folder overrides remain intact. |
 | **Clear All Presets** | 퀵 슬롯 A~E + Auto 슬롯 + 사용자 프리셋 전체 삭제, 현재 체인/슬롯 이름/프리로드 캐시도 클리어 / Delete all quick slots (A-E + Auto) + user presets, clears active chain, slot names, and preload cache |
 | **Update Receiver...** (Windows) | 기존 설치 경로·버전 확인 후 공개판으로 갱신. 사용자 폴더 선택, 사용 중이면 Retry/Later / Review installed paths/versions and update from a public release; custom folder selection and Retry/Later for files in use |
-| **Factory Reset** | 설정, 컨트롤, 프리셋(A–E와 Auto 포함), 플러그인 캐시, 검색 폴더 변경 사항(4.5.3), 녹음 설정과 관련 백업을 지웁니다. 기본 녹음 폴더의 WAV 파일은 유지합니다. / Remove settings, controls, presets (including A–E and Auto), plugin cache, scan folder overrides (4.5.3), recording configuration and associated backups. WAV files in the default recording folder are kept. |
+| **Factory Reset** | 설정, 컨트롤, 프리셋(A–E와 Auto 포함), 플러그인 캐시, 검색 폴더 변경 사항(4.5.4), 녹음 설정과 관련 백업을 지웁니다. 기본 녹음 폴더의 WAV 파일은 유지합니다. / Remove settings, controls, presets (including A–E and Auto), plugin cache, scan folder overrides (4.5.4), recording configuration and associated backups. WAV files in the default recording folder are kept. |
 
 > **삭제 범위 / Files removed** — **Clear All Presets**와 **Factory Reset**은 설정 폴더의 `Slots/`와 `Presets/` 바로 아래에 있는 모든 파일을 지웁니다. 이 두 폴더에는 녹음 파일이나 별도로 보관할 백업을 두지 마세요.
 >
@@ -1401,7 +1419,7 @@ manual maintenance. Host updates also offer companion Receiver upkeep; the Setti
    - **macOS**: 시스템 설정 → 개인 정보 보호 및 보안 → 마이크 → DirectPipe 허용 / System Settings → Privacy & Security → Microphone → allow DirectPipe
    - **Linux**: PulseAudio/PipeWire 장치 권한 확인 / Check PulseAudio/PipeWire device permissions
    - 다른 앱의 독점 모드 해제 (Windows) / Disable exclusive mode in other apps (Windows)
-4. 장치가 목록에는 보이지만 입력/출력 채널이 잡히지 않으면 DirectPipe가 드라이버 기본 채널로 자동 재시도하고 로그에 `activeIn`/`activeOut`을 남깁니다. 문제 신고 시 로그를 함께 확인하세요 / If a device is listed but active input/output channels are not available, DirectPipe retries driver default channels and logs `activeIn`/`activeOut`.
+4. 장치가 목록에 있어도 소리가 나지 않으면 **Input capture**, **Input Ch**와 출력 채널을 확인하세요. 장치를 다시 연결한 뒤에도 문제가 계속되면 로그의 `activeIn`과 `activeOut`을 확인하세요. / If a listed device stays silent, check **Input capture**, **Input Ch**, and the output channels. If reconnecting does not help, check `activeIn` and `activeOut` in the log.
 5. **OUT** 버튼이 초록색인지 확인 (빨간색 = 뮤트) / Check **OUT** button is green (red = muted)
 6. **PANIC MUTE** 활성화 여부 확인 / Check if **PANIC MUTE** is active
 
@@ -1594,7 +1612,7 @@ Config file base path varies by platform. `<CONFIG>` below refers to the paths l
 | 종료 복구 설정 / Shutdown recovery settings | `<CONFIG>/settings.shutdown-recovery.json` (종료 또는 오디오 정지·미준비 상태에서 완전 chain과 병합할 수 없을 때 보존하는 비플러그인 설정; 전체 저장은 준비 후 재개 / non-plugin recovery settings when shutdown or stopped/unprepared audio cannot safely merge with a complete chain; full saving resumes after preparation) |
 | 프리셋 슬롯 / Preset slots | `<CONFIG>/Slots/` |
 | 플러그인 캐시 / Plugin cache | `<CONFIG>/plugin-cache.xml` |
-| 검색 폴더 변경 사항 / Scan folder overrides (4.5.3) | `<CONFIG>/plugin-folders.xml` |
+| 검색 폴더 변경 사항 / Scan folder overrides (4.5.4) | `<CONFIG>/plugin-folders.xml` |
 | 스캐너 로그 / Scanner log | `<CONFIG>/scanner-log.txt` |
 | 기본 녹음 폴더 / Default recording folder | `Documents/DirectPipe Recordings/` · Output에서 변경 가능 / Configurable in Output |
 | 포터블 모드 / Portable mode | `./config/` (실행 파일 옆 `portable.flag` 필요 / requires `portable.flag` next to executable) |

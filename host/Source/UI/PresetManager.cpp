@@ -29,6 +29,7 @@
 #include "../Util/AtomicFileIO.h"
 
 #include <algorithm>
+#include <optional>
 #include <vector>
 
 namespace directpipe {
@@ -49,9 +50,11 @@ juce::BigInteger readMaskWithValidation(const juce::var& value, int maxChannels)
     if (auto* arr = value.getArray()) {
         // ASIO masks may be non-contiguous; persist exact indices.
         for (const auto& v : *arr) {
-            int idx = static_cast<int>(v);
+            if (!v.isInt() && !v.isInt64())
+                continue;
+            const auto idx = static_cast<juce::int64>(v);
             if (idx >= 0 && idx < maxChannels)
-                mask.setBit(idx);
+                mask.setBit(static_cast<int>(idx));
         }
     }
     return mask;
@@ -356,18 +359,32 @@ juce::String PresetManager::exportToJSON()
     root->setProperty("muted", engine_.isMuted());
 
     // Device type (ASIO / Windows Audio)
-    root->setProperty("deviceType", engine_.getDesiredDeviceType());
+    const auto desiredType = engine_.getDesiredDeviceType();
+    root->setProperty("deviceType", desiredType);
 
     // Input/output device names (use desired values to survive fallback state)
-    root->setProperty("inputDevice", engine_.getDesiredInputDevice());
-    root->setProperty("outputDevice", engine_.getDesiredOutputDevice());
+    const auto desiredInput = engine_.getDesiredInputDevice();
+    const auto desiredOutput = engine_.getDesiredOutputDevice();
+    root->setProperty("inputDevice", desiredInput);
+    root->setProperty("outputDevice", desiredOutput);
     root->setProperty("outputNone", engine_.isOutputNone());
     {
-        // Persist explicit channel masks in JSON.
+        // Device names and channels must describe the same endpoint even if
+        // settings are saved while a temporary fallback is in use.
         juce::AudioDeviceManager::AudioDeviceSetup setup;
         engine_.getDeviceManager().getAudioDeviceSetup(setup);
-        root->setProperty("inputChannelMask", bigIntToIndexArray(setup.inputChannels));
-        root->setProperty("outputChannelMask", bigIntToIndexArray(setup.outputChannels));
+        const auto pendingInput = engine_.getPendingInputChannels();
+        const auto pendingOutput = engine_.getPendingOutputChannels();
+        const bool activeType = desiredType == engine_.getCurrentDeviceType();
+        // Keep a legacy mask absent if no selection was saved for the target.
+        if (!pendingInput.isZero())
+            root->setProperty("inputChannelMask", bigIntToIndexArray(pendingInput));
+        else if (activeType && (desiredInput.isEmpty() || desiredInput == setup.inputDeviceName))
+            root->setProperty("inputChannelMask", bigIntToIndexArray(setup.inputChannels));
+        if (!pendingOutput.isZero())
+            root->setProperty("outputChannelMask", bigIntToIndexArray(pendingOutput));
+        else if (activeType && (desiredOutput.isEmpty() || desiredOutput == setup.outputDeviceName))
+            root->setProperty("outputChannelMask", bigIntToIndexArray(setup.outputChannels));
     }
 
     // VST Chain
@@ -424,7 +441,8 @@ juce::String PresetManager::exportToJSON()
 
     // Channel mode (1=mono, 2=stereo)
     root->setProperty("channelMode", engine_.getChannelMode());
-    root->setProperty("monoInputEnabled", engine_.isMonoInputEnabled());
+    root->setProperty("monoInputEnabled",
+        engine_.getPendingMonoInput().value_or(engine_.isMonoInputEnabled()));
 
     // IPC output
     root->setProperty("ipcEnabled", engine_.isIpcEnabled());
@@ -584,15 +602,10 @@ bool PresetManager::importFromJSON(const juce::String& json)
     // Loading an older settings file restores legacy policy even if the current
     // session opted in. Chain-only imports use their separate path unchanged.
     const bool chainOnlyImport = root->getProperty("type").toString() == "chain";
-    const bool previousMonoInput = engine_.isMonoInputEnabled();
     const bool restoresMonoInput = chainOnlyImport
-        ? previousMonoInput
+        ? engine_.isMonoInputEnabled()
         : root->hasProperty("monoInputEnabled")
             && static_cast<bool>(root->getProperty("monoInputEnabled"));
-    if (!chainOnlyImport)
-        // Keep a current singleton valid while SR/BS and devices are restored.
-        // Commit legacy readiness only after the target input layout is ready.
-        engine_.setMonoInputEnabled(previousMonoInput || restoresMonoInput);
 
     // Restore active slot (clamp to valid range: -1 to kNumSlots-1, i.e. -1 to 5)
     if (root->hasProperty("activeSlot")) {
@@ -655,11 +668,16 @@ bool PresetManager::importFromJSON(const juce::String& json)
         return isAsioRestoreDeviceActive(restoredAsioDevice, setup);
     };
 
-    bool isAsio = engine_.getCurrentDeviceType().containsIgnoreCase("ASIO");
-    restoreDevicesAsAsio = restoreDevicesAsAsio || isAsio;
-    if (isAsio && restoredAsioDeviceIsActive()) {
+    // Snapshot the active driver's policy after the switch. A pending preset
+    // must never change the capture policy saved for the previous driver.
+    const bool previousMonoInput = engine_.isMonoInputEnabled();
+    const bool typeMatches = restoredDeviceType.isEmpty()
+        || restoredDeviceType == engine_.getCurrentDeviceType();
+    const bool isAsio = engine_.getCurrentDeviceType().containsIgnoreCase("ASIO");
+    restoreDevicesAsAsio = restoreDevicesAsAsio || (typeMatches && isAsio);
+    if (typeMatches && isAsio && restoredAsioDeviceIsActive()) {
         engine_.syncDesiredFromDevice();
-    } else if (!restoreDevicesAsAsio) {
+    } else if (typeMatches && !restoreDevicesAsAsio) {
         if (root->hasProperty("sampleRate")) {
             auto result = engine_.setSampleRate(root->getProperty("sampleRate"));
             if (!result)
@@ -671,7 +689,7 @@ bool PresetManager::importFromJSON(const juce::String& json)
                 reportRestoreFailure("Buffer-size restore failed: " + result.message);
         }
     } else {
-        juce::Logger::writeToLog("[PRESET] Delaying ASIO SR/BS restore until saved ASIO device is active");
+        juce::Logger::writeToLog("[PRESET] Delaying SR/BS restore until saved driver and device are active");
     }
     if (root->hasProperty("inputGain")) {
         engine_.setInputGain(static_cast<float>((double)root->getProperty("inputGain")));
@@ -705,7 +723,7 @@ bool PresetManager::importFromJSON(const juce::String& json)
         restoredInputDevice = restoredAsioDevice;
         restoredOutputDevice = outputNone ? juce::String{} : restoredAsioDevice;
 
-        if (isAsio && restoredAsioDevice.isNotEmpty() && !restoredAsioDeviceIsActive()) {
+        if (typeMatches && isAsio && restoredAsioDevice.isNotEmpty() && !restoredAsioDeviceIsActive()) {
             juce::AudioDeviceManager::AudioDeviceSetup setup;
             engine_.getDeviceManager().getAudioDeviceSetup(setup);
             if (setup.inputDeviceName != restoredAsioDevice || setup.outputDeviceName != restoredAsioDevice) {
@@ -717,7 +735,7 @@ bool PresetManager::importFromJSON(const juce::String& json)
     } else {
         if (root->hasProperty("inputDevice")) {
             restoredInputDevice = root->getProperty("inputDevice").toString();
-            if (restoredInputDevice.isNotEmpty()) {
+            if (typeMatches && restoredInputDevice.isNotEmpty()) {
                 auto result = engine_.setInputDevice(restoredInputDevice);
                 if (!result)
                     reportRestoreFailure("Input device restore failed: " + result.message);
@@ -726,7 +744,7 @@ bool PresetManager::importFromJSON(const juce::String& json)
 
         if (!outputNone && root->hasProperty("outputDevice")) {
             restoredOutputDevice = root->getProperty("outputDevice").toString();
-            if (restoredOutputDevice.isNotEmpty() && restoredOutputDevice != "None") {
+            if (typeMatches && restoredOutputDevice.isNotEmpty() && restoredOutputDevice != "None") {
                 auto result = engine_.setOutputDevice(restoredOutputDevice);
                 if (!result)
                     reportRestoreFailure("Output device restore failed: " + result.message);
@@ -737,12 +755,20 @@ bool PresetManager::importFromJSON(const juce::String& json)
     const bool restoresMonoChannelMode = root->hasProperty("channelMode")
         && juce::jlimit(1, 2, static_cast<int>(
             root->getProperty("channelMode"))) == 1;
-    const bool canRestoreChannelMasks = !restoreDevicesAsAsio || restoredAsioDeviceIsActive();
-    if (canRestoreChannelMasks && (root->hasProperty("inputChannelMask") || root->hasProperty("outputChannelMask"))) {
-        juce::AudioDeviceManager::AudioDeviceSetup setup;
-        auto& dm = engine_.getDeviceManager();
-        dm.getAudioDeviceSetup(setup);
-
+    // A missing device may have a different layout from the live fallback.
+    // Validate against the target only when it is actually open. Defer the
+    // two directions independently for drivers with separate endpoints.
+    auto& dm = engine_.getDeviceManager();
+    auto setup = dm.getAudioDeviceSetup();
+    const bool driverReady = typeMatches && (!restoreDevicesAsAsio || restoredAsioDeviceIsActive());
+    const bool deferInput = !driverReady || (restoredInputDevice.isNotEmpty()
+        && (!dm.getCurrentAudioDevice() || setup.inputDeviceName != restoredInputDevice));
+    const bool deferOutput = !driverReady || (restoredOutputDevice.isNotEmpty()
+        && restoredOutputDevice != "None"
+        && (!dm.getCurrentAudioDevice() || setup.outputDeviceName != restoredOutputDevice));
+    juce::BigInteger pendingInput, pendingOutput;
+    bool monoRestoreFailed = false;
+    if (root->hasProperty("inputChannelMask") || root->hasProperty("outputChannelMask")) {
         int inChCount = 0;
         int outChCount = 0;
         if (auto* dev = dm.getCurrentAudioDevice()) {
@@ -761,84 +787,106 @@ bool PresetManager::importFromJSON(const juce::String& json)
         const int reportedOutChCount = outChCount;
         inChCount = fallbackChannelCount(inChCount, setup.inputChannels);
         outChCount = fallbackChannelCount(outChCount, setup.outputChannels);
-        const int inputMaskValidationLimit = reportedInChCount > 0
+        const int inputMaskValidationLimit = !deferInput && reportedInChCount > 0
             ? reportedInChCount
             : kUnknownChannelLayoutValidationLimit;
-        const int outputMaskValidationLimit = reportedOutChCount > 0
+        const int outputMaskValidationLimit = !deferOutput && reportedOutChCount > 0
             ? reportedOutChCount
             : kUnknownChannelLayoutValidationLimit;
 
-        if (root->hasProperty("inputChannelMask")) {
-            auto inMask = readMaskWithValidation(
-                root->getProperty("inputChannelMask"),
-                inputMaskValidationLimit);
-            applySafeDefaultMask(inMask, inChCount);
-            if (restoresMonoChannelMode && !restoresMonoInput)
-                migrateLegacyMonoChannelMask(inMask, reportedInChCount);
-            setup.useDefaultInputChannels = false;
-            setup.inputChannels = inMask;
+        bool applyInput = false;
+        bool applyOutput = false;
+        // Settings saved before the first device opens can carry an empty
+        // array and a valid capture mode. There is no physical route to apply.
+        const auto hasChannelRequest = [root](const char* key, const juce::String& target) {
+            if (!root->hasProperty(key))
+                return false;
+            const auto& mask = root->getProperty(key);
+            return target.isNotEmpty() || !mask.isArray() || mask.size() != 0;
+        };
+        if (hasChannelRequest("inputChannelMask", restoredInputDevice)) {
+            const auto saved = root->getProperty("inputChannelMask");
+            auto inMask = readMaskWithValidation(saved, inputMaskValidationLimit);
+            if (restoresMonoInput && (saved.size() != 1 || inMask.countNumberOfSetBits() != 1)) {
+                monoRestoreFailed = true;
+                reportRestoreFailure("Saved mono input channel is invalid or unavailable. Check Input Ch.");
+            } else if (deferInput) {
+                if (restoresMonoChannelMode && !restoresMonoInput && inMask.getHighestBit() > 0)
+                    migrateLegacyMonoChannelMask(inMask, 0);
+                pendingInput = inMask;
+            } else {
+                applySafeDefaultMask(inMask, inChCount);
+                if (restoresMonoChannelMode && !restoresMonoInput)
+                    migrateLegacyMonoChannelMask(inMask, reportedInChCount);
+                setup.useDefaultInputChannels = false;
+                setup.inputChannels = inMask;
+                applyInput = true;
+            }
         }
-        if (root->hasProperty("outputChannelMask")) {
+        if (hasChannelRequest("outputChannelMask", restoredOutputDevice)) {
             auto outMask = readMaskWithValidation(
                 root->getProperty("outputChannelMask"),
                 outputMaskValidationLimit);
-            applySafeDefaultMask(outMask, outChCount);
-            if (restoresMonoChannelMode)
-                migrateLegacyMonoChannelMask(outMask, reportedOutChCount);
-            setup.useDefaultOutputChannels = false;
-            setup.outputChannels = outMask;
+            if (deferOutput) {
+                if (restoresMonoChannelMode && outMask.getHighestBit() > 0)
+                    migrateLegacyMonoChannelMask(outMask, 0);
+                pendingOutput = outMask;
+            } else {
+                applySafeDefaultMask(outMask, outChCount);
+                if (restoresMonoChannelMode)
+                    migrateLegacyMonoChannelMask(outMask, reportedOutChCount);
+                setup.useDefaultOutputChannels = false;
+                setup.outputChannels = outMask;
+                applyOutput = true;
+            }
         }
 
-        const auto applySetup = [this](
+        // An output-only restore must not silently change a working input.
+        const bool requireExactInput = applyInput ? restoresMonoInput : !setup.inputChannels.isZero();
+        const auto applySetup = [this, requireExactInput](
             const juce::AudioDeviceManager::AudioDeviceSetup& candidate,
             const juce::String& context) -> ActionResult {
 #if defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
             if (applyChannelMaskSetupForTest_)
                 return applyChannelMaskSetupForTest_(candidate, context);
 #endif
-            return engine_.applyAudioDeviceSetup(candidate, context);
+            return engine_.applyAudioDeviceSetup(candidate, context, requireExactInput);
         };
 
-        auto maskResult = applySetup(setup, "Channel mask restore");
-        if (!maskResult) {
-            reportRestoreFailure(maskResult.message);
-            // Retry with driver defaults so stereo devices stay stereo and mono
-            // devices can still open through their native default layout.
-            auto defaultSetup = setup;
-            bool hasExplicitMask = false;
-            if (root->hasProperty("inputChannelMask")) {
-                defaultSetup.useDefaultInputChannels = true;
-                defaultSetup.inputChannels.clear();
-                hasExplicitMask = true;
-            }
-            if (root->hasProperty("outputChannelMask")) {
-                defaultSetup.useDefaultOutputChannels = true;
-                defaultSetup.outputChannels.clear();
-                hasExplicitMask = true;
-            }
-
-            if (hasExplicitMask) {
-                auto defaultResult = applySetup(
-                    defaultSetup, "Channel mask default fallback");
-                if (!defaultResult)
-                    reportRestoreFailure(defaultResult.message);
+        if (applyInput || applyOutput) {
+            if (applyInput && restoresMonoInput)
+                engine_.setMonoInputEnabled(true);
+            const auto maskResult = applySetup(setup, "Channel mask restore");
+            if (!maskResult) {
+                reportRestoreFailure(maskResult.message);
+                if (applyInput && restoresMonoInput) {
+                    // A driver default can select a different physical mic.
+                    monoRestoreFailed = true;
+                } else {
+                    auto defaultSetup = setup;
+                    if (applyInput) {
+                        defaultSetup.useDefaultInputChannels = true;
+                        defaultSetup.inputChannels.clear();
+                    }
+                    if (applyOutput) {
+                        defaultSetup.useDefaultOutputChannels = true;
+                        defaultSetup.outputChannels.clear();
+                    }
+                    const auto defaultResult = applySetup(
+                        defaultSetup, "Channel mask default fallback");
+                    if (!defaultResult)
+                        reportRestoreFailure(defaultResult.message);
+                }
             }
         }
-    } else if (!canRestoreChannelMasks
-               && (root->hasProperty("inputChannelMask") || root->hasProperty("outputChannelMask"))) {
-        juce::Logger::writeToLog("[PRESET] Delaying ASIO channel mask restore until saved ASIO device is active");
     }
 
     if (!chainOnlyImport) {
-        const bool captureBindingUnavailable = !canRestoreChannelMasks
-            && (restoredAsioDevice.isNotEmpty() || root->hasProperty("inputChannelMask"));
-        bool commitCapturePolicy = !captureBindingUnavailable;
-        if (captureBindingUnavailable) {
-            // The saved ASIO device is not active. Do not change capture on a
-            // different current interface while its target mask is deferred.
+        bool commitCapturePolicy = !deferInput && !monoRestoreFailed;
+        if (!commitCapturePolicy) {
             engine_.setMonoInputEnabled(previousMonoInput);
-            if (previousMonoInput != restoresMonoInput)
-                reportRestoreFailure("Input capture restore delayed until the saved ASIO device is active; previous capture policy retained");
+            if (deferInput && previousMonoInput != restoresMonoInput)
+                reportRestoreFailure("Input capture restore delayed until the saved device is active. Previous capture policy retained.");
         } else if (previousMonoInput && !restoresMonoInput) {
             if (auto* device = engine_.getDeviceManager().getCurrentAudioDevice()) {
                 const auto active = device->getActiveInputChannels();
@@ -940,7 +988,10 @@ bool PresetManager::importFromJSON(const juce::String& json)
     engine_.rememberRestoredDeviceTargets(
         restoredDeviceType,
         restoredInputDevice,
-        (outputNone || restoredOutputDevice == "None") ? juce::String{} : restoredOutputDevice);
+        (outputNone || restoredOutputDevice == "None") ? juce::String{} : restoredOutputDevice,
+        pendingInput, pendingOutput,
+        deferInput && !monoRestoreFailed && !chainOnlyImport
+            ? std::optional<bool>(restoresMonoInput) : std::nullopt);
 
     // Audit mode
     if (root->hasProperty("auditMode"))

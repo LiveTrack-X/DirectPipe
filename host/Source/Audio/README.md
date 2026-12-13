@@ -172,7 +172,7 @@ LatencyMonitor.markCallbackEnd()
     |  (새 디바이스 확인)                                 | checkReconnection (3초 타이머, reconnectCooldown_=90)
     v                                                    | attemptReconnection()
 [Running]                                                |
-                                                         | 성공 → audioDeviceAboutToStart → [Running]
+                                                         | 재생 상태와 실제 채널 확인 후 [Running]
                                                          | 실패 5회 → reconnectMissCount_ >= kMaxReconnectMisses
                                                          |   → 입력만 복구 가능하면 부분 복구
                                                          |   → 출력 lost → 계속 재시도 (outputAutoMuted_ 유지)
@@ -180,7 +180,7 @@ LatencyMonitor.markCallbackEnd()
 
 - `intentionalChange_` 플래그가 true이면 `audioDeviceStopped`에서 `deviceLost_`를 설정하지 않음
 - `ChangeListener` (즉시 감지) + 3초 타이머 폴링 (ChangeListener 누락 시 폴백)의 이중 메커니즘
-- MonitorOutput also uses independent reconnect state for retryable hotplug/device errors (`monitorLost_` + own cooldown). Failed reconnect and zero-active recovery re-arm the full three-second cooldown; sample-rate mismatch is treated as a disabled configuration state, not a retry loop.
+- `MonitorOutput` requests the actual main sample rate on first selection and keeps its preferred buffer. Only configured, retryable errors re-arm the three-second reconnect cooldown. Shutdown clears the loss flag after draining callbacks. A sample-rate mismatch disables the monitor until reconfiguration.
 
 ### Preset Loading Flow
 
@@ -280,6 +280,8 @@ MainComponent/slot UI: loadingSlot_ = true
 
 ## Current Edge Guards
 
+- Device changes retry the requested channels before trying a native mono layout for the first pair. Verify both the original request and the active channels. A driver may trim to a single channel only on a genuine mono endpoint in pair mode. Restore the last working counts before reapplying a JUCE default policy on rollback.
+- Preserve the capture mode with the per-driver snapshot. Keep a missing endpoint’s channel mask separate from the current fallback, including during preset export. Recover only the affected direction. ASIO uses the same duplex endpoint with main output muted.
 - Monitor adaptive target, PLL ratio limits, and emergency trim fallback live in `MonitorDriftPolicy.h`; normal drift must use fractional playback rather than frame discard, and monitor MMCSS must stay below main OUT priority.
 - XRun display history is a 60-second rolling window. If message-thread work stalls the UI timer, `updateXRunTracking()` must advance every elapsed bucket so stale XRuns age out on time.
 - Startup settings restore calls `rememberRestoredDeviceTargets()` so saved WASAPI input/output names remain the reconnection target even when Windows has not finished enumerating devices at login.

@@ -102,6 +102,84 @@ bool explicitMaskIsActive(const juce::BigInteger& requested,
     return true;
 }
 
+bool isFirstStereoPair(const juce::BigInteger& mask)
+{
+    return mask.getHighestBit() == 1 && mask[0];
+}
+
+// JUCE copies actual channel masks back to its setup. A singleton left by a
+// native mono endpoint is not a routing choice for a different device.
+void requestPairAfterNativeMono(juce::BigInteger& mask)
+{
+    if (mask.isZero() || mask.getHighestBit() == 0)
+        mask.setRange(0, 2, true);
+}
+
+juce::String openSelectedChannels(juce::AudioDeviceManager& manager,
+                                  const juce::AudioDeviceManager::AudioDeviceSetup& requested,
+                                  bool allowNativeMonoInput,
+                                  bool allowNativeMonoOutput)
+{
+    // Identical settings are a no-op in JUCE while a device object exists,
+    // including a stopped one whose former masks still look valid.
+    if (auto* current = manager.getCurrentAudioDevice(); current && !current->isPlaying())
+        manager.closeAudioDevice();
+    auto result = manager.setAudioDeviceSetup(requested, true);
+    if (result.isNotEmpty()) {
+        // A transient failure must not silently replace a physical channel
+        // selection (e.g. mono 2 or outputs 3–4) with JUCE's first channels.
+        Log::warn("AUDIO", "Retrying selected channels after: " + result);
+        result = manager.setAudioDeviceSetup(requested, true);
+    }
+
+    // Some drivers reject a pair on a mono endpoint instead of trimming it.
+    // Keep each other direction intact, including on asymmetric ASIO devices.
+    const bool tryMonoIn = allowNativeMonoInput && isFirstStereoPair(requested.inputChannels);
+    const bool tryMonoOut = allowNativeMonoOutput && isFirstStereoPair(requested.outputChannels);
+    if (result.isNotEmpty() && tryMonoIn) {
+        auto mono = requested;
+        mono.useDefaultInputChannels = false;
+        mono.inputChannels.clearBit(1);
+        result = manager.setAudioDeviceSetup(mono, true);
+    }
+    if (result.isNotEmpty() && tryMonoOut) {
+        auto mono = requested;
+        mono.useDefaultOutputChannels = false;
+        mono.outputChannels.clearBit(1);
+        result = manager.setAudioDeviceSetup(mono, true);
+        if (result.isNotEmpty() && tryMonoIn) {
+            mono.useDefaultInputChannels = false;
+            mono.inputChannels.clearBit(1);
+            result = manager.setAudioDeviceSetup(mono, true);
+        }
+    }
+    return result;
+}
+
+// Check the original request too. Checking only the applied setup cannot
+// detect a driver substituting a different complete pair or mono channel.
+bool selectedChannelsMatch(const juce::BigInteger& requested,
+                           const juce::BigInteger& active,
+                           int availableChannels)
+{
+    return requested.isZero() || requested == active
+        || (availableChannels == 1 && isFirstStereoPair(requested)
+            && active.getHighestBit() == 0);
+}
+
+bool selectedRoutingMatches(const juce::AudioDeviceManager::AudioDeviceSetup& requested,
+                            juce::AudioIODevice& device,
+                            bool ignoreOutput = false)
+{
+    if (device.getTypeName().containsIgnoreCase("ASIO") && requested.inputDeviceName.isNotEmpty()
+        && device.getName() != requested.inputDeviceName)
+        return false;
+    return selectedChannelsMatch(requested.inputChannels, device.getActiveInputChannels(),
+                                 device.getInputChannelNames().size())
+        && (ignoreOutput || selectedChannelsMatch(requested.outputChannels, device.getActiveOutputChannels(),
+                                                  device.getOutputChannelNames().size()));
+}
+
 bool channelSelectionReady(bool configured,
                            bool useDefaultChannels,
                            const juce::BigInteger& requested,
@@ -249,10 +327,8 @@ bool prepareOutputDeviceChangeChannels(
         synthesizedInputPair = true;
     }
 
-    if (setup.outputChannels.isZero()) {
-        setup.useDefaultOutputChannels = false;
-        setup.outputChannels.setRange(0, 2, true);
-    }
+    setup.useDefaultOutputChannels = false;
+    requestPairAfterNativeMono(setup.outputChannels);
 
     return synthesizedInputPair;
 }
@@ -312,14 +388,14 @@ juce::String restoreDriverSnapshot(
     if (!snapshot.outputNone)
         setup.outputChannels = snapshot.outputChannels;
 
+    // Rollback is to a known working route. Falling back to defaults could
+    // report success while recording another microphone.
     auto result = forceReopenAudioDevice(deviceManager, setup);
-    if (result.isNotEmpty()) {
-        useDefaultConfiguredChannels(
-            setup,
-            setup.inputDeviceName.isNotEmpty(),
-            setup.outputDeviceName.isNotEmpty());
+    if (result.isNotEmpty())
         result = forceReopenAudioDevice(deviceManager, setup);
-    }
+    if (auto* device = deviceManager.getCurrentAudioDevice();
+        result.isEmpty() && device && !selectedRoutingMatches(setup, *device, snapshot.outputNone))
+        return "previous driver activated different channels";
     return result;
 }
 
@@ -555,8 +631,9 @@ ActionResult AudioEngine::setInputDevice(const juce::String& deviceName)
     const auto previousSetup = setup;
     const auto previousRecoveryState = captureDeviceRecoveryState();
 
-    // Skip restart if device is already set (avoids ASIO re-init that resets BS)
-    if (setup.inputDeviceName == deviceName && !setup.inputChannels.isZero()
+    const bool restoreSelection = (!pendingInputChannels_.isZero() || pendingMonoInput_)
+        && deviceName == getDesiredInputDevice() && getCurrentDeviceType() == getDesiredDeviceType();
+    if (!restoreSelection && setup.inputDeviceName == deviceName && !setup.inputChannels.isZero()
         && isCurrentAudioDeviceReady()) {
         {
             const juce::SpinLock::ScopedLockType sl(desiredDeviceLock_);
@@ -576,25 +653,22 @@ ActionResult AudioEngine::setInputDevice(const juce::String& deviceName)
         }
     }
 
+    // JUCE writes the active mask back to the setup. A native mono microphone
+    // leaves just bit 0 even in pair mode. Its layout belongs to the old device.
+    const bool previousMono = isMonoInputEnabled();
     setup.inputDeviceName = deviceName;
-
-    // Ensure input channels are active (JUCE may clear them after output device change)
-    if (setup.inputChannels.isZero()) {
+    if (restoreSelection) {
+        prepareRecoveryChannels(setup, true, false);
+        setMonoInputEnabled(pendingMonoInput_.value_or(previousMono));
+    } else if (!previousMono && (setup.inputChannels.isZero() || setup.inputChannels.getHighestBit() == 0)) {
         setup.useDefaultInputChannels = false;
-        // Restore a default pair when the driver cleared the input mask.
-        // Mono/Stereo DSP mode and explicit capture selection are separate.
-        setup.inputChannels.setRange(0, 2, true);
+        requestPairAfterNativeMono(setup.inputChannels);
     }
 
     juce::String result;
     {
         AtomicGuard intentionalGuard(intentionalChange_);
-        result = deviceManager_.setAudioDeviceSetup(setup, true);
-        if (result.isNotEmpty()) {
-            Log::warn("AUDIO", "Input setup retry with driver default channels after: " + result);
-            useDefaultConfiguredChannels(setup, true, false);
-            result = deviceManager_.setAudioDeviceSetup(setup, true);
-        }
+        result = openSelectedChannels(deviceManager_, setup, !isMonoInputEnabled(), false);
     }
     if (result.isEmpty()) {
         juce::AudioDeviceManager::AudioDeviceSetup appliedSetup;
@@ -603,11 +677,16 @@ ActionResult AudioEngine::setInputDevice(const juce::String& deviceName)
         if (!appliedDevice
             || appliedDevice->getCurrentSampleRate() <= 0.0
             || appliedDevice->getCurrentBufferSizeSamples() <= 0
+            || !appliedDevice->isPlaying()
+            || !selectedRoutingMatches(setup, *appliedDevice, isOutputNone())
             || !hasUsableActiveChannels(appliedSetup, appliedDevice)) {
             result = "device opened without usable active channels";
+            if (appliedDevice)
+                logDeviceSetupSnapshot("Rejected input setup", appliedDevice);
         }
     }
     if (result.isNotEmpty()) {
+        setMonoInputEnabled(previousMono);
         auto msg = "Failed to set input device '" + deviceName + "': " + result;
         const auto restored = restorePreviousSetupAfterFailedChange(
             previousSetup,
@@ -640,9 +719,16 @@ ActionResult AudioEngine::setOutputDevice(const juce::String& deviceName)
     const auto previousSetup = setup;
     const auto previousRecoveryState = captureDeviceRecoveryState();
 
-    // Skip restart if device is already set (avoids ASIO re-init that resets BS)
-    if (setup.outputDeviceName == deviceName && !setup.outputChannels.isZero()
-        && isCurrentAudioDeviceReady()) {
+    const bool restoreSelection = !pendingOutputChannels_.isZero()
+        && deviceName == getDesiredOutputDevice() && currentType == getDesiredDeviceType();
+    // The UI clears None after this returns. Verify the output even while
+    // muted, or a half-open stereo output could pass the same-device shortcut.
+    if (auto* device = deviceManager_.getCurrentAudioDevice();
+        !restoreSelection && setup.outputDeviceName == deviceName && !setup.outputChannels.isZero()
+        && device && device->isPlaying()
+        && device->getCurrentSampleRate() > 0.0
+        && device->getCurrentBufferSizeSamples() > 0
+        && hasUsableActiveChannels(setup, device, false)) {
         {
             const juce::SpinLock::ScopedLockType sl(desiredDeviceLock_);
             desiredOutputDevice_ = deviceName;
@@ -661,6 +747,8 @@ ActionResult AudioEngine::setOutputDevice(const juce::String& deviceName)
     }
 
     setup.outputDeviceName = deviceName;
+    if (restoreSelection)
+        setup.outputChannels = pendingOutputChannels_;
 
     const bool synthesizedInputPair =
         audio_device_recovery_detail::prepareOutputDeviceChangeChannels(setup);
@@ -671,21 +759,17 @@ ActionResult AudioEngine::setOutputDevice(const juce::String& deviceName)
     juce::String result;
     {
         AtomicGuard intentionalGuard(intentionalChange_);
-        result = deviceManager_.setAudioDeviceSetup(setup, true);
-        if (result.isNotEmpty()) {
-            Log::warn("AUDIO", "Output setup retry with driver default channels after: " + result);
-            useDefaultConfiguredChannels(setup, synthesizedInputPair, true);
-            result = deviceManager_.setAudioDeviceSetup(setup, true);
-        }
+        result = openSelectedChannels(deviceManager_, setup, synthesizedInputPair, true);
     }
     if (result.isEmpty()) {
         juce::AudioDeviceManager::AudioDeviceSetup appliedSetup;
         deviceManager_.getAudioDeviceSetup(appliedSetup);
         auto* appliedDevice = deviceManager_.getCurrentAudioDevice();
-        if (!appliedDevice
+        if (!appliedDevice || !appliedDevice->isPlaying()
             || appliedDevice->getCurrentSampleRate() <= 0.0
             || appliedDevice->getCurrentBufferSizeSamples() <= 0
-            || !hasUsableActiveChannels(appliedSetup, appliedDevice, false)) {
+            || !hasUsableActiveChannels(appliedSetup, appliedDevice, false)
+            || !selectedRoutingMatches(setup, *appliedDevice)) {
             result = "device opened without usable active channels";
         }
     }
@@ -724,6 +808,7 @@ void AudioEngine::setOutputNone(bool none)
     if (!none)
         return;
 
+    pendingOutputChannels_.clear();
     // "None" is an explicit decision not to use the main output. Resolve only
     // the output side of a pending loss so a missing speaker cannot keep the
     // input device in the generic reconnect loop.
@@ -770,10 +855,22 @@ ActionResult AudioEngine::setAsioDevice(const juce::String& deviceName)
         setup.bufferSize = desiredBufferSize_;
     setup.useDefaultInputChannels = false;
     setup.useDefaultOutputChannels = false;
-    if (setup.inputChannels.isZero())
-        setup.inputChannels.setRange(0, 2, true);
-    if (setup.outputChannels.isZero())
-        setup.outputChannels.setRange(0, 2, true);
+    const bool previousMono = isMonoInputEnabled();
+    if (getCurrentDeviceType() == getDesiredDeviceType() && deviceName == getDesiredInputDevice()) {
+        if (pendingMonoInput_)
+            setMonoInputEnabled(*pendingMonoInput_);
+        if (!pendingInputChannels_.isZero() || pendingMonoInput_)
+            setup.inputChannels = pendingInputChannels_;
+        if (!pendingOutputChannels_.isZero())
+            setup.outputChannels = pendingOutputChannels_;
+    }
+    if (isMonoInputEnabled()) {
+        if (setup.inputChannels.isZero())
+            setup.inputChannels.setBit(0);
+    } else {
+        requestPairAfterNativeMono(setup.inputChannels);
+    }
+    requestPairAfterNativeMono(setup.outputChannels);
 
     const auto currentType = getCurrentDeviceType();
     const auto suspendedMonitor = suspendMonitorBeforeExclusiveOpen(
@@ -782,54 +879,25 @@ ActionResult AudioEngine::setAsioDevice(const juce::String& deviceName)
     juce::String result;
     {
         AtomicGuard intentionalGuard(intentionalChange_);
-        result = deviceManager_.setAudioDeviceSetup(setup, true);
-        if (result.isNotEmpty()) {
-            Log::warn("AUDIO", "ASIO setup retry with driver default channels after: " + result);
-            useDefaultConfiguredChannels(setup, true, true);
-            result = deviceManager_.setAudioDeviceSetup(setup, true);
-        }
+        result = openSelectedChannels(deviceManager_, setup, !isMonoInputEnabled(), true);
     }
     if (result.isEmpty()) {
         juce::AudioDeviceManager::AudioDeviceSetup appliedSetup;
         deviceManager_.getAudioDeviceSetup(appliedSetup);
         auto* appliedDevice = deviceManager_.getCurrentAudioDevice();
-        if (!appliedDevice
+        if (!appliedDevice || !appliedDevice->isPlaying()
             || appliedDevice->getCurrentSampleRate() <= 0.0
             || appliedDevice->getCurrentBufferSizeSamples() <= 0
-            || !hasUsableActiveChannels(appliedSetup, appliedDevice, false)) {
+            || !hasUsableActiveChannels(appliedSetup, appliedDevice, false)
+            || !selectedRoutingMatches(setup, *appliedDevice)) {
             result = "device opened without a usable duplex channel set";
         }
     }
     if (result.isNotEmpty()) {
+        setMonoInputEnabled(previousMono);
         auto msg = "Failed to set ASIO device '" + deviceName + "': " + result;
-        juce::String rollbackResult;
-        {
-            AtomicGuard intentionalGuard(intentionalChange_);
-            endpointEventSuppressedUntilMs_ =
-                juce::Time::getMillisecondCounterHiRes()
-                + audio_device_recovery_detail::kEndpointEventReopenSuppressionMs;
-            rollbackResult = audio_device_recovery_detail::forceReopenAudioDevice(
-                deviceManager_, previousSetup);
-        }
-        bool rollbackReady = false;
-        if (rollbackResult.isEmpty()) {
-            juce::AudioDeviceManager::AudioDeviceSetup restoredSetup;
-            deviceManager_.getAudioDeviceSetup(restoredSetup);
-            auto* restoredDevice = deviceManager_.getCurrentAudioDevice();
-            rollbackReady = restoredDevice
-                && restoredDevice->getCurrentSampleRate() > 0.0
-                && restoredDevice->getCurrentBufferSizeSamples() > 0
-                && hasUsableActiveChannels(restoredSetup, restoredDevice, false);
-        }
-        if (rollbackReady) {
-            restoreDeviceRecoveryState(previousRecoveryState);
-            Log::info("AUDIO", "Restored previous ASIO duplex setup after failed device change");
-        } else {
-            if (rollbackResult.isEmpty())
-                rollbackResult = "previous ASIO setup reopened without usable active channels";
-            msg += "; previous setup restore failed: " + rollbackResult;
-            enterDeviceRecoveryAfterRestoreFailure();
-        }
+        restorePreviousSetupAfterFailedChange(
+            previousSetup, false, previousRecoveryState, msg, "ASIO device change");
         if (!restoreSuspendedMonitor(
                 suspendedMonitor, currentSampleRate_.load(std::memory_order_relaxed),
                 "failed ASIO device change"))
@@ -851,6 +919,8 @@ ActionResult AudioEngine::setAsioDevice(const juce::String& deviceName)
     deviceLost_.store(false, std::memory_order_relaxed);
     cancelPendingExternalRestartReopen();
     startupRestorePending_ = false;
+    if (!attemptingReconnection_)
+        clearPendingChannelSelection();
     reconnectCooldown_ = 0;
     reconnectMissCount_ = 0;
     lastAsioDevice_ = deviceName;
@@ -954,7 +1024,12 @@ ActionResult AudioEngine::setMonitorDevice(const juce::String& deviceName)
     }
 
     monitorConfigurationGeneration_.fetch_add(1, std::memory_order_acq_rel);
-    if (monitorOutput_.setDevice(deviceName))
+    // The first monitor selection may happen long after the main stream started.
+    // Use its negotiated rate and keep the monitor's independent buffer size.
+    auto* mainDevice = deviceManager_.getCurrentAudioDevice();
+    const double actualRate = mainDevice ? mainDevice->getCurrentSampleRate() : 0.0;
+    const double mainRate = actualRate > 0.0 ? actualRate : currentSampleRate_.load(std::memory_order_relaxed);
+    if (monitorOutput_.setDevice(deviceName, mainRate))
         return ActionResult::ok();
     return ActionResult::fail("Failed to set monitor device: " + deviceName);
 }
@@ -1014,7 +1089,7 @@ void AudioEngine::syncDesiredFromDevice()
 bool AudioEngine::isCurrentAudioDeviceReady()
 {
     auto* device = deviceManager_.getCurrentAudioDevice();
-    if (!device) return false;
+    if (!device || !device->isPlaying()) return false;
 
     juce::AudioDeviceManager::AudioDeviceSetup setup;
     deviceManager_.getAudioDeviceSetup(setup);
@@ -1163,9 +1238,18 @@ bool AudioEngine::clearDeviceLossAfterReady(
         && setup.outputDeviceName != desiredOutput;
     const bool typeMismatch = desiredType.isNotEmpty()
         && getCurrentDeviceType() != desiredType;
-    const bool inputPending = inputMismatch
+    auto expected = setup;
+    prepareRecoveryChannels(expected, !pendingInputChannels_.isZero(), !pendingOutputChannels_.isZero());
+    auto* active = deviceManager_.getCurrentAudioDevice();
+    const bool pendingInputRoute = (pendingMonoInput_ && *pendingMonoInput_ != isMonoInputEnabled())
+        || (!pendingInputChannels_.isZero() && (!active || !selectedChannelsMatch(
+            expected.inputChannels, active->getActiveInputChannels(), active->getInputChannelNames().size())));
+    const bool pendingOutputRoute = !outputDisabled && !pendingOutputChannels_.isZero()
+        && (!active || !selectedChannelsMatch(expected.outputChannels, active->getActiveOutputChannels(),
+                                              active->getOutputChannelNames().size()));
+    const bool inputPending = inputMismatch || pendingInputRoute
         || (typeMismatch && desiredInput.isNotEmpty());
-    const bool outputPending = outputMismatch
+    const bool outputPending = outputMismatch || pendingOutputRoute
         || (typeMismatch && !outputDisabled && desiredOutput.isNotEmpty());
 
     // Reconcile both directions after every successful open. JUCE can change
@@ -1184,6 +1268,12 @@ bool AudioEngine::clearDeviceLossAfterReady(
     const bool pending = inputPending || outputPending || typeMismatch;
     deviceLost_.store(pending, std::memory_order_release);
 
+    if (!inputPending) {
+        pendingInputChannels_.clear();
+        pendingMonoInput_.reset();
+    }
+    if (!outputPending)
+        pendingOutputChannels_.clear();
     if (!pending) {
         startupRestorePending_ = false;
         return true;
@@ -1261,15 +1351,26 @@ bool AudioEngine::restorePreviousSetupAfterFailedChange(
         endpointEventSuppressedUntilMs_ =
             juce::Time::getMillisecondCounterHiRes()
             + audio_device_recovery_detail::kEndpointEventReopenSuppressionMs;
+        // JUCE remembers the last explicit channel count even if the open failed.
+        // Seed it from the working mask before restoring the default policy.
+        auto reopenSetup = previousSetup;
+        if (!previousSetup.inputChannels.isZero())
+            reopenSetup.useDefaultInputChannels = false;
+        if (!previousSetup.outputChannels.isZero())
+            reopenSetup.useDefaultOutputChannels = false;
         rollbackResult = audio_device_recovery_detail::forceReopenAudioDevice(
-            deviceManager_, previousSetup);
+            deviceManager_, reopenSetup);
+        if (reopenSetup != previousSetup && rollbackResult.isEmpty())
+            rollbackResult = deviceManager_.setAudioDeviceSetup(previousSetup, true);
     }
 
     juce::AudioDeviceManager::AudioDeviceSetup restoredSetup;
     deviceManager_.getAudioDeviceSetup(restoredSetup);
     auto* restoredDevice = deviceManager_.getCurrentAudioDevice();
     const bool rollbackReady = rollbackResult.isEmpty()
-        && restoredDevice
+        && restoredDevice && restoredDevice->isPlaying()
+        && restoredDevice->getActiveInputChannels() == previousSetup.inputChannels
+        && (previousOutputNone || restoredDevice->getActiveOutputChannels() == previousSetup.outputChannels)
         && restoredDevice->getCurrentSampleRate() > 0.0
         && restoredDevice->getCurrentBufferSizeSamples() > 0
         && hasUsableActiveChannels(
@@ -1340,7 +1441,8 @@ bool AudioEngine::markActiveChannelLossIfNeeded(const juce::AudioDeviceManager::
                                                             setup.useDefaultInputChannels,
                                                             setup.inputChannels,
                                                             device->getActiveInputChannels(),
-                                                            device->getInputChannelNames().size());
+                                                            device->getInputChannelNames().size(),
+                                                            isMonoInputEnabled());
     const bool outputReady = device && channelSelectionReady(outputConfigured,
                                                              setup.useDefaultOutputChannels,
                                                              setup.outputChannels,
@@ -1464,6 +1566,8 @@ bool AudioEngine::markInputEndpointRestartPending(
 
 void AudioEngine::clearLossAfterManualInputSelection()
 {
+    pendingMonoInput_.reset();
+    pendingInputChannels_.clear();
     inputDeviceLost_.store(false, std::memory_order_relaxed);
     cancelPendingExternalRestartReopen();
 
@@ -1478,6 +1582,7 @@ void AudioEngine::clearLossAfterManualInputSelection()
 
 void AudioEngine::clearLossAfterManualOutputSelection()
 {
+    pendingOutputChannels_.clear();
     releaseAutomaticOutputMute();
     cancelPendingExternalRestartReopen();
 
@@ -1494,7 +1599,7 @@ void AudioEngine::clearLossAfterManualOutputSelection()
     reconnectMissCount_ = 0;
 }
 
-bool AudioEngine::recoverActiveChannelsWithDriverDefaults(const juce::String& reason)
+bool AudioEngine::recoverActiveChannels(const juce::String& reason)
 {
     jassert(juce::MessageManager::getInstance()->isThisTheMessageThread());
 
@@ -1510,13 +1615,22 @@ bool AudioEngine::recoverActiveChannelsWithDriverDefaults(const juce::String& re
     juce::AudioDeviceManager::AudioDeviceSetup setup;
     deviceManager_.getAudioDeviceSetup(setup);
 
-    Log::warn("AUDIO", "Retrying active-channel recovery with driver default channels: " + reason);
-    useDefaultConfiguredChannels(setup, true, !outputNone_.load(std::memory_order_relaxed));
+    Log::warn("AUDIO", "Retrying invalid active channels: " + reason);
+    auto* current = deviceManager_.getCurrentAudioDevice();
+    const bool inputInvalid = !current || !channelSelectionReady(
+        setup.inputDeviceName.isNotEmpty(), setup.useDefaultInputChannels, setup.inputChannels,
+        current->getActiveInputChannels(), current->getInputChannelNames().size(), isMonoInputEnabled());
+    const bool outputInvalid = !isOutputNone() && (!current || !channelSelectionReady(
+        setup.outputDeviceName.isNotEmpty(), setup.useDefaultOutputChannels, setup.outputChannels,
+        current->getActiveOutputChannels(), current->getOutputChannelNames().size()));
+    prepareRecoveryChannels(setup, inputInvalid, outputInvalid);
 
     juce::String result;
     {
         AtomicGuard intentionalGuard(intentionalChange_);
-        result = deviceManager_.setAudioDeviceSetup(setup, true);
+        if (current && setup == deviceManager_.getAudioDeviceSetup())
+            deviceManager_.closeAudioDevice();
+        result = openSelectedChannels(deviceManager_, setup, inputInvalid && !isMonoInputEnabled(), outputInvalid);
     }
 
     if (result.isNotEmpty()) {
@@ -1531,7 +1645,7 @@ bool AudioEngine::recoverActiveChannelsWithDriverDefaults(const juce::String& re
     juce::AudioDeviceManager::AudioDeviceSetup appliedSetup;
     deviceManager_.getAudioDeviceSetup(appliedSetup);
 
-    if (!device || device->getCurrentSampleRate() <= 0.0 || device->getCurrentBufferSizeSamples() <= 0) {
+    if (!device || !device->isPlaying() || device->getCurrentSampleRate() <= 0.0 || device->getCurrentBufferSizeSamples() <= 0) {
         Log::error("AUDIO", "Active-channel recovery reopened an invalid device");
         logDeviceSetupSnapshot("Active-channel recovery invalid device", device);
         deviceLost_.store(true, std::memory_order_relaxed);
@@ -1540,7 +1654,8 @@ bool AudioEngine::recoverActiveChannelsWithDriverDefaults(const juce::String& re
         return finish(false);
     }
 
-    if (markActiveChannelLossIfNeeded(appliedSetup, device, "Active-channel recovery invalid setup")) {
+    if (markActiveChannelLossIfNeeded(setup, device, "Active-channel recovery invalid setup")
+        || !selectedRoutingMatches(setup, *device, isOutputNone())) {
         deviceLost_.store(true, std::memory_order_relaxed);
         reconnectCooldown_ =
             audio_device_recovery_detail::reconnectCooldownAfterRecovery(false);
@@ -1551,7 +1666,8 @@ bool AudioEngine::recoverActiveChannelsWithDriverDefaults(const juce::String& re
                               device->getCurrentBufferSizeSamples(),
                               "Active-channel recovery actual rate",
                               getCurrentDeviceType().containsIgnoreCase("ASIO"));
-    clearDeviceLossAfterReady(appliedSetup);
+    if (!clearDeviceLossAfterReady(appliedSetup))
+        return finish(false);
     reconnectCooldown_ = 0;
     reconnectMissCount_ = 0;
 
@@ -1574,7 +1690,7 @@ void AudioEngine::scheduleActiveChannelRecovery(const juce::String& reason)
             return;
 
         const bool recovered =
-            recoverActiveChannelsWithDriverDefaults(reason);
+            recoverActiveChannels(reason);
         activeChannelRecoveryPending_.store(false, std::memory_order_release);
         reconnectCooldown_ =
             audio_device_recovery_detail::reconnectCooldownAfterRecovery(recovered);
@@ -1686,12 +1802,7 @@ ActionResult AudioEngine::ensureAudioDeviceReady()
     juce::String result;
     {
         AtomicGuard intentionalGuard(intentionalChange_);
-        result = deviceManager_.setAudioDeviceSetup(setup, true);
-        if (result.isNotEmpty()) {
-            Log::warn("AUDIO", "Restore reopen retry with driver default channels after: " + result);
-            useDefaultConfiguredChannels(setup, true, !outputNone_.load(std::memory_order_relaxed));
-            result = deviceManager_.setAudioDeviceSetup(setup, true);
-        }
+        result = openSelectedChannels(deviceManager_, setup, !isMonoInputEnabled(), !isOutputNone());
     }
     if (result.isNotEmpty()) {
         auto msg = "Failed to reopen audio device after restore: " + result;
@@ -1705,12 +1816,12 @@ ActionResult AudioEngine::ensureAudioDeviceReady()
     if (device && device->getCurrentSampleRate() > 0.0 && device->getCurrentBufferSizeSamples() > 0
         && !hasUsableActiveChannels(appliedSetup, device)) {
         markActiveChannelLossIfNeeded(appliedSetup, device, "Restore reopen active-channel invalid");
-        if (recoverActiveChannelsWithDriverDefaults("Restore reopen active-channel recovery")) {
+        if (recoverActiveChannels("Restore reopen active-channel recovery")) {
             device = deviceManager_.getCurrentAudioDevice();
             deviceManager_.getAudioDeviceSetup(appliedSetup);
         }
     }
-    if (!device || device->getCurrentSampleRate() <= 0.0 || device->getCurrentBufferSizeSamples() <= 0
+    if (!device || !device->isPlaying() || device->getCurrentSampleRate() <= 0.0 || device->getCurrentBufferSizeSamples() <= 0
         || !hasUsableActiveChannels(appliedSetup, device)) {
         auto msg = "Audio device still invalid after restore reopen";
         Log::error("AUDIO", msg);
@@ -1733,9 +1844,53 @@ ActionResult AudioEngine::ensureAudioDeviceReady()
     return ActionResult::ok();
 }
 
+void AudioEngine::clearPendingChannelSelection()
+{
+    pendingInputChannels_.clear();
+    pendingOutputChannels_.clear();
+    pendingMonoInput_.reset();
+}
+
+void AudioEngine::prepareRecoveryChannels(juce::AudioDeviceManager::AudioDeviceSetup& setup,
+                                          bool restoreInput, bool restoreOutput) const
+{
+    // JUCE reports the active device's layout, which may be a fallback.
+    // Restore each direction independently and never widen an explicit mono.
+    const auto type = getCurrentDeviceType();
+    const bool targetDriver = type == getDesiredDeviceType();
+    if ((restoreInput || restoreOutput) && type.containsIgnoreCase("ASIO")) {
+        // ASIO creates a single full-duplex device even with main output muted.
+        const auto duplex = selectAsioDuplexDevice(setup.inputDeviceName, setup.outputDeviceName);
+        setup.inputDeviceName = setup.outputDeviceName = duplex;
+    }
+    if (restoreInput && setup.inputDeviceName.isNotEmpty()) {
+        const auto desired = getDesiredInputDevice();
+        const bool target = targetDriver && (desired.isEmpty() || setup.inputDeviceName == desired);
+        const bool mono = target ? pendingMonoInput_.value_or(isMonoInputEnabled()) : isMonoInputEnabled();
+        if (target && (pendingMonoInput_.has_value() || !pendingInputChannels_.isZero()))
+            setup.inputChannels = pendingInputChannels_; // No legacy mask means the first channel(s).
+        if (!mono)
+            requestPairAfterNativeMono(setup.inputChannels);
+        else if (setup.inputChannels.isZero())
+            setup.inputChannels.setBit(0);
+        setup.useDefaultInputChannels = false;
+    }
+    if (restoreOutput && !isOutputNone() && setup.outputDeviceName.isNotEmpty()) {
+        const auto desired = getDesiredOutputDevice();
+        if (targetDriver && (desired.isEmpty() || setup.outputDeviceName == desired)
+            && (!pendingOutputChannels_.isZero() || (startupRestorePending_ && isOutputAutoMuted())))
+            setup.outputChannels = pendingOutputChannels_;
+        requestPairAfterNativeMono(setup.outputChannels);
+        setup.useDefaultOutputChannels = false;
+    }
+}
+
 void AudioEngine::rememberRestoredDeviceTargets(const juce::String& deviceType,
                                                 const juce::String& inputDevice,
-                                                const juce::String& outputDevice)
+                                                const juce::String& outputDevice,
+                                                const juce::BigInteger& inputChannels,
+                                                const juce::BigInteger& outputChannels,
+                                                std::optional<bool> monoInput)
 {
     jassert(juce::MessageManager::getInstance()->isThisTheMessageThread());
 
@@ -1785,6 +1940,14 @@ void AudioEngine::rememberRestoredDeviceTargets(const juce::String& deviceType,
         && currentType.isNotEmpty()
         && currentType != deviceType;
 
+    clearPendingChannelSelection();
+    if (inputNeedsRestore || (typeNeedsRestore && hasInputTarget)) {
+        pendingInputChannels_ = inputChannels;
+        pendingMonoInput_ = monoInput;
+    }
+    if (outputNeedsRestore || (typeNeedsRestore && hasOutputTarget))
+        pendingOutputChannels_ = outputChannels;
+
     if (!inputNeedsRestore && !outputNeedsRestore && !typeNeedsRestore) {
         startupRestorePending_ = false;
         return;
@@ -1810,23 +1973,19 @@ void AudioEngine::rememberRestoredDeviceTargets(const juce::String& deviceType,
 }
 
 ActionResult AudioEngine::applyAudioDeviceSetup(const juce::AudioDeviceManager::AudioDeviceSetup& setup,
-                                                const juce::String& context)
+                                                const juce::String& context,
+                                                bool requireExactInput)
 {
     juce::AudioDeviceManager::AudioDeviceSetup previousSetup;
     deviceManager_.getAudioDeviceSetup(previousSetup);
     const bool previousOutputNone =
         outputNone_.load(std::memory_order_relaxed);
     const auto previousRecoveryState = captureDeviceRecoveryState();
-    auto setupToApply = setup;
     juce::String result;
     {
         AtomicGuard intentionalGuard(intentionalChange_);
-        result = deviceManager_.setAudioDeviceSetup(setupToApply, true);
-        if (result.isNotEmpty()) {
-            Log::warn("AUDIO", "Device setup retry with driver default channels after: " + result);
-            useDefaultConfiguredChannels(setupToApply, true, !outputNone_.load(std::memory_order_relaxed));
-            result = deviceManager_.setAudioDeviceSetup(setupToApply, true);
-        }
+        result = openSelectedChannels(deviceManager_, setup, !requireExactInput && !isMonoInputEnabled(),
+                                      !isOutputNone());
     }
 
     if (result.isNotEmpty()) {
@@ -1844,7 +2003,7 @@ ActionResult AudioEngine::applyAudioDeviceSetup(const juce::AudioDeviceManager::
     auto* device = deviceManager_.getCurrentAudioDevice();
     juce::AudioDeviceManager::AudioDeviceSetup appliedSetup;
     deviceManager_.getAudioDeviceSetup(appliedSetup);
-    if (device
+    if (!requireExactInput && device
         && device->getCurrentSampleRate() > 0.0
         && device->getCurrentBufferSizeSamples() > 0
         && !hasUsableActiveChannels(appliedSetup, device)) {
@@ -1853,7 +2012,7 @@ ActionResult AudioEngine::applyAudioDeviceSetup(const juce::AudioDeviceManager::
             context.isNotEmpty()
                 ? context + " active-channel invalid"
                 : juce::String("Audio device setup active-channel invalid"));
-        recoverActiveChannelsWithDriverDefaults(
+        recoverActiveChannels(
             context.isNotEmpty()
                 ? context + " active-channel recovery"
                 : juce::String("Audio device setup active-channel recovery"));
@@ -1861,7 +2020,9 @@ ActionResult AudioEngine::applyAudioDeviceSetup(const juce::AudioDeviceManager::
         deviceManager_.getAudioDeviceSetup(appliedSetup);
     }
 
-    const bool ready = device
+    const bool ready = device && device->isPlaying()
+        && selectedRoutingMatches(setup, *device, previousOutputNone)
+        && (!requireExactInput || device->getActiveInputChannels() == setup.inputChannels)
         && device->getCurrentSampleRate() > 0.0
         && device->getCurrentBufferSizeSamples() > 0
         && hasUsableActiveChannels(appliedSetup, device);
@@ -2172,6 +2333,7 @@ ActionResult AudioEngine::setAudioDeviceType(const juce::String& typeName, const
     previousRuntimeSnapshot.bufferSize = currentSetup.bufferSize;
     previousRuntimeSnapshot.inputChannels = currentSetup.inputChannels;
     previousRuntimeSnapshot.outputChannels = currentSetup.outputChannels;
+    previousRuntimeSnapshot.monoInputEnabled = isMonoInputEnabled();
     previousRuntimeSnapshot.outputNone =
         outputNone_.load(std::memory_order_relaxed);
     if (auto* currentDevice = deviceManager_.getCurrentAudioDevice()) {
@@ -2204,6 +2366,13 @@ ActionResult AudioEngine::setAudioDeviceType(const juce::String& typeName, const
                 if (desiredOutputDevice_.isNotEmpty())
                     snap.outputDevice = desiredOutputDevice_;
             }
+            // The current masks may belong to a temporary fallback while
+            // the saved endpoint is disconnected.
+            if (!pendingInputChannels_.isZero())
+                snap.inputChannels = pendingInputChannels_;
+            if (!pendingOutputChannels_.isZero())
+                snap.outputChannels = pendingOutputChannels_;
+            snap.monoInputEnabled = pendingMonoInput_.value_or(snap.monoInputEnabled);
             driverSnapshots_[currentType] = snap;
             Log::info("AUDIO", "Saved " + currentType + " snapshot: in='" + snap.inputDevice
                 + "' out='" + snap.outputDevice + "' SR=" + juce::String(snap.sampleRate)
@@ -2244,6 +2413,12 @@ ActionResult AudioEngine::setAudioDeviceType(const juce::String& typeName, const
     const bool hasExplicitAsioTarget =
         typeName.containsIgnoreCase("ASIO")
         && preferredAsioDevice.isNotEmpty();
+    if (hasExplicitAsioTarget && restoreSnapshot
+        && selectAsioDuplexDevice(restoreSnapshot->inputDevice,
+                                  restoreSnapshot->outputDevice) != preferredAsioDevice) {
+        // Routing on another interface must not override an explicit target.
+        restoreSnapshot = nullptr;
+    }
     if (restoreSnapshot
         && !hasExplicitAsioTarget
         && !audio_device_recovery_detail::snapshotEndpointsAvailable(
@@ -2281,6 +2456,11 @@ ActionResult AudioEngine::setAudioDeviceType(const juce::String& typeName, const
     intentionalChange_.store(true, std::memory_order_release);
     deviceManager_.removeAudioCallback(this);
 
+    // A saved singleton can mean either a native mono endpoint in pair mode
+    // or an explicitly selected channel. Restore both pieces before checking
+    // readiness, while no callback can observe an intermediate capture mode.
+    if (restoreSnapshot)
+        setMonoInputEnabled(restoreSnapshot->monoInputEnabled);
     deviceManager_.setCurrentAudioDeviceType(typeName, true);
 
     auto restorePreviousDriverAfterFailure =
@@ -2291,6 +2471,7 @@ ActionResult AudioEngine::setAudioDeviceType(const juce::String& typeName, const
             const juce::String& failureMessage,
             const juce::String& notificationMessage) -> ActionResult {
             Log::error("AUDIO", failureMessage);
+            setMonoInputEnabled(previousRuntimeSnapshot.monoInputEnabled);
             juce::String restoreError;
             if (currentType.isEmpty()) {
                 restoreError = "previous driver type is unavailable";
@@ -2304,7 +2485,7 @@ ActionResult AudioEngine::setAudioDeviceType(const juce::String& typeName, const
             deviceManager_.getAudioDeviceSetup(restoredSetup);
             auto* restoredDevice = deviceManager_.getCurrentAudioDevice();
             const bool restoreReady = restoreError.isEmpty()
-                && restoredDevice
+                && restoredDevice && restoredDevice->isPlaying()
                 && restoredDevice->getCurrentSampleRate() > 0.0
                 && restoredDevice->getCurrentBufferSizeSamples() > 0
                 && hasUsableActiveChannels(
@@ -2347,6 +2528,23 @@ ActionResult AudioEngine::setAudioDeviceType(const juce::String& typeName, const
             return ActionResult::fail(finalMessage);
         };
 
+    auto configureDriverChannels = [this, restoreSnapshot, &previousRuntimeSnapshot](
+        juce::AudioDeviceManager::AudioDeviceSetup& setup) {
+        setup.useDefaultInputChannels = false;
+        setup.useDefaultOutputChannels = false;
+        setup.inputChannels = restoreSnapshot ? restoreSnapshot->inputChannels : juce::BigInteger{};
+        setup.outputChannels = restoreSnapshot ? restoreSnapshot->outputChannels : juce::BigInteger{};
+        if (isMonoInputEnabled()) {
+            if (!restoreSnapshot)
+                setup.inputChannels = previousRuntimeSnapshot.inputChannels;
+            if (setup.inputChannels.isZero())
+                setup.inputChannels.setBit(0);
+        } else {
+            requestPairAfterNativeMono(setup.inputChannels);
+        }
+        requestPairAfterNativeMono(setup.outputChannels);
+    };
+
     // For ASIO, pick the preferred device (or first available)
     if (typeName.containsIgnoreCase("ASIO")) {
         auto failAsioSwitch = [&restorePreviousDriverAfterFailure](
@@ -2368,8 +2566,8 @@ ActionResult AudioEngine::setAudioDeviceType(const juce::String& typeName, const
             return failAsioSwitch("Preferred ASIO device not available: " + preferredAsioDevice);
 
         juce::String savedAsioDevice;
-        if (hasSnapshot && preferredAsioDevice.isEmpty()) {
-            const auto& snapshot = snapIt->second;
+        if (restoreSnapshot && preferredAsioDevice.isEmpty()) {
+            const auto& snapshot = *restoreSnapshot;
             if (!audio_device_recovery_detail::snapshotEndpointsAvailable(
                     snapshot, devices, devices)) {
                 return failAsioSwitch(
@@ -2405,10 +2603,10 @@ ActionResult AudioEngine::setAudioDeviceType(const juce::String& typeName, const
         int bs = desiredBufferSize_ > 0
             ? desiredBufferSize_
             : currentBufferSize_.load();
-        if (hasSnapshot) {
-            if (!desiredSRBSSet_ && snapIt->second.sampleRate > 0)
-                sr = snapIt->second.sampleRate;
-            if (snapIt->second.bufferSize > 0) bs = snapIt->second.bufferSize;
+        if (restoreSnapshot) {
+            if (!desiredSRBSSet_ && restoreSnapshot->sampleRate > 0)
+                sr = restoreSnapshot->sampleRate;
+            if (restoreSnapshot->bufferSize > 0) bs = restoreSnapshot->bufferSize;
         }
 
         bool asioOpened = false;
@@ -2418,35 +2616,15 @@ ActionResult AudioEngine::setAudioDeviceType(const juce::String& typeName, const
             setup.outputDeviceName = deviceToUse;
             setup.sampleRate = sr;
             setup.bufferSize = bs;
-            setup.useDefaultInputChannels = false;
-            setup.useDefaultOutputChannels = false;
-            if (hasSnapshot && !snapIt->second.inputChannels.isZero())
-                setup.inputChannels = snapIt->second.inputChannels;
-            else
-                setup.inputChannels.setRange(0, 2, true);
-            if (hasSnapshot && !snapIt->second.outputChannels.isZero())
-                setup.outputChannels = snapIt->second.outputChannels;
-            else
-                setup.outputChannels.setRange(0, 2, true);
+            configureDriverChannels(setup);
 
-            auto result = deviceManager_.setAudioDeviceSetup(setup, true);
+            auto result = openSelectedChannels(deviceManager_, setup, !isMonoInputEnabled(), true);
             if (result.isNotEmpty()) {
                 Log::warn("AUDIO", "ASIO setup failed (device='" + deviceToUse + "' SR=" + juce::String(sr) + " BS=" + juce::String(bs) + "): " + result);
-                // First relax only the channel mask. If the explicit
-                // mask was the problem, keep the requested SR/BS so a
-                // 48k restore does not unnecessarily fall through to a
-                // driver-chosen 44.1k mode.
-                useDefaultConfiguredChannels(setup, true, true);
-                result = deviceManager_.setAudioDeviceSetup(setup, true);
-                if (result.isNotEmpty()) {
-                    Log::warn("AUDIO", "ASIO default-channel retry failed (device='" + deviceToUse + "'): " + result);
-                    // Last resort: let the ASIO driver choose SR/BS as well,
-                    // still using its native channel layout.
-                    setup.sampleRate = 0;
-                    setup.bufferSize = 0;
-                    useDefaultConfiguredChannels(setup, true, true);
-                    result = deviceManager_.setAudioDeviceSetup(setup, true);
-                }
+                // Last resort: let the driver choose SR/BS, keeping the route.
+                setup.sampleRate = 0;
+                setup.bufferSize = 0;
+                result = openSelectedChannels(deviceManager_, setup, !isMonoInputEnabled(), true);
                 if (result.isNotEmpty()) {
                     Log::warn("AUDIO", "ASIO fallback also failed (device='" + deviceToUse + "'): " + result);
                     continue;  // try next device
@@ -2464,11 +2642,12 @@ ActionResult AudioEngine::setAudioDeviceType(const juce::String& typeName, const
                 ? opened->getActiveOutputChannels()
                 : juce::BigInteger {};
             const bool candidateReady = opened
-                && opened->isOpen()
+                && opened->isOpen() && opened->isPlaying()
                 && opened->getName() == deviceToUse
                 && actualSR > 0.0
                 && actualBS > 0
-                && hasUsableActiveChannels(appliedSetup, opened, false);
+                && hasUsableActiveChannels(appliedSetup, opened, false)
+                && selectedRoutingMatches(setup, *opened);
             if (!candidateReady) {
                 Log::warn("AUDIO", "ASIO candidate opened without a usable duplex stream "
                     "(requested='" + deviceToUse
@@ -2496,7 +2675,8 @@ ActionResult AudioEngine::setAudioDeviceType(const juce::String& typeName, const
         }
     } else {
         // Non-ASIO: initialize with defaults first, then try to restore snapshot
-        auto result = deviceManager_.initialiseWithDefaultDevices(2, 2);
+        auto result = audio_device_recovery_detail::initialiseWithDefaultDeviceFallbacks(
+            deviceManager_, "Driver switch");
         if (result.isNotEmpty()) {
             auto msg = "Failed to switch to " + typeName + ": " + result;
             return restorePreviousDriverAfterFailure(
@@ -2542,36 +2722,17 @@ ActionResult AudioEngine::setAudioDeviceType(const juce::String& typeName, const
             setup.sampleRate = currentSampleRate_;
         }
 
-        setup.useDefaultInputChannels = false;
-        setup.useDefaultOutputChannels = false;
-        if (restoreSnapshot && !restoreSnapshot->inputChannels.isZero())
-            setup.inputChannels = restoreSnapshot->inputChannels;
-        else
-            setup.inputChannels.setRange(0, 2, true);
-        if (restoreSnapshot && !restoreSnapshot->outputChannels.isZero())
-            setup.outputChannels = restoreSnapshot->outputChannels;
-        else
-            setup.outputChannels.setRange(0, 2, true);
-        auto restoreErr = deviceManager_.setAudioDeviceSetup(setup, true);
+        configureDriverChannels(setup);
+        auto restoreErr = openSelectedChannels(deviceManager_, setup, !isMonoInputEnabled(), true);
+        if (auto* device = deviceManager_.getCurrentAudioDevice();
+            restoreErr.isEmpty() && device
+            && !selectedRoutingMatches(setup, *device, restoreSnapshot && restoreSnapshot->outputNone))
+            restoreErr = "audio device is not ready on the selected channels";
         if (restoreErr.isNotEmpty()) {
-            Log::warn("AUDIO", "Snapshot restore failed: " + restoreErr);
-            const bool snapshotUsesOutput =
-                restoreSnapshot && !restoreSnapshot->outputNone;
-            useDefaultConfiguredChannels(
-                setup, true,
-                restoreSnapshot
-                    ? snapshotUsesOutput
-                    : !outputNone_.load(std::memory_order_relaxed));
-            restoreErr = deviceManager_.setAudioDeviceSetup(setup, true);
-            if (restoreErr.isNotEmpty()) {
-                Log::warn("AUDIO", "Snapshot default-channel restore failed: " + restoreErr);
-                if (restoreSnapshot) {
-                    auto msg = "Cannot restore the selected endpoints while switching to "
-                        + typeName + ": " + restoreErr;
-                    return restorePreviousDriverAfterFailure(
-                        msg, "Driver switch failed - previous endpoints restored");
-                }
-            }
+            auto msg = "Cannot restore the selected endpoints while switching to "
+                + typeName + ": " + restoreErr;
+            return restorePreviousDriverAfterFailure(
+                msg, "Driver switch failed - previous endpoints restored");
         }
     }
     // Update current runtime SR/BS from the ACTUAL device after type switch.
@@ -2599,7 +2760,7 @@ ActionResult AudioEngine::setAudioDeviceType(const juce::String& typeName, const
                     restoreSnapshot->inputDevice,
                     restoreSnapshot->outputDevice,
                     restoreSnapshot->outputNone);
-            switchedDeviceReady = restoredEndpointsMatch
+            switchedDeviceReady = restoredEndpointsMatch && device->isPlaying()
                 && hasUsableActiveChannels(
                     switchedSetup, device, targetOutputNone);
             if (!restoredEndpointsMatch) {
@@ -2631,6 +2792,8 @@ ActionResult AudioEngine::setAudioDeviceType(const juce::String& typeName, const
     inputDeviceLost_.store(false, std::memory_order_relaxed);
     cancelPendingExternalRestartReopen();
     startupRestorePending_ = false;
+    if (!attemptingReconnection_)
+        clearPendingChannelSelection();
     releaseAutomaticOutputMute();
     // Clear "None" output state new driver type has its own output device.
     // Without this, OUT mute button stays locked after WASAPI "None" ASIO switch.
@@ -2639,7 +2802,7 @@ ActionResult AudioEngine::setAudioDeviceType(const juce::String& typeName, const
         outputMuted_.store(false, std::memory_order_seq_cst);
     }
     // Restore "None" from snapshot if target driver had it saved
-    if (hasSnapshot && snapIt->second.outputNone) {
+    if (restoreSnapshot && restoreSnapshot->outputNone) {
         outputNone_.store(true, std::memory_order_seq_cst);
         outputMuted_.store(true, std::memory_order_seq_cst);
     }
@@ -3455,7 +3618,7 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
                 juce::AudioDeviceManager::AudioDeviceSetup queuedSetup;
                 deviceManager_.getAudioDeviceSetup(queuedSetup);
                 auto* queuedDevice = deviceManager_.getCurrentAudioDevice();
-                const bool queuedStreamReady = queuedDevice
+                const bool queuedStreamReady = queuedDevice && queuedDevice->isPlaying()
                     && queuedDevice->getCurrentSampleRate() > 0.0
                     && queuedDevice->getCurrentBufferSizeSamples() > 0
                     && hasUsableActiveChannels(queuedSetup, queuedDevice);
@@ -3503,34 +3666,26 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
                 const auto desiredBS = desiredBufferSize_;
 
                 juce::String restoreError;
+                const bool previousMono = isMonoInputEnabled();
+                auto requested = queuedSetup;
                 if (inAvail || outAvail) {
                     AtomicGuard intentionalGuard(intentionalChange_);
-                    juce::AudioDeviceManager::AudioDeviceSetup s;
-                    deviceManager_.getAudioDeviceSetup(s);
-                    if (inAvail) s.inputDeviceName = desiredIn;
-                    if (outAvail) s.outputDeviceName = desiredOut;
-                    if (inAvail && s.inputChannels.isZero()) {
-                        s.useDefaultInputChannels = false;
-                        s.inputChannels.setRange(0, 2, true);
-                    }
-                    if (outAvail && s.outputChannels.isZero()) {
-                        s.useDefaultOutputChannels = false;
-                        s.outputChannels.setRange(0, 2, true);
-                    }
-                    s.sampleRate = desiredSR;
-                    s.bufferSize = desiredBS;
-                    restoreError = deviceManager_.setAudioDeviceSetup(s, true);
-                    if (restoreError.isNotEmpty()) {
-                        Log::warn("AUDIO", "Fallback restore retry with driver default channels after: " + restoreError);
-                        useDefaultConfiguredChannels(s, inAvail, outAvail);
-                        restoreError = deviceManager_.setAudioDeviceSetup(s, true);
-                    }
+                    if (inAvail) requested.inputDeviceName = desiredIn;
+                    if (outAvail) requested.outputDeviceName = desiredOut;
+                    prepareRecoveryChannels(requested, inAvail, outAvail);
+                    if (inAvail && pendingMonoInput_)
+                        setMonoInputEnabled(*pendingMonoInput_);
+                    requested.sampleRate = desiredSR;
+                    requested.bufferSize = desiredBS;
+                    restoreError = openSelectedChannels(deviceManager_, requested,
+                                                         inAvail && !isMonoInputEnabled(), outAvail);
                 }
 
                 auto* restoredDevice = deviceManager_.getCurrentAudioDevice();
                 juce::AudioDeviceManager::AudioDeviceSetup restoredSetup;
                 deviceManager_.getAudioDeviceSetup(restoredSetup);
-                const bool restoredStreamReady = restoredDevice
+                const bool restoredStreamReady = restoredDevice && restoredDevice->isPlaying()
+                    && selectedRoutingMatches(requested, *restoredDevice, isOutputNone())
                     && restoredDevice->getCurrentSampleRate() > 0.0
                     && restoredDevice->getCurrentBufferSizeSamples() > 0
                     && hasUsableActiveChannels(restoredSetup, restoredDevice);
@@ -3543,6 +3698,7 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
                 if (restoredStreamReady) {
                     fullyRestored = clearDeviceLossAfterReady(restoredSetup);
                 } else {
+                    setMonoInputEnabled(previousMono);
                     juce::String latestDesiredType;
                     juce::String latestDesiredInput;
                     juce::String latestDesiredOutput;
@@ -4009,17 +4165,8 @@ void AudioEngine::scheduleSameDeviceReopenAfterExternalRestart(
                     juce::Time::getMillisecondCounterHiRes()
                     + audio_device_recovery_detail::kEndpointEventReopenSuppressionMs;
                 Log::info("AUDIO", "Same-device restart is closing and recreating the current audio device");
-                result = audio_device_recovery_detail::forceReopenAudioDevice(
-                    deviceManager_, reopenSetup);
-                if (result.isNotEmpty()) {
-                    Log::warn("AUDIO", "Same-device restart re-open retry with driver default channels after: " + result);
-                    useDefaultConfiguredChannels(reopenSetup,
-                                                  reopenSetup.inputDeviceName.isNotEmpty(),
-                                                  reopenSetup.outputDeviceName.isNotEmpty()
-                                                      && !outputNone_.load(std::memory_order_relaxed));
-                    result = audio_device_recovery_detail::forceReopenAudioDevice(
-                        deviceManager_, reopenSetup);
-                }
+                deviceManager_.closeAudioDevice();
+                result = openSelectedChannels(deviceManager_, reopenSetup, !isMonoInputEnabled(), !isOutputNone());
                 endpointEventSuppressedUntilMs_ =
                     juce::Time::getMillisecondCounterHiRes()
                     + audio_device_recovery_detail::kEndpointEventReopenSuppressionMs;
@@ -4037,7 +4184,8 @@ void AudioEngine::scheduleSameDeviceReopenAfterExternalRestart(
             auto* device = deviceManager_.getCurrentAudioDevice();
             juce::AudioDeviceManager::AudioDeviceSetup appliedSetup;
             deviceManager_.getAudioDeviceSetup(appliedSetup);
-            const bool ready = device
+            const bool ready = device && device->isPlaying()
+                && selectedRoutingMatches(reopenSetup, *device, isOutputNone())
                 && device->getCurrentSampleRate() > 0.0
                 && device->getCurrentBufferSizeSamples() > 0
                 && hasUsableActiveChannels(appliedSetup, device);
@@ -4222,27 +4370,27 @@ void AudioEngine::attemptReconnection()
                     + desiredType + "'");
                 return;
             }
+        }
 
-            // Settings restore owns these explicit targets. Seed or refresh the
-            // desired driver's snapshot before switching so setAudioDeviceType
-            // cannot accept that driver's first enumerated default instead.
-            if (desiredIn.isNotEmpty() || desiredOut.isNotEmpty() || outputDisabled) {
-                auto& recoverySnapshot = driverSnapshots_[desiredType];
-                if (desiredIn.isNotEmpty())
-                    recoverySnapshot.inputDevice = desiredIn;
-                if (desiredOut.isNotEmpty())
-                    recoverySnapshot.outputDevice = desiredOut;
-                recoverySnapshot.sampleRate = desiredSampleRate_;
-                recoverySnapshot.bufferSize = desiredBufferSize_;
-                recoverySnapshot.outputNone = outputDisabled;
-
-                juce::AudioDeviceManager::AudioDeviceSetup currentSetup;
-                deviceManager_.getAudioDeviceSetup(currentSetup);
-                if (recoverySnapshot.inputChannels.isZero())
-                    recoverySnapshot.inputChannels = currentSetup.inputChannels;
-                if (recoverySnapshot.outputChannels.isZero())
-                    recoverySnapshot.outputChannels = currentSetup.outputChannels;
-            }
+        // Attach the saved masks to their own driver before opening it. A
+        // temporary device may have fewer channels or a different mono mode.
+        if (desiredIn.isNotEmpty() || desiredOut.isNotEmpty() || isOutputNone()) {
+            auto& snapshot = driverSnapshots_[desiredType];
+            const bool sameInput = snapshot.inputDevice == desiredIn;
+            const bool sameOutput = snapshot.outputDevice == desiredOut;
+            if (desiredIn.isNotEmpty())
+                snapshot.inputDevice = desiredIn;
+            if (desiredOut.isNotEmpty())
+                snapshot.outputDevice = desiredOut;
+            snapshot.sampleRate = desiredSampleRate_;
+            snapshot.bufferSize = desiredBufferSize_;
+            snapshot.outputNone = isOutputNone();
+            if (!pendingInputChannels_.isZero() || !sameInput)
+                snapshot.inputChannels = pendingInputChannels_;
+            if (!pendingOutputChannels_.isZero() || !sameOutput)
+                snapshot.outputChannels = pendingOutputChannels_;
+            if (pendingMonoInput_ || !sameInput)
+                snapshot.monoInputEnabled = pendingMonoInput_.value_or(isMonoInputEnabled());
         }
 
         auto result = setAudioDeviceType(desiredType, preferredAsioDevice);
@@ -4255,6 +4403,7 @@ void AudioEngine::attemptReconnection()
             return;
         }
 
+        clearPendingChannelSelection();
         reconnectMissCount_ = 0;
         reconnectCooldown_ = 0;
         if (onDeviceReconnected) onDeviceReconnected();
@@ -4333,37 +4482,44 @@ void AudioEngine::attemptReconnection()
     setup.sampleRate = desiredSampleRate_;
     setup.bufferSize = desiredBufferSize_;
 
-    auto setupToApply = setup;
+    const bool restoreInput = isInputDeviceLost() || !pendingInputChannels_.isZero();
+    const bool restoreOutput = isOutputAutoMuted() || !pendingOutputChannels_.isZero();
+    const bool previousMono = isMonoInputEnabled();
+    prepareRecoveryChannels(setup, restoreInput, restoreOutput);
     juce::String result;
     {
         AtomicGuard intentionalGuard(intentionalChange_);
-        result = deviceManager_.setAudioDeviceSetup(setupToApply, true);
-        if (result.isNotEmpty()) {
-            Log::warn("AUDIO", "Reconnection retry with driver default channels after: " + result);
-            useDefaultConfiguredChannels(setupToApply, true, !outputNone_.load(std::memory_order_relaxed));
-            result = deviceManager_.setAudioDeviceSetup(setupToApply, true);
-        }
+        if (restoreInput && pendingMonoInput_)
+            setMonoInputEnabled(*pendingMonoInput_);
+        result = openSelectedChannels(deviceManager_, setup,
+                                      restoreInput && !isMonoInputEnabled(), restoreOutput && !isOutputNone());
     }
     if (result.isEmpty()) {
         auto* device = deviceManager_.getCurrentAudioDevice();
-        juce::AudioDeviceManager::AudioDeviceSetup appliedSetup;
-        deviceManager_.getAudioDeviceSetup(appliedSetup);
-        bool readyAfterReconnect = device
-            && device->getCurrentSampleRate() > 0.0
-            && device->getCurrentBufferSizeSamples() > 0
-            && hasUsableActiveChannels(appliedSetup, device);
-
-        if (!readyAfterReconnect && device
-            && device->getCurrentSampleRate() > 0.0
-            && device->getCurrentBufferSizeSamples() > 0) {
-            markActiveChannelLossIfNeeded(appliedSetup, device, "Reconnection active-channel invalid");
-            readyAfterReconnect = recoverActiveChannelsWithDriverDefaults("Reconnection active-channel recovery");
-            device = deviceManager_.getCurrentAudioDevice();
-            deviceManager_.getAudioDeviceSetup(appliedSetup);
-        }
-
-        if (!readyAfterReconnect) {
-            Log::error("AUDIO", "Reconnection opened an invalid or zero-active device");
+        const auto appliedSetup = deviceManager_.getAudioDeviceSetup();
+        if (!device || !device->isPlaying()
+            || device->getCurrentSampleRate() <= 0.0
+            || device->getCurrentBufferSizeSamples() <= 0
+            || !hasUsableActiveChannels(appliedSetup, device)
+            || !selectedRoutingMatches(setup, *device, isOutputNone())) {
+            markActiveChannelLossIfNeeded(setup, device, "Reconnection active-channel invalid");
+            // JUCE has already replaced its setup with the reported masks. Do
+            // not let a partial or remapped channel become the next request.
+            if (device && !selectedChannelsMatch(setup.inputChannels, device->getActiveInputChannels(),
+                                                  device->getInputChannelNames().size())) {
+                pendingInputChannels_ = setup.inputChannels;
+                pendingMonoInput_ = isMonoInputEnabled();
+                publishInputDeviceLoss();
+            }
+            if (device && !isOutputNone()
+                && !selectedChannelsMatch(setup.outputChannels, device->getActiveOutputChannels(),
+                                           device->getOutputChannelNames().size())) {
+                pendingOutputChannels_ = setup.outputChannels;
+                autoMuteOutputForDeviceLoss();
+            }
+            if (isInputDeviceLost())
+                setMonoInputEnabled(previousMono);
+            Log::error("AUDIO", "Reconnection did not start the requested channels");
             logDeviceSetupSnapshot("Reconnection invalid setup", device);
             deviceLost_.store(true, std::memory_order_relaxed);
             reconnectCooldown_ =
@@ -4379,11 +4535,14 @@ void AudioEngine::attemptReconnection()
         }
         reconnectCooldown_ = 0;
         reconnectMissCount_ = 0;
-        Log::info("AUDIO", "Device reconnected: " + setupToApply.inputDeviceName + " / " + setupToApply.outputDeviceName);
-        Log::audit("AUDIO", "Reconnection success: SR=" + juce::String(setupToApply.sampleRate) + " BS=" + juce::String(setupToApply.bufferSize));
+        externalDeviceRestartPending_.store(false, std::memory_order_release);
+        Log::info("AUDIO", "Device reconnected: " + appliedSetup.inputDeviceName + " / " + appliedSetup.outputDeviceName);
+        Log::audit("AUDIO", "Reconnection success: SR=" + juce::String(appliedSetup.sampleRate) + " BS=" + juce::String(appliedSetup.bufferSize));
         pushNotification("Device reconnected", NotificationLevel::Info);
         if (onDeviceReconnected) onDeviceReconnected();
     } else {
+        setMonoInputEnabled(previousMono);
+        reconnectCooldown_ = kReconnectCooldownTicks;
         Log::error("AUDIO", "Reconnection failed (in='" + setup.inputDeviceName + "' out='" + setup.outputDeviceName + "'): " + result);
     }
     // BoolGuard resets attemptingReconnection_ on scope exit

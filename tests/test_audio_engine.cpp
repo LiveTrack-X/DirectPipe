@@ -145,7 +145,12 @@ struct ManagedFakeDeviceStats {
     juce::String deviceName { "Recovery Device" };
     juce::StringArray deviceNames;
     juce::String failDeviceName;
+    juce::String failInputOnce;
+    bool removeFailedInput = false;
     juce::String noActiveChannelsDeviceName;
+    juce::String monoInputDeviceName;
+    juce::String monoOutputDeviceName;
+    bool trimExcessInputChannels = false;
     juce::String partialInputChannelsDeviceName;
     juce::String partialOutputChannelsDeviceName;
     juce::String zeroSampleRateDeviceName;
@@ -186,7 +191,7 @@ public:
     juce::StringArray getOutputChannelNames() override
     {
         juce::StringArray names;
-        for (int i = 0; i < stats_->availableOutputChannels; ++i)
+        for (int i = 0; i < availableOutputs(); ++i)
             names.add("Out " + juce::String(i + 1));
         return names;
     }
@@ -194,7 +199,7 @@ public:
     juce::StringArray getInputChannelNames() override
     {
         juce::StringArray names;
-        for (int i = 0; i < stats_->availableInputChannels; ++i)
+        for (int i = 0; i < availableInputs(); ++i)
             names.add("In " + juce::String(i + 1));
         return names;
     }
@@ -217,6 +222,12 @@ public:
             + " outFirst=" + juce::String(outputChannels.findNextSetBit(0))
             + " sr=" + juce::String(sampleRate)
             + " bs=" + juce::String(bufferSizeSamples));
+        if (stats_->failInputOnce.isNotEmpty() && inputDeviceName_ == stats_->failInputOnce) {
+            stats_->failInputOnce.clear();
+            if (stats_->removeFailedInput)
+                stats_->deviceNames.removeString(inputDeviceName_);
+            return "test input busy";
+        }
         if (inputDeviceName_ == stats_->failDeviceName
             || outputDeviceName_ == stats_->failDeviceName)
             return "test selected device refuses open";
@@ -234,9 +245,9 @@ public:
         if (stats_->failOutputFirstChannel >= 0
             && outputChannels.findNextSetBit(0) == stats_->failOutputFirstChannel)
             return "test device refuses requested output channel";
-        if (inputChannels.getHighestBit() >= stats_->availableInputChannels)
+        if (inputChannels.getHighestBit() >= availableInputs() && !stats_->trimExcessInputChannels)
             return "test device input channel unavailable";
-        if (outputChannels.getHighestBit() >= stats_->availableOutputChannels)
+        if (outputChannels.getHighestBit() >= availableOutputs())
             return "test device output channel unavailable";
         if (stats_->failMultiChannelOpen && (inputCount > 1 || outputCount > 1))
             return "test device requires mono input/output";
@@ -246,6 +257,9 @@ public:
             || inputDeviceName_ == stats_->noActiveChannelsDeviceName
             || outputDeviceName_ == stats_->noActiveChannelsDeviceName;
         activeInput_ = reportNoActiveChannels ? juce::BigInteger() : inputChannels;
+        // CoreAudio trims requests to the device's physical channel count.
+        if (activeInput_.getHighestBit() >= availableInputs())
+            activeInput_.setRange(availableInputs(), activeInput_.getHighestBit() + 1 - availableInputs(), false);
         activeOutput_ = reportNoActiveChannels ? juce::BigInteger() : outputChannels;
         if (inputDeviceName_ == stats_->partialInputChannelsDeviceName
             || outputDeviceName_ == stats_->partialInputChannelsDeviceName)
@@ -305,6 +319,18 @@ public:
     int getXRunCount() const noexcept override { return stats_->reportedXRuns; }
 
 private:
+    int availableOutputs() const
+    {
+        return stats_->monoOutputDeviceName.isNotEmpty() && outputDeviceName_ == stats_->monoOutputDeviceName
+            ? 1 : stats_->availableOutputChannels;
+    }
+
+    int availableInputs() const
+    {
+        return stats_->monoInputDeviceName.isNotEmpty() && inputDeviceName_ == stats_->monoInputDeviceName
+            ? 1 : stats_->availableInputChannels;
+    }
+
     juce::String outputDeviceName_;
     juce::String inputDeviceName_;
     std::shared_ptr<ManagedFakeDeviceStats> stats_;
@@ -1190,6 +1216,390 @@ TEST_F(AudioEngineTest, GenuineMonoInputSurvivesOutputDeviceChange)
     EXPECT_EQ(stats->openAttempts.back(), std::make_pair(1, 2));
 }
 
+TEST_F(AudioEngineTest, InputSwitchRestoresPairAfterNativeMonoWithSeparateOutput)
+{
+    auto stats = std::make_shared<ManagedFakeDeviceStats>();
+    stats->separateInputsAndOutputs = true;
+    stats->deviceNames = { "Interface", "Headset", "Combined Output" };
+    stats->availableInputChannels = 4;
+    stats->monoInputDeviceName = "Headset";
+    stats->trimExcessInputChannels = true;
+    auto& manager = engine_->getAudioDeviceManagerForTest();
+    addManagedFakeDeviceType(manager, stats);
+    auto initial = managedDuplexSetup("Interface");
+    initial.outputDeviceName = "Headset";
+    ASSERT_TRUE(manager.setAudioDeviceSetup(initial, true).isEmpty());
+
+    for (const auto& output : { "Headset", "Combined Output" }) {
+        ASSERT_TRUE(engine_->setInputDevice("Headset"));
+        ASSERT_EQ(manager.getAudioDeviceSetup().inputChannels.countNumberOfSetBits(), 1);
+        ASSERT_TRUE(engine_->setOutputDevice(output));
+        ASSERT_FALSE(engine_->isMonoInputEnabled());
+        const auto result = engine_->setInputDevice("Interface");
+        ASSERT_TRUE(result) << result.message.toStdString();
+        const auto after = manager.getAudioDeviceSetup();
+        EXPECT_EQ(after.inputDeviceName, "Interface");
+        EXPECT_EQ(after.inputChannels, initial.inputChannels);
+        EXPECT_EQ(after.outputDeviceName, output);
+        EXPECT_EQ(after.outputChannels, initial.outputChannels);
+        EXPECT_EQ(after.sampleRate, initial.sampleRate);
+        EXPECT_EQ(after.bufferSize, initial.bufferSize);
+        EXPECT_FALSE(engine_->isMonoInputEnabled());
+        EXPECT_EQ(engine_->getDesiredInputDevice(), "Interface");
+    }
+}
+
+TEST_F(AudioEngineTest, InputSwitchExpandsDefaultMonoButRollsBackAnIncompletePair)
+{
+    auto stats = std::make_shared<ManagedFakeDeviceStats>();
+    stats->separateInputsAndOutputs = true;
+    stats->deviceNames = { "Strict Mono", "Partial", "Removed", "Interface" };
+    stats->monoInputDeviceName = "Strict Mono";
+    stats->partialInputChannelsDeviceName = "Partial";
+    auto& manager = engine_->getAudioDeviceManagerForTest();
+    addManagedFakeDeviceType(manager, stats);
+    ASSERT_TRUE(manager.initialiseWithDefaultDevices(1, 2).isEmpty());
+    const auto before = manager.getAudioDeviceSetup();
+    ASSERT_EQ(before.inputDeviceName, "Strict Mono");
+    ASSERT_TRUE(before.useDefaultInputChannels);
+    ASSERT_EQ(before.inputChannels.countNumberOfSetBits(), 1);
+
+    EXPECT_FALSE(engine_->setInputDevice("Partial"));
+    EXPECT_TRUE(manager.getAudioDeviceSetup() == before);
+    EXPECT_FALSE(engine_->isInputDeviceLost());
+
+    stats->failInputOnce = "Removed";
+    stats->removeFailedInput = true;
+    EXPECT_FALSE(engine_->setInputDevice("Removed"));
+    EXPECT_TRUE(manager.getAudioDeviceSetup() == before);
+    EXPECT_FALSE(engine_->isInputDeviceLost());
+
+    const auto result = engine_->setInputDevice("Interface");
+    ASSERT_TRUE(result) << result.message.toStdString();
+    EXPECT_EQ(manager.getAudioDeviceSetup().inputChannels.countNumberOfSetBits(), 2);
+    // Return to the original microphone after the manager has cached two inputs.
+    ASSERT_TRUE(engine_->setInputDevice("Strict Mono"));
+    EXPECT_EQ(manager.getAudioDeviceSetup().inputChannels, before.inputChannels);
+    EXPECT_FALSE(engine_->isMonoInputEnabled());
+}
+
+TEST_F(AudioEngineTest, InputSwitchBetweenStrictMonoDevicesKeepsOneInput)
+{
+    auto stats = prepareInputCaptureTest(1);
+    stats->separateInputsAndOutputs = true;
+    stats->deviceNames = { stats->deviceName, "Other Mono" };
+    const auto result = engine_->setInputDevice("Other Mono");
+    ASSERT_TRUE(result) << result.message.toStdString();
+    const auto after = engine_->getAudioDeviceManagerForTest().getAudioDeviceSetup();
+    EXPECT_EQ(after.inputDeviceName, "Other Mono");
+    EXPECT_EQ(after.inputChannels.countNumberOfSetBits(), 1);
+    EXPECT_FALSE(engine_->isMonoInputEnabled());
+}
+
+TEST_F(AudioEngineTest, InputSwitchRestoresDefaultStereoAfterRejectedMonoRetry)
+{
+    auto stats = std::make_shared<ManagedFakeDeviceStats>();
+    stats->separateInputsAndOutputs = true;
+    stats->deviceNames = { "Interface", "Unavailable", "Busy", "Strict Mono" };
+    stats->failDeviceName = "Unavailable";
+    stats->monoInputDeviceName = "Strict Mono";
+    auto& manager = engine_->getAudioDeviceManagerForTest();
+    addManagedFakeDeviceType(manager, stats);
+    ASSERT_TRUE(manager.initialiseWithDefaultDevices(2, 2).isEmpty());
+    const auto before = manager.getAudioDeviceSetup();
+    ASSERT_TRUE(before.useDefaultInputChannels);
+    ASSERT_EQ(before.inputChannels.countNumberOfSetBits(), 2);
+
+    EXPECT_FALSE(engine_->setInputDevice("Unavailable"));
+    EXPECT_TRUE(manager.getAudioDeviceSetup() == before);
+    EXPECT_FALSE(engine_->isDeviceLost());
+
+    stats->failInputOnce = "Busy";
+    ASSERT_TRUE(engine_->setInputDevice("Busy"));
+    EXPECT_EQ(manager.getAudioDeviceSetup().inputChannels, before.inputChannels);
+    ASSERT_TRUE(engine_->setInputDevice("Strict Mono"));
+    EXPECT_EQ(manager.getAudioDeviceSetup().inputChannels.countNumberOfSetBits(), 1);
+}
+
+TEST_F(AudioEngineTest, InputSwitchPreservesExplicitMonoAndNonDefaultPairs)
+{
+    auto stats = prepareInputCaptureTest(4);
+    stats->separateInputsAndOutputs = true;
+    stats->deviceNames = { stats->deviceName, "Interface" };
+    auto& manager = engine_->getAudioDeviceManagerForTest();
+    for (int channel : { 0, 2 }) {
+        ASSERT_TRUE(engine_->setInputCaptureMode(true, channel));
+        const auto mono = manager.getAudioDeviceSetup().inputChannels;
+        ASSERT_TRUE(engine_->setInputDevice("Interface"));
+        EXPECT_EQ(manager.getAudioDeviceSetup().inputChannels, mono);
+        EXPECT_TRUE(engine_->isMonoInputEnabled());
+        ASSERT_TRUE(engine_->setInputCaptureMode(false, channel));
+        const auto pair = manager.getAudioDeviceSetup().inputChannels;
+        ASSERT_TRUE(engine_->setInputDevice(stats->deviceName));
+        EXPECT_EQ(manager.getAudioDeviceSetup().inputChannels, pair);
+    }
+}
+
+TEST_F(AudioEngineTest, InputSwitchRejectsIncompleteOutputAndKeepsTheWorkingMic)
+{
+    auto stats = std::make_shared<ManagedFakeDeviceStats>();
+    stats->separateInputsAndOutputs = true;
+    stats->deviceNames = { "Mic", "Broken Output", "Silent" };
+    stats->monoInputDeviceName = "Mic";
+    stats->partialOutputChannelsDeviceName = "Broken Output";
+    stats->noActiveChannelsDeviceName = "Silent";
+    auto& manager = engine_->getAudioDeviceManagerForTest();
+    addManagedFakeDeviceType(manager, stats);
+    auto initial = managedDuplexSetup("Mic");
+    initial.inputChannels.clearBit(1);
+    ASSERT_TRUE(manager.setAudioDeviceSetup(initial, true).isEmpty());
+    engine_->rememberRestoredDeviceTargets(stats->typeName, "Mic", "Mic");
+    for (const auto* target : { "Broken Output", "Silent" }) {
+        EXPECT_FALSE(engine_->setInputDevice(target));
+        EXPECT_TRUE(manager.getAudioDeviceSetup() == initial);
+        EXPECT_EQ(engine_->getDesiredInputDevice(), "Mic");
+        EXPECT_FALSE(engine_->isDeviceLost());
+    }
+}
+
+class DeviceRoutingTest : public AudioEngineTest {
+protected:
+    void SetUp() override
+    {
+        AudioEngineTest::SetUp();
+        stats->deviceNames = { "Interface", "Mic", "Target", "Mono Out", "Speakers", "New Output" };
+        stats->availableInputChannels = 4;
+        stats->monoInputDeviceName = "Mic";
+        stats->monoOutputDeviceName = "Mono Out";
+        stats->separateInputsAndOutputs = true;
+    }
+
+    juce::AudioDeviceManager& manager() { return engine_->getAudioDeviceManagerForTest(); }
+
+    void open(const juce::String& input = "Interface", const juce::String& output = "Speakers")
+    {
+        addManagedFakeDeviceType(manager(), stats);
+        auto setup = managedDuplexSetup(input);
+        setup.outputDeviceName = output;
+        if (input == stats->monoInputDeviceName)
+            setup.inputChannels.clearBit(1);
+        if (output == stats->monoOutputDeviceName)
+            setup.outputChannels.clearBit(1);
+        ASSERT_TRUE(manager().setAudioDeviceSetup(setup, true).isEmpty());
+        engine_->presetAudioParams(48000, 128);
+    }
+
+    std::shared_ptr<ManagedFakeDeviceStats> stats = std::make_shared<ManagedFakeDeviceStats>();
+};
+
+TEST_F(DeviceRoutingTest, LateInterfaceOpensPairDespiteMonoFallback)
+{
+    stats->deviceNames.removeString("Interface");
+    open("Mic");
+    engine_->rememberRestoredDeviceTargets(stats->typeName, "Interface", "Speakers");
+    engine_->checkReconnection();
+    ASSERT_TRUE(engine_->isInputDeviceLost());
+
+    stats->deviceNames.add("Interface");
+    engine_->forceReconnectCooldownForTest(0);
+    engine_->checkReconnection();
+    EXPECT_FALSE(engine_->isInputDeviceLost());
+    EXPECT_TRUE(engine_->isCurrentAudioDeviceReady());
+    EXPECT_EQ(manager().getAudioDeviceSetup().inputDeviceName, "Interface");
+    EXPECT_EQ(manager().getAudioDeviceSetup().inputChannels, juce::BigInteger(3));
+}
+
+TEST_F(DeviceRoutingTest, AsioDuplexExpandsNativeSingleInput)
+{
+    stats->typeName = "Mock ASIO";
+    stats->separateInputsAndOutputs = false;
+    open("Mic", "Mic");
+    ASSERT_TRUE(engine_->setAsioDevice("Interface"));
+    auto setup = manager().getAudioDeviceSetup();
+    EXPECT_EQ(setup.inputChannels, juce::BigInteger(3));
+    EXPECT_EQ(setup.outputChannels, juce::BigInteger(3));
+}
+
+TEST_F(DeviceRoutingTest, SwitchesBetweenStrictMonoAndStereoOutputs)
+{
+    open("Interface", "Mono Out");
+    ASSERT_TRUE(engine_->setInputCaptureMode(true, 1));
+    ASSERT_TRUE(engine_->setOutputDevice("Speakers"));
+    EXPECT_EQ(manager().getAudioDeviceSetup().outputChannels, juce::BigInteger(3));
+    ASSERT_TRUE(engine_->setOutputDevice("Mono Out"));
+    EXPECT_EQ(manager().getAudioDeviceSetup().outputChannels, juce::BigInteger(1));
+    EXPECT_EQ(manager().getAudioDeviceSetup().inputChannels, juce::BigInteger(2));
+}
+
+TEST_F(DeviceRoutingTest, RejectingMonoRestoresDefaultStereoCount)
+{
+    open();
+    auto setup = manager().getAudioDeviceSetup();
+    setup.useDefaultInputChannels = true;
+    ASSERT_TRUE(manager().setAudioDeviceSetup(setup, true).isEmpty());
+    ASSERT_TRUE(engine_->isCurrentAudioDeviceReady());
+    stats->failInputFirstChannel = 1;
+    EXPECT_FALSE(engine_->setInputCaptureMode(true, 1));
+    EXPECT_TRUE(engine_->isCurrentAudioDeviceReady());
+    EXPECT_TRUE(manager().getAudioDeviceSetup().useDefaultInputChannels);
+    EXPECT_EQ(manager().getAudioDeviceSetup().inputChannels, juce::BigInteger(3));
+    EXPECT_FALSE(engine_->isMonoInputEnabled());
+    EXPECT_FALSE(engine_->isDeviceLost());
+}
+
+TEST_F(DeviceRoutingTest, PartialOutputRecoveryNeverChangesSelectedMicrophone)
+{
+    open();
+    ASSERT_TRUE(engine_->setInputCaptureMode(true, 1));
+    stats->partialOutputChannelsDeviceName = "New Output";
+    engine_->markOutputDeviceLostForTest("New Output");
+    engine_->checkReconnection();
+    EXPECT_FALSE(engine_->isInputDeviceLost());
+    EXPECT_TRUE(engine_->isOutputAutoMuted());
+    EXPECT_EQ(manager().getAudioDeviceSetup().inputChannels, juce::BigInteger(2));
+
+    stats->partialOutputChannelsDeviceName.clear();
+    engine_->forceReconnectCooldownForTest(0);
+    engine_->checkReconnection();
+    EXPECT_FALSE(engine_->isDeviceLost());
+    EXPECT_FALSE(engine_->isOutputAutoMuted());
+    EXPECT_EQ(manager().getAudioDeviceSetup().inputChannels, juce::BigInteger(2));
+}
+
+TEST_F(DeviceRoutingTest, RestoresRequestedChannelsAfterZeroActiveRetry)
+{
+    open();
+    ASSERT_TRUE(engine_->setInputCaptureMode(true, 1));
+    stats->noActiveChannelsDeviceName = "New Output";
+    engine_->markOutputDeviceLostForTest("New Output");
+    engine_->checkReconnection();
+    ASSERT_TRUE(engine_->isDeviceLost());
+    EXPECT_EQ(engine_->getPendingInputChannels(), juce::BigInteger(2));
+    stats->noActiveChannelsDeviceName.clear();
+    engine_->forceReconnectCooldownForTest(0);
+    engine_->checkReconnection();
+    EXPECT_FALSE(engine_->isDeviceLost());
+    EXPECT_EQ(manager().getAudioDeviceSetup().inputChannels, juce::BigInteger(2));
+    EXPECT_TRUE(engine_->getPendingInputChannels().isZero());
+}
+
+TEST_F(DeviceRoutingTest, ManualSelectionBeforeRetryUsesSavedMonoOnTargetOnly)
+{
+    open("Mic");
+    engine_->rememberRestoredDeviceTargets(stats->typeName, "Interface", "Speakers",
+                                            juce::BigInteger(2), {}, true);
+    stats->failInputFirstChannel = 1;
+    EXPECT_FALSE(engine_->setInputDevice("Interface"));
+    EXPECT_FALSE(engine_->isMonoInputEnabled());
+    EXPECT_TRUE(engine_->isInputDeviceLost());
+    stats->failInputFirstChannel = -1;
+    ASSERT_TRUE(engine_->setInputDevice("Interface"));
+    EXPECT_TRUE(engine_->isMonoInputEnabled());
+    EXPECT_EQ(manager().getAudioDeviceSetup().inputChannels, juce::BigInteger(2));
+    EXPECT_FALSE(engine_->isInputDeviceLost());
+    EXPECT_FALSE(engine_->getPendingMonoInput().has_value());
+}
+
+TEST_F(DeviceRoutingTest, MutedAsioRecoveryOpensOnlyTheTargetDuplexDevice)
+{
+    stats->typeName = "Mock ASIO";
+    stats->separateInputsAndOutputs = false;
+    open("Interface", "Interface");
+    engine_->setOutputNone(true);
+    engine_->rememberRestoredDeviceTargets(stats->typeName, "Target", {},
+                                            juce::BigInteger(2), {}, true);
+    engine_->checkReconnection();
+    ASSERT_FALSE(engine_->isDeviceLost());
+    ASSERT_NE(manager().getCurrentAudioDevice(), nullptr);
+    EXPECT_EQ(manager().getCurrentAudioDevice()->getName(), "Target");
+    EXPECT_EQ(manager().getAudioDeviceSetup().inputDeviceName, "Target");
+    EXPECT_EQ(manager().getAudioDeviceSetup().outputDeviceName, "Target");
+    EXPECT_EQ(manager().getAudioDeviceSetup().inputChannels, juce::BigInteger(2));
+    EXPECT_TRUE(engine_->isOutputNone());
+}
+
+TEST_F(DeviceRoutingTest, TransientBusyRetriesPreservePhysicalInput)
+{
+    open();
+    ASSERT_TRUE(engine_->setInputCaptureMode(true, 1));
+    stats->failInputOnce = "Target";
+    ASSERT_TRUE(engine_->setInputDevice("Target"));
+    EXPECT_EQ(manager().getAudioDeviceSetup().inputChannels, juce::BigInteger(2));
+    stats->failInputOnce = "Target";
+    engine_->markOutputDeviceLostForTest("New Output");
+    engine_->checkReconnection();
+    EXPECT_FALSE(engine_->isDeviceLost());
+    EXPECT_EQ(manager().getAudioDeviceSetup().outputDeviceName, "New Output");
+    EXPECT_EQ(manager().getAudioDeviceSetup().inputChannels, juce::BigInteger(2));
+}
+
+TEST_F(DeviceRoutingTest, DriverSnapshotRestoresCapturePolicyWithChannel)
+{
+    stats->typeName = "Driver A";
+    open();
+    auto other = std::make_shared<ManagedFakeDeviceStats>();
+    other->deviceName = "Other";
+    other->typeName = "Driver B";
+    other->availableInputChannels = 4;
+    other->separateInputsAndOutputs = true;
+    addManagedFakeDeviceType(manager(), other, false);
+    ASSERT_TRUE(engine_->setInputCaptureMode(true, 1));
+    ASSERT_TRUE(engine_->setAudioDeviceType("Driver B"));
+    ASSERT_TRUE(engine_->setInputCaptureMode(false, 0));
+    ASSERT_TRUE(engine_->setAudioDeviceType("Driver A"));
+    EXPECT_TRUE(engine_->isMonoInputEnabled());
+    EXPECT_EQ(manager().getAudioDeviceSetup().inputChannels, juce::BigInteger(2));
+    EXPECT_TRUE(engine_->isCurrentAudioDeviceReady());
+}
+
+TEST_F(DeviceRoutingTest, LeavingNoneVerifiesSameSpeakerChannels)
+{
+    open();
+    engine_->setOutputNone(true);
+    stats->partialOutputChannelsDeviceName = "Target";
+    ASSERT_TRUE(engine_->setInputDevice("Target"));
+    ASSERT_FALSE(engine_->setOutputDevice("Speakers"));
+    EXPECT_TRUE(engine_->isOutputNone());
+    stats->partialOutputChannelsDeviceName.clear();
+    ASSERT_TRUE(engine_->setOutputDevice("Speakers"));
+    engine_->setOutputNone(false);
+    EXPECT_TRUE(engine_->isCurrentAudioDeviceReady());
+}
+
+TEST_F(DeviceRoutingTest, StoppedStreamWithSameSetupMustActuallyRestart)
+{
+    open();
+    manager().addAudioCallback(engine_.get());
+    for (bool reportError : { false, true }) {
+        auto* device = manager().getCurrentAudioDevice();
+        ASSERT_NE(device, nullptr);
+        ASSERT_TRUE(device->isPlaying());
+        const auto before = stats->openAttempts.size();
+        device->stop();
+        if (reportError)
+            static_cast<juce::AudioIODeviceCallback&>(*engine_).audioDeviceError("test stopped stream");
+        engine_->checkReconnection();
+        EXPECT_FALSE(engine_->isDeviceLost());
+        EXPECT_GT(stats->openAttempts.size(), before);
+        EXPECT_TRUE(manager().getCurrentAudioDevice() && manager().getCurrentAudioDevice()->isPlaying());
+    }
+    manager().removeAudioCallback(engine_.get());
+}
+
+TEST_F(DeviceRoutingTest, FailedStreamRestartStaysLostAndMuted)
+{
+    open();
+    manager().addAudioCallback(engine_.get());
+    manager().getCurrentAudioDevice()->stop();
+    stats->failEveryOpen = true;
+    engine_->checkReconnection();
+    EXPECT_TRUE(engine_->isDeviceLost());
+    EXPECT_TRUE(engine_->isInputDeviceLost());
+    EXPECT_TRUE(engine_->isOutputAutoMuted());
+    EXPECT_GT(engine_->getReconnectCooldownForTest(), 0);
+    manager().removeAudioCallback(engine_.get());
+}
+
 TEST_F(AudioEngineTest, SelfReopenEndpointEventsHaveABoundedSuppressionWindow) {
     EXPECT_TRUE(audio_device_recovery_detail::endpointEventIsSuppressed(1000.0, 2000.0));
     EXPECT_FALSE(audio_device_recovery_detail::endpointEventIsSuppressed(2000.0, 2000.0));
@@ -2067,7 +2477,7 @@ TEST_F(AudioEngineTest, FailedActiveChannelRecoveryRearmsThreeSecondCooldown) {
     stats->failEveryOpen = true;
 
     engine_->forceReconnectCooldownForTest(0);
-    EXPECT_FALSE(engine_->recoverActiveChannelsWithDriverDefaultsForTest(
+    EXPECT_FALSE(engine_->recoverActiveChannelsForTest(
         "test forced open failure"));
     EXPECT_EQ(engine_->getReconnectCooldownForTest(), 90);
     EXPECT_EQ(audio_device_recovery_detail::reconnectCooldownAfterRecovery(false), 90);

@@ -17,6 +17,7 @@
 #define private public
 #include "Audio/MonitorOutput.h"
 #undef private
+#include "Audio/AudioEngine.h"
 
 using namespace directpipe;
 
@@ -117,7 +118,7 @@ public:
 
     juce::StringArray getOutputChannelNames() override { return { "Out L", "Out R" }; }
     juce::StringArray getInputChannelNames() override { return {}; }
-    juce::Array<double> getAvailableSampleRates() override { return { 48000.0 }; }
+    juce::Array<double> getAvailableSampleRates() override { return { 44100.0, 48000.0, 96000.0 }; }
     juce::Array<int> getAvailableBufferSizes() override { return { 128, 256 }; }
     int getDefaultBufferSize() override { return 128; }
 
@@ -434,6 +435,93 @@ TEST(MonitorOutputTest, InitialOpenTargetsTheSelectedDeviceInsteadOfTheDefault)
               0);
     ASSERT_FALSE(stats->openAttempts.empty());
     EXPECT_EQ(stats->openAttempts.front(), "Selected Monitor");
+}
+
+TEST(MonitorOutputTest, FirstSelectionUsesActualMainRateAndPreferredMonitorBuffer)
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    for (double rate : { 44100.0, 96000.0 }) {
+        SCOPED_TRACE(rate);
+        auto engine = std::make_unique<AudioEngine>();
+        auto& manager = engine->getAudioDeviceManagerForTest();
+        manager.addAudioDeviceType(std::make_unique<SelectedOutputFakeType>(
+            std::make_shared<SelectedOutputStats>()));
+        manager.setCurrentAudioDeviceType("Selected Output Test", true);
+        juce::AudioDeviceManager::AudioDeviceSetup main;
+        main.outputDeviceName = "Default Monitor";
+        main.sampleRate = rate;
+        main.bufferSize = 128;
+        main.useDefaultOutputChannels = false;
+        main.outputChannels.setRange(0, 2, true);
+        ASSERT_TRUE(manager.setAudioDeviceSetup(main, true).isEmpty());
+        ASSERT_NE(manager.getCurrentAudioDevice(), nullptr);
+        ASSERT_DOUBLE_EQ(manager.getCurrentAudioDevice()->getCurrentSampleRate(), rate);
+
+        auto& monitor = engine->getMonitorOutput();
+        ASSERT_TRUE(engine->setMonitorBufferSize(256));
+        monitor.nextDeviceManagerForTest_ = std::make_unique<SelectedOutputDeviceManager>(
+            std::make_shared<SelectedOutputStats>());
+        ASSERT_TRUE(engine->setMonitorDevice("Selected Monitor"));
+        EXPECT_TRUE(monitor.isActive());
+        EXPECT_DOUBLE_EQ(monitor.getActualSampleRate(), rate);
+        EXPECT_EQ(monitor.getActualBufferSize(), 256);
+    }
+}
+
+TEST(MonitorOutputTest, ShutdownCancelsLostMonitorRetryUntilExplicitReopen)
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    auto stats = std::make_shared<SelectedOutputStats>();
+    MonitorOutput monitor;
+    stats->failEveryOpen = true;
+    monitor.nextDeviceManagerForTest_ = std::make_unique<SelectedOutputDeviceManager>(stats);
+    ASSERT_FALSE(monitor.initialize("Selected Monitor", 44100.0, 256));
+    ASSERT_TRUE(monitor.isDeviceLost());
+    const auto attempts = stats->openAttempts.size();
+
+    monitor.shutdown();
+    ASSERT_EQ(monitor.getStatus(), VirtualCableStatus::NotConfigured);
+    ASSERT_FALSE(monitor.isDeviceLost());
+    EXPECT_FALSE(monitor.monitorLost_.load(std::memory_order_relaxed));
+    monitor.checkReconnection();
+    EXPECT_EQ(monitor.reconnectAttemptCount_, 0u);
+    EXPECT_EQ(stats->openAttempts.size(), attempts);
+    EXPECT_EQ(monitor.getDeviceName(), "Selected Monitor");
+    EXPECT_EQ(monitor.getPreferredBufferSize(), 256);
+
+    stats->failEveryOpen = false;
+    monitor.nextDeviceManagerForTest_ = std::make_unique<SelectedOutputDeviceManager>(stats);
+    ASSERT_TRUE(monitor.setDevice("Selected Monitor", 96000.0));
+    EXPECT_TRUE(monitor.isActive());
+    EXPECT_DOUBLE_EQ(monitor.getActualSampleRate(), 96000.0);
+    EXPECT_EQ(monitor.getActualBufferSize(), 256);
+}
+
+TEST(MonitorOutputTest, AutomaticRetryPreservesTargetRateAndFailureBackoff)
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    auto stats = std::make_shared<SelectedOutputStats>();
+    MonitorOutput monitor;
+    stats->failEveryOpen = true;
+    monitor.nextDeviceManagerForTest_ = std::make_unique<SelectedOutputDeviceManager>(stats);
+    ASSERT_FALSE(monitor.initialize("Selected Monitor", 44100.0, 256));
+    for (int cooldown : { 90, 300 }) {
+        monitor.reconnectCooldown_ = 0;
+        monitor.nextDeviceManagerForTest_ = std::make_unique<SelectedOutputDeviceManager>(stats);
+        monitor.checkReconnection();
+        ASSERT_TRUE(monitor.isDeviceLost());
+        EXPECT_EQ(monitor.reconnectCooldown_, cooldown);
+    }
+
+    stats->failEveryOpen = false;
+    monitor.reconnectCooldown_ = 0;
+    monitor.nextDeviceManagerForTest_ = std::make_unique<SelectedOutputDeviceManager>(stats);
+    monitor.checkReconnection();
+    EXPECT_TRUE(monitor.isActive());
+    EXPECT_FALSE(monitor.isDeviceLost());
+    EXPECT_EQ(monitor.getActualDeviceName(), "Selected Monitor");
+    EXPECT_DOUBLE_EQ(monitor.getActualSampleRate(), 44100.0);
+    EXPECT_EQ(monitor.getActualBufferSize(), 256);
 }
 
 TEST(MonitorOutputTest, FailedActiveOutputRecoveryRearmsThreeSecondCooldown)

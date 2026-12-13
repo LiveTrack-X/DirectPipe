@@ -5,7 +5,14 @@ DirectPipe의 주요 변경 사항을 기록합니다. 이 저장소에서 관�
 
 ---
 
-## [4.5.3]
+## [4.5.4] — Prerelease / 시험판
+
+- Preserve explicit mono and stereo routing across device changes, interruptions, preset restores and driver switches. Reopen stopped streams and verify the actual channels.
+- 장치 교체·연결 중단·프리셋 복원·드라이버 변경 시 선택한 모노 채널과 스테레오 쌍을 보존합니다. 정지된 스트림을 다시 열고 실제 채널을 확인합니다.
+- Check the output when leaving None. Use the negotiated main rate for a new monitor and stop retries after shutdown.
+- None 해제 시 출력 채널을 확인하고 모니터를 처음 열 때 메인 장치의 실제 샘플레이트를 사용합니다. 모니터 종료 후 재시도를 중단합니다.
+
+## [4.5.3] — Unpublished draft / 미공개 초안
 
 - Reuse one crash marker per scanner and split full scans across two processes for 32 or more modules.
 - 각 스캐너가 충돌 추적 파일을 재사용하며, 전체 검사 대상이 32개 이상이면 두 프로세스가 나누어 검사합니다.

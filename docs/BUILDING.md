@@ -1,6 +1,6 @@
 # Building DirectPipe / 빌드 가이드
 
-> **DirectPipe 4.5.3** · [검증 기록 / Release checks](RELEASE_4_5_3.md)
+> **DirectPipe 4.5.4 시험판 / Pre-release** · [검증 기록 / Release checks](RELEASE_4_5_4.md)
 > Historical v4.3.0 release results below are separate from [4.4.0 validation](MULTI_RECEIVER_4_4_0.md). / 아래 v4.3.0 검증 수치는 당시 기록이며 현재 소스의 검증과 구분합니다.
 
 > **플랫폼 지원 상태**: Windows 10/11 x64는 안정 릴리즈 대상입니다. v4.3.0은 로컬 Windows Release 등록 582개 중 580개 통과, 환경 의존 2개 건너뜀, 실패 0개와 정확 태그 CI run `30701998763`을 완료했습니다. 전체 플랫폼 빌드·패키지·checksum·Windows unsigned 상태를 검증했습니다. 실기기·제3자 VST crash-containment는 별도 검증 범위입니다.
@@ -301,7 +301,7 @@ checks. See [4.5.2 verification boundaries](RELEASE_4_5_2.md).
 The tables below preserve the **v4.3.0 historical inventory** (582 CTest
 registrations: 580 passed, 2 environment-dependent skips, 0 failed; exact-tag CI
 `30701998763`). Version 4.4.0 adds independent transport, preset, actual Receiver and updater coverage;
-see the [4.5.2 release record](RELEASE_4_5_2.md) and [4.5.3 checks](RELEASE_4_5_3.md). Use the CTest log for the exact build under review. Do not treat old counts as new release evidence.
+see the [4.5.2 release record](RELEASE_4_5_2.md) and [4.5.4 checks](RELEASE_4_5_4.md). Use the CTest log for the exact build under review. Do not treat old counts as new release evidence.
 Authenticode remains optional until a trusted certificate is configured.
 
 아래 표는 **v4.3.0 이력**입니다. 4.4.0의 추가 테스트와 통합 결과는 별도 검증
