@@ -45,7 +45,7 @@ Apply VST plugins (noise removal, EQ, compressor, etc.) to your USB mic and deli
 > **플랫폼 지원**: Windows(WASAPI/ASIO)는 안정 릴리즈 대상입니다. macOS(CoreAudio)는 베타, Linux(ALSA/JACK)는 실험적 지원입니다. Stream Deck 제어 플러그인은 별도 패키지이며 Windows 10+, macOS 10.15+, Stream Deck 6.9+를 대상으로 합니다.
 
 <p align="center">
-  <img src="docs/images/main-ui.png" alt="DirectPipe 4.5.4 with the default Auto chain, stereo input and output meters, and Audio settings" width="800">
+  <img src="docs/images/main-ui-v4.5.4.png" alt="DirectPipe 4.5.4 with the default Auto chain, stereo input and output meters, and Audio settings" width="800">
 </p>
 
 <p align="center">
@@ -1089,7 +1089,7 @@ When enabled, the VST button turns **green**; when disabled, it's **red**.
 <details>
 <summary><b>업데이트는 어떻게 하나요? / How to update DirectPipe?</b></summary>
 
-DirectPipe는 시작할 때 GitHub의 최신 정식판과 설치 버전을 비교합니다. 더 높은 버전이 있으면 하단에 **NEW vX.Y.Z**가 주황색으로 표시됩니다. 기존 시험판과 정식판의 4.5.4 패키지는 동일하므로 재설치할 필요가 없습니다.
+DirectPipe는 **시작할 때 한 번** GitHub의 최신 정식판과 설치 버전을 비교합니다. 앱 실행 중에 새 버전이 공개됐다면 방송이나 녹음을 마친 뒤 앱을 완전히 종료하고 다시 실행하세요. Windows에서는 트레이 아이콘을 우클릭해 **Quit DirectPipe**를 선택합니다. 오른쪽 아래에 주황색 **NEW vX.Y.Z**가 표시되면 클릭하세요. 기존 시험판과 정식판의 4.5.4 패키지는 동일하므로 재설치할 필요가 없습니다.
 
 **Windows**: "Update Now" 버튼으로 자동 다운로드 → exe 교체 → 재시작. v4.2.0 이후 릴리즈는 정확히 일치하는 `checksums.sha256` 항목과 SHA-256을 필수 확인하며, metadata가 없거나 읽지 못하거나 불일치하면 fail-closed로 중단합니다.
 **macOS/Linux**: "View on GitHub" 버튼으로 릴리즈 페이지에서 수동 다운로드.
@@ -1102,7 +1102,7 @@ DirectPipe는 시작할 때 GitHub의 최신 정식판과 설치 버전을 비�
 
 ---
 
-At startup, DirectPipe compares the installed version with the latest stable GitHub release. A newer version appears in orange as **NEW vX.Y.Z**. The preview and stable builds of 4.5.4 are identical, so preview users can keep their installation.
+DirectPipe checks for a newer stable release **once at startup**. If a release came out while the app was running, finish streaming or recording, quit DirectPipe, then reopen it. On Windows, right-click the tray icon and select **Quit DirectPipe**. Click the orange **NEW vX.Y.Z** link in the bottom right when it appears. The preview and stable builds of 4.5.4 are identical, so preview users can keep their installation.
 
 **Windows**: Click "Update Now" for auto-download → replace exe → restart. Releases v4.2.0 and later require an exact readable `checksums.sha256` entry and matching SHA-256; missing, unreadable, or mismatched metadata fails closed.
 **macOS/Linux**: Click "View on GitHub" to manually download from the release page.
