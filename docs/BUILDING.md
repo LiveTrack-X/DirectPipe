@@ -1,16 +1,16 @@
 # Building DirectPipe / 빌드 가이드
 
-> **DirectPipe 4.5.4 시험판 / Pre-release** · [검증 기록 / Release checks](RELEASE_4_5_4.md)
+> **DirectPipe 4.5.4** · [검증 기록 / Release checks](RELEASE_4_5_4.md)
 > Historical v4.3.0 release results below are separate from [4.4.0 validation](MULTI_RECEIVER_4_4_0.md). / 아래 v4.3.0 검증 수치는 당시 기록이며 현재 소스의 검증과 구분합니다.
 
-> **플랫폼 지원 상태**: Windows 10/11 x64는 안정 릴리즈 대상입니다. v4.3.0은 로컬 Windows Release 등록 582개 중 580개 통과, 환경 의존 2개 건너뜀, 실패 0개와 정확 태그 CI run `30701998763`을 완료했습니다. 전체 플랫폼 빌드·패키지·checksum·Windows unsigned 상태를 검증했습니다. 실기기·제3자 VST crash-containment는 별도 검증 범위입니다.
-> **Platform support**: Windows 10/11 x64 is the stable release target. v4.3.0 completed 582 local Windows Release registrations with 580 passed, 2 environment-dependent skips, and 0 failures, plus exact-tag CI run `30701998763`. Cross-platform builds, packages, checksums, and Windows unsigned state were verified. Real-device and third-party VST crash-containment remain separate evidence.
+> [4.5.4 릴리스 빌드](https://github.com/LiveTrack-X/DirectPipe/actions/runs/49120908388)는 Windows·macOS·Linux와 Stream Deck 패키지를 생성했습니다. 정확한 배포 소스를 빌드하려면 `v4.5.4` 태그를 사용하세요. 이후 `main`에는 문서와 주석 변경이 포함됩니다.
+> The [4.5.4 release workflow](https://github.com/LiveTrack-X/DirectPipe/actions/runs/49120908388) built Windows, macOS, Linux and Stream Deck packages. Use tag `v4.5.4` for the exact release source. Later commits on `main` include documentation and comment updates.
 
 ## Support Status / 지원 상태
 
 | Platform | Release status | CI target | Audio backend | Notes |
 |---|---|---|---|---|
-| Windows 10/11 x64 | Stable release / 안정 릴리즈 | `windows-latest` | WASAPI Shared/Low Latency/Exclusive, ASIO when SDK is available | v4.3.0 passed local Release validation, exact-tag CI run `30701998763`, and public asset/checksum/identity verification. CI requires unsigned binaries because no trusted signing secrets are configured; no real-device claim. |
+| Windows 10/11 x64 | Stable release / 안정 릴리즈 | `windows-latest` | WASAPI Shared/Low Latency/Exclusive, ASIO when SDK is available | 4.5.4 ships unsigned. CI checks the signing configuration and staged binaries. / 4.5.4는 미서명이며 CI에서 서명 설정과 패키지에 담을 파일을 확인합니다. |
 | macOS 10.15+ universal | Beta / 베타 | `macos-15` | CoreAudio | CI-generated DMG; ad-hoc signed, not treated as fully field-validated. |
 | Linux x86_64 | Experimental / 실험적 | `ubuntu-24.04` | ALSA, JACK | CI-generated tarball; desktop/audio-device behavior can vary by distro. |
 | Stream Deck plugin | Separate cross-platform package / 별도 크로스 플랫폼 패키지 | `ubuntu-latest` | WebSocket/UDP control client | Manifest targets Windows 10+, macOS 10.15+, Stream Deck 6.9+. |
@@ -32,6 +32,12 @@
 - **Git**
 
 ### Linux
+
+The 4.5.4 binaries built on Ubuntu 24.04 require `GLIBC_2.38` and `GLIBCXX_3.4.32`.
+The tools below are for building from source. On older distributions, build locally if the packaged binaries cannot load.
+
+Ubuntu 24.04에서 빌드한 4.5.4 배포본에는 `GLIBC_2.38`과 `GLIBCXX_3.4.32`가 필요합니다.
+아래 목록은 소스 빌드용입니다. 구형 배포판에서 패키지를 불러오지 못하면 해당 환경에서 직접 빌드하세요.
 
 - **GCC 9+** 또는 **Clang 10+**
 - **CMake 3.22+**
@@ -91,7 +97,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 
 # Run tests / 테스트 실행
-cd build && ctest --config Release
+ctest --test-dir build -C Release --output-on-failure --no-tests=error
 ```
 
 For the macOS configure step, run this from the repository root / macOS 설정 단계는 저장소 루트에서 다음과 같이 실행하세요:
@@ -275,7 +281,7 @@ These check software processing, serialization, plotted data and reported/actual
 graph delay. They do not establish microphone/DAW compatibility, singing quality,
 physical loopback latency or long-session deadline performance. Fixture-dependent
 skips remain distinct from passes. See the [test guide](../TESTING.md) and
-[current evidence](RELEASE_4_5_2.md).
+[current evidence](RELEASE_4_5_4.md).
 
 The Windows mic-level controller and UI tests inject fake endpoints; they never
 change a real Windows microphone level. Startup integration tests launch only a
@@ -296,7 +302,7 @@ snapshot regression in **25 fresh processes** (`ctest --repeat until-fail:25
 --no-tests=error` with the exact filter). The uploaded JUnit and
 `snapshot-repeat.log` retain these separate results. Windows static DMG checks
 cannot substitute for native macOS mount, architecture and deployment-target
-checks. See [4.5.2 verification boundaries](RELEASE_4_5_2.md).
+checks. See [4.5.4 verification boundaries](RELEASE_4_5_4.md).
 
 The tables below preserve the **v4.3.0 historical inventory** (582 CTest
 registrations: 580 passed, 2 environment-dependent skips, 0 failed; exact-tag CI
@@ -380,11 +386,10 @@ payload와 `checksums.sha256`에는 포함하지 않습니다.
 
 ```bash
 # Run all tests / 전체 테스트 실행
-cd build && ctest --config Release --output-on-failure
+ctest --test-dir build -C Release --output-on-failure --no-tests=error
 
 # Run specific test group / 특정 그룹만 실행
-./bin/Release/directpipe-tests --gtest_filter="RingBufferTest.*"
-./tests/directpipe-host-tests_artefacts/Release/directpipe-host-tests.exe --gtest_filter="ActionDispatcherTest.*"
+ctest --test-dir build -C Release --output-on-failure --no-tests=error -R "^(RingBufferTest|ActionDispatcherTest)\."
 
 # Generate JSON output for dashboard / 대시보드용 JSON 출력 생성
 bash tools/pre-release-test.sh --skip-api
@@ -439,6 +444,28 @@ bash tools/pre-release-test.sh --skip-api
 > Release CI는 draft를 자동 공개하지 않습니다. 먼저 public 릴리스를 만들지 말고, 최종 artifact 검사와 별도 공개 판정을 완료하세요. 공개 후에는 실제 다운로드로 checksum·payload·tag/commit·노트를 다시 확인합니다.
 > Release CI never automatically publishes its draft. Keep it private until final artifact checks and the publication decision are complete; independently download public assets afterward to verify hashes, payloads, tag/commit identity and notes. Historical scan reports apply only to matching file hashes.
 
+### 기존 공개 빌드의 정식 전환 / Promoting an existing build
+
+4.5.4에서는 같은 GitHub 릴리스를 정식판으로 전환하고 태그와 배포 패키지를 유지했습니다.
+이미 공개한 태그로 릴리스 작업을 다시 실행하면 워크플로가 기존 릴리스 교체를 거부합니다.
+새 실행 파일을 배포해야 한다면 버전을 올리세요. 앱은 설치 버전보다 높은 정식판만 안내합니다.
+
+Version 4.5.4 kept the same GitHub release, tag and packages when it became stable.
+The workflow refuses to replace a public release for an existing tag. If the binaries
+must change, use a higher version so the updater can offer the new build.
+
+다음 시험판을 정식판으로 전환할 때는 아래 순서로 확인하세요.
+
+1. 최종 배포 패키지와 Windows ZIP 안의 본체 EXE, Receiver VST2·VST3 바이너리의 SHA-256을 계산합니다.
+2. 각 해시와 일치하는 완료된 VirusTotal 보고서를 **정식 전환 전에** 확인합니다. 새 제출이 필요하면 해당 파일에 대해 약관 동의와 샘플 공유 승인을 먼저 받습니다. 파일명이나 버전이 같아도 해시가 다른 보고서는 사용하지 않습니다.
+3. 전환 후 최신 정식 릴리스와 공개 다운로드를 다시 확인합니다. 배포 파일과 ZIP 내부 바이너리의 해시를 검사 보고서 및 해당 체크섬 항목과 대조합니다.
+
+For future promotions from preview to stable:
+
+1. Hash the final release packages and the host EXE and Receiver VST2/VST3 binaries inside the Windows ZIP with SHA-256.
+2. **Before promotion**, verify a completed VirusTotal report for each exact hash. If a new submission is needed, obtain approval for the submission terms and sample sharing for those files first. Never reuse a report for a different hash, even if the name and version match.
+3. After promotion, check GitHub Latest and download the public assets again. Compare package and ZIP member hashes with the reports and applicable checksum entries.
+
 ## Optional DPWIM installer
 
 The host compiles DpwimInstaller, not DPWIM DSP/editor sources. The Windows menu
@@ -447,16 +474,6 @@ download/install it. No sibling checkout, extra DSP library or vendored DPWIM
 license payload is required in the DirectPipe ZIP. The external archive retains
 its own LICENSE/README. [Setup](DPWIM_WINDOWS_SETUP.md).
 
-For an authorized release, dispatch Build & Release from the reviewed source
-branch with release_tag equal to its canonical vX.Y.Z. The tag-preparation job
-creates a missing lightweight tag at the exact dispatch SHA, or requires an
-existing tag to point to that same SHA. It never moves an existing tag. CI-only
-dispatches and PRs skip tag creation. Publication still depends on all four
-platform/Stream Deck jobs and their checks. This bootstrap uses GitHub's scoped
-workflow token; no personal credential is embedded or exported.
-
-For 4.5.3 the maintainer ran CI on main first and tagged the exact tested
-commit after success. This followed the 4.5.2 practice of using the same
-validated package bytes for the release. In this path, verify SDK-dependent
-formats, signatures, archive contents, versions and digests before uploading.
-The automatic tag and draft jobs are skipped for CI-only dispatches.
+이 메뉴는 사용자가 선택할 때 별도 Windows VST3를 설치하거나 갱신합니다.
+DirectPipe를 빌드하거나 실행할 때 DPWIM을 자동으로 내려받지 않습니다.
+[설치 방법](DPWIM_WINDOWS_SETUP.md)을 참조하세요.

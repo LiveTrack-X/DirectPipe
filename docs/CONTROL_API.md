@@ -46,7 +46,9 @@ WebSocket action parameter는 값이 있을 때 타입과 범위를 엄격히 �
 { "type": "state", "data": { ... } }
 ```
 
-State updates are pushed automatically on every state change. / 상태 변경 시 자동 푸시.
+Control changes trigger a state update immediately. For telemetry alone, DirectPipe compares rounded values and waits at least 250 ms between broadcasts. A state frame can contain unrelated changes, so check the field affected by your command.
+
+제어 상태가 바뀌면 즉시 업데이트합니다. 측정값만 바뀐 경우에는 구간별로 반올림한 값을 비교해 최소 250ms 간격으로 전송합니다. 수신한 상태에는 다른 변경도 포함될 수 있으므로 명령과 관련된 필드를 확인하세요.
 
 > **State Broadcast:** The `active_slot` field is 0-5 (A-E + Auto) or -1 (none). The `auto_slot_active` boolean field is deprecated — it is auto-derived from `active_slot == 5` and kept for backward compatibility.
 >
@@ -276,7 +278,7 @@ Adds built-in Filter + NoiseRemoval + AutoGain processors to the chain. Already-
 
 NoiseRemover (DSP) is manual-only and is not inserted by this action or AUTO
 defaults/reset. Its mode, Learn/Relearn and reduction controls live in its editor;
-no DSP-specific control endpoint or spectrum payload is added in 4.5.2. Existing
+4.5.4 exposes no DSP-specific control endpoint or spectrum payload. Existing
 plugin bypass, type and latency fields describe it through the unchanged protocol.
 
 ---
@@ -333,7 +335,7 @@ Not blocked by panic mute. / 패닉 뮤트에 의해 차단되지 않음.
     "preset": "Streaming Vocal",
     "latency_ms": 5.6,
     "monitor_latency_ms": 8.3,
-    "level_db": -18.3,
+    "level_db": 0.125,
     "cpu_percent": 3.1,
     "sample_rate": 48000,
     "buffer_size": 128,
@@ -384,7 +386,7 @@ Not blocked by panic mute. / 패닉 뮤트에 의해 차단되지 않음.
 | `preset` | string | Current preset name / 현재 프리셋 이름 |
 | `latency_ms` | number | Total estimated main-path latency: driver-reported input + output latency (one-buffer fallback per unreported direction) + active-chain reported PDC. Callback time is diagnostic only. Not a hardware loopback measurement; excludes Receiver/OBS buffering. / 메인 경로 총 추정 레이턴시 |
 | `monitor_latency_ms` | number | Separate monitor-route estimate: main input-device latency + active-chain PDC + adaptive monitor queue target + monitor output-device latency. Excludes the main output-device latency; 0 when Monitor is disabled or unavailable. / 별도 모니터 경로 추정값 |
-| `level_db` | number | Input level in dBFS / 입력 레벨 (dBFS) |
+| `level_db` | number | Legacy name for linear RMS of internal input channel 0 after routing, gain and input mute, before effects. For positive values use `20 * log10(level_db)` for dBFS. / 입력 라우팅·게인·입력 뮤트를 적용한 이펙트 전 내부 0번 채널의 선형 RMS입니다. 양수는 `20 * log10(level_db)`로 dBFS로 변환합니다. |
 | `cpu_percent` | number | Audio CPU usage % / 오디오 CPU 사용률 |
 | `sample_rate` | number | Sample rate (Hz) / 샘플레이트 |
 | `buffer_size` | number | Buffer size (samples) / 버퍼 크기 |

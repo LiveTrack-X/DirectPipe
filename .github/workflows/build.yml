@@ -757,7 +757,7 @@ jobs:
           retention-days: 30
 
   # ═══════════════════════════════════════════
-  # Publish a GitHub Release only after every validation/build artifact exists.
+  # Stage an unpublished GitHub draft after all platform and Stream Deck builds pass.
   # ═══════════════════════════════════════════
   stage-release:
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag != ''
@@ -867,7 +867,7 @@ jobs:
             --notes-file dist/release_body.md \
             --title "DirectPipe $TAG"
 
-          # Keep the complete release unpublished. Final distributable hashes,
-          # VirusTotal reports and release notes are checked before an owner-
-          # authorized promotion; source-only/local scans cannot approve CI bytes.
+          # Before owner-authorized publication or promotion to Latest, verify
+          # the release notes, checksums and VirusTotal reports against the
+          # final distributables, including any signing changes.
           echo "Draft $TAG is staged; final artifact review/publication is separate."

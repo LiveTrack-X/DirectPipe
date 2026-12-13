@@ -5,7 +5,12 @@ DirectPipe의 주요 변경 사항을 기록합니다. 이 저장소에서 관�
 
 ---
 
-## [4.5.4] — Prerelease / 시험판
+## [4.5.4] - 2026-12-13
+
+[Release notes / 릴리스 노트](docs/ReleaseNote.md) · [Verification / 검증 기록](docs/RELEASE_4_5_4.md) · [VirusTotal](docs/RELEASE_4_5_4.md#virustotal)
+
+This release includes the changes listed under the unpublished 4.5.3 draft below.
+아래 4.5.3 초안의 변경 사항도 이번 정식판에 포함됩니다.
 
 - Preserve explicit mono and stereo routing across device changes, interruptions, preset restores and driver switches. Reopen stopped streams and verify the actual channels.
 - 장치 교체·연결 중단·프리셋 복원·드라이버 변경 시 선택한 모노 채널과 스테레오 쌍을 보존합니다. 정지된 스트림을 다시 열고 실제 채널을 확인합니다.

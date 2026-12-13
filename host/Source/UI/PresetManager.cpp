@@ -1849,8 +1849,8 @@ void PresetManager::loadSlotAsync(int slotIndex, std::function<void(bool)> onCom
 
     // Cache path: skip DLL construction, then suspend for staging/state/commit.
     // Cache hits do not promise a fixed switching time or uninterrupted audio.
-    // Check cache BEFORE cancelAndWait preload thread may still be populating it.
-    // replaceChainWithPreloaded does NOT use formatManager, so no concurrent access risk.
+    // Take a compatible slot under the cache lock while the worker may still be running.
+    // Validate it against the current file before applying the latest parameter state.
     {
         auto* device = engine_.getDeviceManager().getCurrentAudioDevice();
         double sr = device ? device->getCurrentSampleRate() : 48000.0;
@@ -1916,20 +1916,20 @@ void PresetManager::loadSlotAsync(int slotIndex, std::function<void(bool)> onCom
         }
     }
 
-    // Slow path: cache miss need formatManager on background thread
+    // Cache miss. Prepare the replacement while the current chain stays live.
     Log::audit("PRESET", "Cache miss for slot " + juce::String(slotIndex) + " - using async load path");
     // Suppress deferred triggerPreloads from earlier cache-hit switches.
     // Without this, those deferred callAsyncs start new preload threads
     // that block the loadThread's preWork (joinPreloadThread).
     suppressPreload_ = true;
-    // Signal preload to stop (non-blocking). The load thread will join it
-    // before using formatManager, keeping the message thread responsive.
+    // Signal cancellation now. The loader handles the bounded wait for the
+    // previous preload in its preWork callback.
     preloadCache_.requestCancel();
 
     auto validationTargets = targets;
     auto requests = buildLoadRequests(std::move(targets));
 
-    // Async load (non-blocking plugins loaded on background thread)
+    // External plug-ins are created on the loader thread except on macOS, where creation uses the message thread.
     juce::Logger::writeToLog("[PRESET] Slot " + juce::String::charToString(slotLabel(slotIndex))
         + ": full reload (" + juce::String(requests.size()) + " plugins)");
 

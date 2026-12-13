@@ -12,8 +12,8 @@ juce::Result probePresetFile(const juce::File& executable, const juce::String& p
                              const juce::String& name, juce::PluginDescription& resolved,
                              const std::function<bool()>& cancelled = {});
 
-// Run off the message thread. Progress counts completed format/module checks.
-// Replace the output after all workers finish and their results match the plan.
+// Run off the message thread. The plan uses two workers for 32 or more eligible modules.
+// Progress counts format/module checks. Publish only after all results match the plan.
 juce::Result runFullScan(const juce::File& exe, const juce::String& roots,
                          const juce::File& output, const juce::StringArray& initiallyBlocked,
                          juce::StringArray& skipped, std::function<bool()> cancelled = {},

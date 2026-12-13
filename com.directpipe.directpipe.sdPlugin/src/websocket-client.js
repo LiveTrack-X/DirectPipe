@@ -20,8 +20,8 @@
  * @file websocket-client.js
  * @brief WebSocket client for connecting to the DirectPipe host application.
  *
- * Maintains a persistent connection to the DirectPipe WebSocket server
- * (ws://localhost:8765). Sends JSON action requests and receives real-time
+ * Connects to the local host on port 8765 by default. UDP discovery can
+ * supply a different port. Sends JSON action requests and receives live
  * state updates. Automatically reconnects on disconnect with exponential
  * backoff.
  */

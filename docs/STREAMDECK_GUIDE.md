@@ -314,9 +314,9 @@ Built with `@elgato/streamdeck` v2.0.1 (npm), SDKVersion 3 in manifest, plugin v
 
 ### Settings Cache / 설정 캐시
 
-All actions cache settings from `onWillAppear`/`onDidReceiveSettings` events. The 30 Hz state broadcast loop uses cached settings (synchronous) instead of `await action.getSettings()` (async IPC) for instant display updates with zero event loop congestion.
+Actions with configurable displays use settings cached from `onWillAppear` and `onDidReceiveSettings`. The host refreshes its UI at 30 Hz. It pushes control changes immediately and sends telemetry-only updates at most four times per second when rounded values change.
 
-모든 액션은 `onWillAppear`/`onDidReceiveSettings` 이벤트에서 설정을 캐시한다. 30 Hz 상태 브로드캐스트 루프는 비동기 IPC 대신 캐시된 설정을 동기적으로 사용하여 이벤트 루프 정체 없이 즉시 디스플레이를 갱신한다.
+표시 방식을 설정할 수 있는 액션은 `onWillAppear`와 `onDidReceiveSettings`에서 받은 설정을 캐시합니다. 본체의 UI 갱신 주기는 30Hz입니다. 제어 변경은 바로 전송하며 측정값만 바뀌면 구간별 반올림 값이 달라졌을 때 초당 최대 네 번 전송합니다.
 
 ---
 

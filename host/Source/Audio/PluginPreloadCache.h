@@ -73,7 +73,7 @@ public:
 
     /**
      * @brief Check if cached slot matches given plugin structure (names+paths in order).
-     * @return true if not cached OR matches structure. false if cached but structure differs.
+     * @return false only for a rate- and block-size-compatible slot with a different structure.
      */
     bool isCachedWithStructure(int slotIndex, double currentSR, int currentBS,
                                const std::vector<std::pair<juce::String, juce::String>>& chainStructure);
@@ -96,20 +96,20 @@ public:
     /** @brief Invalidate a specific slot's cache. */
     void invalidateSlot(int slotIndex);
 
-    /** @brief Invalidate all cached slots. */
+    /** @brief Cancel pending work. Existing entries are checked against rate and block size on reuse. */
     void invalidateAll();
 
     /** @brief Cancel preloading and drop all cached plugin instances. */
     void clearAll();
 
-    /** @brief Cancel any running preload and wait for it to finish. */
+    /** @brief Cancel preloading and wait up to ten seconds before leaving the join to a helper. */
     void cancelAndWait();
 
     /** @brief Request cancel (non-blocking). Thread will stop at next check. */
     void requestCancel() { state_->cancelPreload.store(true); }
 
     /**
-     * @brief Wait for preload thread to finish (blocking).
+     * @brief Cancel pending preload work with the same bounded wait as cancelAndWait().
      * Call from background thread only to avoid blocking message thread.
      */
     void joinPreloadThread();

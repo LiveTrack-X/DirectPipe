@@ -1,7 +1,7 @@
 # DirectPipe User Guide / 사용자 가이드
 
-> **Guide Version 4.5.4 pre-release / 4.5.4 시험판 가이드** · [4.5.4 verification / 검증 기록](RELEASE_4_5_4.md) · [Releases / 릴리스](https://github.com/LiveTrack-X/DirectPipe/releases)
-> 4.3.0 자동 갱신은 본체만 교체합니다. 새 본체 실행 후 **Settings > Update Receiver...**에서 Receiver도 갱신하세요. / The 4.3.0 updater replaces only the host; after launching the updated host, update existing Receivers from **Settings > Update Receiver...** too.
+> **Guide Version 4.5.4 / 4.5.4 사용 가이드** · [4.5.4 verification / 검증 기록](RELEASE_4_5_4.md) · [Releases / 릴리스](https://github.com/LiveTrack-X/DirectPipe/releases)
+> [업데이트 방법 / Update instructions](#인앱-업데이트--in-app-update) · [플랫폼 가이드 / Platform guide](PLATFORM_GUIDE.md)
 
 ## 시작하기 / Getting Started
 
@@ -27,11 +27,11 @@ If you're new, start with the [Quick Start guide](QUICKSTART.md). 3 steps:
 
 DirectPipe는 실시간 VST2/VST3 호스트입니다. USB 마이크 입력에 노이즈 제거, EQ, 컴프레서 등 VST 플러그인을 걸어 실시간으로 처리한 뒤, Discord·Zoom·OBS 등 다른 앱에서 사용할 수 있도록 출력합니다. 시스템 트레이(macOS: 메뉴 바)에 상주하며, 키보드 단축키·MIDI·Stream Deck·HTTP API로 원격 제어할 수 있습니다.
 
-> **플랫폼 지원 / Platform Support**: Windows 10/11 x64 (정식/안정 대상), macOS 10.15+ universal (베타), Linux x86_64 (실험적). v4.3.0은 로컬 Windows Release 등록 582개 중 580개 통과, 환경 의존 2개 건너뜀, 실패 0개와 정확 태그 CI run `30701998763`을 완료했습니다. 공개 자산 5개, 네 payload checksum, Windows 실행 파일 4.3.0/unsigned 신원을 확인했습니다. 실기기·제3자 VST crash-containment와 macOS/Linux 하드웨어 동작은 별도 검증 범위입니다.
+> **플랫폼 지원** — Windows 10/11 x64는 안정판, macOS 10.15 이상 범용 빌드는 베타, Linux x86_64는 실험 단계입니다. 플랫폼별 설치 조건은 [플랫폼 가이드](PLATFORM_GUIDE.md)를 확인하세요.
 
 DirectPipe is a real-time VST2/VST3 host. It processes your USB microphone input through VST plugins (noise removal, EQ, compressor, etc.) and routes the output to other apps like Discord, Zoom, or OBS. It runs in the system tray (macOS: menu bar) and can be remotely controlled via hotkeys, MIDI, Stream Deck, or HTTP API.
 
-> **Platform Support**: Windows 10/11 x64 (stable target), macOS 10.15+ universal (beta), Linux x86_64 (experimental). v4.3.0 completed 582 local Windows Release registrations with 580 passed, 2 environment-dependent skips, and 0 failures, plus exact-tag CI run `30701998763`. The five public assets, all four payload checksums, and Windows executable 4.3.0/unsigned identities were verified. Real-device, third-party VST crash-containment, and macOS/Linux hardware behavior remain separate evidence.
+> **Platform support** — Windows 10/11 x64 is stable, macOS 10.15+ universal is in beta, and Linux x86_64 is experimental. See the [platform guide](PLATFORM_GUIDE.md) for installation requirements.
 
 ```
 USB 마이크 → DirectPipe (VST 플러그인 체인) → Main Output (가상 케이블 → Discord/Zoom)
@@ -50,7 +50,7 @@ USB 마이크 → DirectPipe (VST 플러그인 체인) → Main Output (가상 �
 
 1. **DirectPipe 실행** — 현재 신뢰된 Windows 코드 서명 인증서가 없어 Windows 패키지는 미서명입니다. 공식 GitHub Release에서만 내려받고 ZIP을 `checksums.sha256`과 대조하세요. 서명이 있는 빌드는 서명 상태도 `Valid`여야 합니다:
    - **Windows**: 공식 해시가 일치하고, 존재하는 서명이 유효한데도 SmartScreen 평판 경고가 남으면 "추가 정보" → "실행"을 선택할 수 있습니다
-   - **macOS**: Gatekeeper → 시스템 설정 → 보안 및 개인 정보 → "확인 없이 열기"
+   - **macOS** — 앱은 임시 서명되었으며 Apple 공증을 받지 않았습니다. 공식 DMG의 해시를 확인하고 [Gatekeeper 안내](PLATFORM_GUIDE.md#gatekeeper-보안-경고--security-warning)를 참조하세요.
    - **Linux**: `chmod +x DirectPipe` 후 실행
 2. **Audio 탭**에서 드라이버 선택 (대부분 기본값으로 자동 선택됨):
    - **Windows Audio (WASAPI)** — 대부분의 Windows 사용자에게 권장 (기본값)
@@ -65,7 +65,7 @@ USB 마이크 → DirectPipe (VST 플러그인 체인) → Main Output (가상 �
 
 1. **Launch DirectPipe** — DirectPipe currently has no trusted Windows code-signing certificate, so Windows packages are unsigned. Verify the official Release ZIP against `checksums.sha256`; if a signature is present, require it to be `Valid`:
    - **Windows**: If the official hash matches and any present signature is valid but a SmartScreen reputation warning remains, you can choose "More info" → "Run anyway"
-   - **macOS**: Gatekeeper → System Settings → Privacy & Security → "Open Anyway"
+   - **macOS** — The app is ad-hoc signed and has no Apple notarization. Verify the official DMG hash and review the [Gatekeeper guidance](PLATFORM_GUIDE.md#gatekeeper-보안-경고--security-warning).
    - **Linux**: `chmod +x DirectPipe` then run
 2. **Audio tab** — Select driver (usually auto-selected by default):
    - **Windows Audio (WASAPI)** — Recommended for most Windows users (default)
@@ -80,7 +80,7 @@ USB 마이크 → DirectPipe (VST 플러그인 체인) → Main Output (가상 �
 
 > [Auto] 버튼만으로 충분하다면 이 단계를 건너뛰어도 됩니다. / If [Auto] is enough for your needs, you can skip this step.
 
-1. **"Scan..."** 클릭 → 설치된 VST 플러그인(음향 효과 소프트웨어) 스캔 (처음 한 번만 필요)
+1. **Scan... → Scan for Plugins**에서 플러그인을 검색하세요. 새로 설치하거나 변경한 플러그인이 있으면 다시 실행하세요.
 2. **"+ Add Plugin"** 클릭 → 목록에서 원하는 플러그인 선택
 3. 플러그인이 체인에 추가됨 — **Edit** 버튼으로 플러그인 GUI 열기
 
@@ -91,7 +91,7 @@ USB 마이크 → DirectPipe (VST 플러그인 체인) → Main Output (가상 �
 
 ---
 
-1. Click **"Scan..."** → Scans installed VST plugins (only needed once)
+1. Choose **Scan... → Scan for Plugins**. Scan again after installing or updating plugins.
 2. Click **"+ Add Plugin"** → Select a plugin from the list
 3. Plugin is added to the chain — Click **Edit** to open the plugin GUI
 
@@ -450,21 +450,17 @@ Analog 1 or Analog 2. That channel feeds internal L/R at unity before effects;
 later stereo effects stay stereo. The existing **Channel Mode** setting is
 independent and retains its saved value.
 
-**헤드셋 마이크에서 오디오 인터페이스로 전환할 때** — 입력이 하나인 마이크에서
-여러 입력을 지원하는 장치로 바꾸면 기본 캡처 모드에서 첫 두 채널을 요청합니다.
-4.5.2에서 장치 선택이 되돌아간다면 기존 마이크가 선택된 상태에서 먼저
-**Input capture → Mono (single channel)**을 선택하세요. 그런 다음 **Input**에서
-인터페이스를 고르고 **Input Ch**에서 마이크를 연결한 입력(예: `Analogue 1`)을
-선택하세요. 스테레오 입력이 필요하면 전환 후 **Stereo pair (existing)**으로
-돌아갈 수 있습니다. **Channel Mode**와 출력 설정은 그대로 두세요.
+**헤드셋 마이크에서 오디오 인터페이스로 전환할 때**
 
-**Switching from a headset microphone to an audio interface** — In pair mode,
-switching from a one-input microphone to a multichannel device requests the
-first two inputs. If the selection reverts in 4.5.2, choose **Input capture →
-Mono (single channel)** while the original microphone is selected. Then select
-the interface under **Input** and the microphone socket under **Input Ch**
-(for example, `Analogue 1`). For stereo capture, switch back to **Stereo pair
-(existing)** afterwards. Leave **Channel Mode** and the output settings unchanged.
+1. **Audio → Input**에서 인터페이스를 선택하세요. 기본 입력 쌍 모드에서 1채널 마이크를 다채널 장치로 바꾸면 입력 1·2번을 요청합니다.
+2. 마이크 한 개만 연결했다면 **Input capture → Mono (single channel)**을 선택하고 **Input Ch**에서 실제 단자를 고르세요. 물리 입력 2를 선택해도 입력 미터에서는 L에만 표시됩니다. 효과 체인에는 양쪽으로 전달됩니다.
+3. macOS에서 미터가 움직이지 않으면 **시스템 설정 → 개인정보 보호 및 보안 → 마이크**에서 DirectPipe 접근 권한을 확인하세요.
+
+**Switching from a headset microphone to an audio interface**
+
+1. Select the interface under **Audio → Input**. In pair mode, switching from a single-input microphone to a multichannel device requests inputs 1 and 2.
+2. For one mic, select **Input capture → Mono (single channel)**, then choose the physical socket under **Input Ch**. Even if you select input 2, the input meter shows the signal on L alone. Both channels receive it before effects.
+3. On macOS, if the input meter stays silent, check DirectPipe under **System Settings → Privacy & Security → Microphone**.
 
 예전 설정/백업에는 새 항목이 없어도 기존 입력 쌍과 Mono 혼합 방식으로 복원합니다.
 모노 입력 선택을 끄면 해당 채널이 속한 완전한 스테레오 쌍으로 돌아갑니다.
@@ -476,8 +472,10 @@ last channel gives an error and keeps the old selection; genuine one-channel
 devices retain their existing exception. Unsupported driver changes fail with
 feedback. Physical-device behavior still requires verification on that device.
 
-- **Stereo** (기본값) — 입력 채널이 그대로 L/R로 통과 / Input channels pass through as-is
-- **Mono** — 선택한 입력 쌍의 L/R을 VST 체인 전에 평균하여 하나의 모노 신호로 만들고, 같은 신호를 내부 L/R에 복제합니다. 이후 VST 체인·메인 출력·모니터·IPC·녹음은 이 2채널 dual-mono 신호를 처리하며, 선택한 출력 쌍에도 같은 처리 결과를 보냅니다. 실제 1채널 장치는 감쇠 없이 해당 채널을 내부 L/R에 복제합니다. / Averages the selected input pair before the VST chain, duplicates the mono signal to internal L/R, and processes that two-channel dual-mono signal through the VST chain, main output, monitor, IPC, and recording. The processed L/R is sent to the selected output pair. A genuine one-channel device duplicates its single channel without attenuation.
+#### 입력 쌍의 처리 방식 / Processing an input pair
+
+- **Stereo** (기본값 / default) — 두 입력을 각각 L과 R로 보냅니다. / Send the inputs to L and R separately.
+- **Mono** — 이펙트 전단에서 두 입력의 평균을 내부 L/R에 복제합니다. 입력이 하나뿐인 장치는 그 신호를 그대로 복제합니다. / Before effects, feed the average of both inputs to internal L/R. A single-input device feeds its signal to both sides at unity.
 
 > 채널 모드는 신호 처리 방식입니다. 저장한 인터페이스가 늦게 연결돼도 해당 장치의 입력 채널과 모노 설정을 유지합니다. 출력 장치를 다시 연결해도 선택한 마이크 채널은 유지됩니다. 모노 채널을 복원할 수 없다는 경고가 뜨면 **Input Ch**에서 연결한 단자를 확인하세요.
 >
@@ -497,7 +495,7 @@ it does not create simultaneous independent processing chains.
 
 ## VST 플러그인 체인 / VST Plugin Chain
 
-VST2와 VST3 플러그인을 직렬 체인으로 연결합니다. / Connects VST2 and VST3 plugins in a serial chain.
+VST2·VST3 플러그인을 순서대로 연결합니다. macOS에서는 AU도 지원합니다. / The chain processes VST2 and VST3 plugins in order. macOS also supports Audio Units.
 
 > **플러그인 파일 형식 / Plugin file formats**: Windows: `.dll` (VST2) / `.vst3`, macOS: `.vst` (VST2) / `.vst3` (Component), Linux: `.so` (VST2) / `.vst3`
 
@@ -665,8 +663,8 @@ Choose **+ Add Plugin → Install DPWIM / Check for Updates...** (**Install DPWI
 - **Limiter Ceiling**: Post limiter ceiling (고급에서 노출되는 유일한 limiter 항목, -2.0~0.0 dBTP, 기본 -1.0)
 - **고정 내부값 / Fixed internal**: post limiter lookahead 1ms, release 50ms (UI 미노출)
 
-> **4.5.2**: Noise Removal은 8-192 kHz 입력을 내부 48 kHz로 변환하여 처리합니다. 48 kHz에서는 변환을 거치지 않습니다.
-> Version 4.5.2 converts 8-192 kHz to/from RNNoise's 48 kHz engine. Native 48 kHz avoids conversion.
+> **Noise Removal (RNNoise)**은 8–192 kHz 입력을 지원합니다. 48 kHz에서는 그대로 처리하고 다른 샘플레이트에서는 48 kHz로 변환해 처리한 뒤 원래 샘플레이트로 되돌립니다.
+> **Noise Removal (RNNoise)** accepts 8–192 kHz input. It runs natively at 48 kHz and converts other rates to 48 kHz and back.
 
 ### 내장 프로세서 상세 가이드 / Built-in Processor Details
 
@@ -1344,13 +1342,19 @@ View all app events (audio engine, plugins, WebSocket, HTTP, etc.) in real-time.
 
 ## 인앱 업데이트 / In-App Update
 
-> The Receiver workflow below requires host 4.4.0 or later. Earlier version-specific validation remains historical; see [4.4.0 changes and validation](MULTI_RECEIVER_4_4_0.md). / 아래 Receiver 갱신 절차에는 본체 4.4.0 이상이 필요하며, 앞의 과거 버전 검증 이력과 구분합니다.
+> 아래 Receiver 확인 메뉴는 Windows용 본체 4.4.0 이상에서 사용할 수 있습니다. / The Receiver maintenance menu requires DirectPipe 4.4.0 or later on Windows.
 
-DirectPipe는 실행 시 백그라운드에서 최신 공개 버전을 확인합니다. 설치 host가 같거나 더 최신이면 조용히 유지하며 downgrade하지 않습니다. / Checks the latest public release in the background on startup; stays quiet when the host is current/ahead and never downgrades.
+DirectPipe는 시작할 때 GitHub의 최신 정식판과 설치된 본체 버전을 비교합니다. 같은 버전이거나 설치본이 더 최신이면 알림을 띄우지 않습니다. 기존 시험판과 정식판의 4.5.4 패키지는 동일하므로 다시 설치할 필요가 없습니다.
 
-업데이트 버튼은 **공개 릴리즈**를 사용합니다. **4.3.0 업데이터는 본체만 교체**하므로 업데이트된 본체를 실행한 다음 아래 **Settings > Update Receiver...** 절차로 기존 Receiver도 갱신하세요. 같은 릴리즈의 본체·Receiver 조합을 사용하세요. 독립 수신은 4.4.0에서 도입되었으며 구형 연결의 호환 경로는 유지합니다. / The updater uses **published releases**. **The 4.3.0 updater replaces only the host**; launch the updated host and then update existing Receivers using **Settings > Update Receiver...** below. Use a matching host/Receiver release pair; independent reception was introduced in 4.4.0 and the legacy compatibility path remains available.
+At startup, DirectPipe checks the latest stable GitHub release. There is no notification when the installed host is current or newer. The preview and stable packages for 4.5.4 are identical, so no reinstall is needed.
 
-현재 업데이터는 본체 종료 대기를 60초로 제한하고 실패 단계·이유·복구 파일을 로그에 기록합니다. 초기 복원과 창/트레이 시작이 확인된 뒤 검증된 이전 EXE를 정리하며, 시작 미확인 시에는 복구 파일을 보존합니다. 이전 설치본에서 넘어오는 첫 업데이트는 **이전 설치본의 업데이터**가 실행합니다. 멈춤이 발생하면 기존 EXE와 백업을 보존하고 [업데이트 진단·복구 안내](WINDOWS_UPDATE_RECOVERY.md)를 확인하세요. / The current updater uses a 60-second host wait and persistent stage/error/recovery diagnostics. Verified previous EXEs are cleaned only after initial restore and window/tray startup confirmation; unconfirmed starts retain recovery files. The first upgrade from an older binary still uses its older updater. Keep existing EXE/backup files if it stops; see the recovery guide.
+본체와 Receiver는 같은 버전으로 맞추세요. Windows에서 본체만 갱신한 경우 **Settings → Update Receiver...**에서 기존 설치본을 확인할 수 있습니다. macOS·Linux에서는 패키지에서 Receiver를 직접 복사하세요.
+
+Use matching versions of the host and Receiver. After a host-only update on Windows, check installed copies under **Settings → Update Receiver...**. On macOS and Linux, copy the Receiver from the package manually.
+
+Windows 업데이터는 본체가 종료될 때까지 최대 60초 기다립니다. 4.5.4에서는 .NET으로 ZIP을 풀어 다른 셸에서 물려받은 PowerShell 압축 모듈 경로의 영향을 피합니다. 처음 갱신할 때는 설치된 버전의 업데이터가 실행됩니다. 갱신이 멈추면 기존 EXE와 백업을 보존하고 [업데이트 진단·복구 안내](WINDOWS_UPDATE_RECOVERY.md)를 확인하세요.
+
+The Windows updater waits up to 60 seconds for the host to exit. In 4.5.4, the updater uses .NET for ZIP extraction so it can work independently of PowerShell archive modules inherited from another shell. The first upgrade uses the updater in the installed version. If it stops, keep the existing executable and backups and see [update recovery](WINDOWS_UPDATE_RECOVERY.md).
 
 정상 업데이트에서는 새 프로그램의 초기 설정·플러그인 로딩과 창/트레이 준비가 확인된 뒤 이전 본체 EXE를 정리합니다. **시작 시 트레이로 최소화** 설정이 켜져 있으면 창이 보이지 않아도 트레이 시작을 확인합니다. 시작을 확인하지 못하거나 복원·파일 정리가 실패하면 백업을 유지하고 단계·로그 위치를 안내합니다. 날짜가 붙은 수동 백업과 설정은 자동 정리 대상이 아닙니다. / After verified initial restore and window/tray startup, the updater removes only known previous host executables. Saved tray startup is respected. Failed or unconfirmed startup/cleanup retains recovery files and provides diagnostic details; dated manual backups and settings are preserved.
 
@@ -1362,7 +1366,8 @@ DirectPipe는 실행 시 백그라운드에서 최신 공개 버전을 확인합
 
 브라우저 수동 다운로드는 인앱 checksum 검사 밖이며, macOS/Linux는 릴리즈 페이지를 엽니다. / Manual browser downloads are outside the in-app checksum check; macOS/Linux open the release page.
 SHA-256과 제품·버전 검사는 파일 일치 여부를 확인하며 코드 서명이나 게시자 인증을 대신하지 않습니다. 인앱 helper가 Authenticode 서명을 검증하는 기능은 아닙니다. / SHA-256 and product/version checks verify artifact identity; they do not replace code signing or publisher authentication. The in-app helper does not perform Authenticode verification.
-3. **업데이트 완료** → 재시작 후 **"Updated to vX.Y.Z successfully!"** 알림 (보라색) / **Update complete** → purple **"Updated to vX.Y.Z successfully!"** notification after restart
+
+3. **Windows 업데이트 완료** → 재시작 후 **"Updated to vX.Y.Z successfully!"** 알림 (보라색) / **Update complete** → purple **"Updated to vX.Y.Z successfully!"** notification after restart
 
 > **인터넷 미연결 시**: 시작 시 자동 확인은 조용히 종료되며 기존 버전을 계속 사용할 수 있습니다. 사용자가 직접 시작한 Receiver 확인·다운로드는 실패 안내를 표시할 수 있습니다.
 >

@@ -4,7 +4,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%20|%20macOS%20|%20Linux-0078d4?style=flat-square" alt="Platform">
-  <img src="https://img.shields.io/badge/version-v4.5.4-blue?style=flat-square" alt="DirectPipe 4.5.4 pre-release">
+  <img src="https://img.shields.io/badge/version-v4.5.4-blue?style=flat-square" alt="DirectPipe 4.5.4">
   <img src="https://img.shields.io/badge/C%2B%2B17-JUCE%207-00599C?style=flat-square&logo=cplusplus" alt="C++17">
   <img src="https://img.shields.io/badge/license-GPL--3.0-green?style=flat-square" alt="License">
   <img src="https://img.shields.io/badge/VST2%20%2B%20VST3%20%2B%20AU-supported-ff6f00?style=flat-square" alt="VST">
@@ -22,7 +22,7 @@
 
 <h3 align="center">📖 <a href="docs/QUICKSTART.md">Quick Start</a> · <a href="docs/USER_GUIDE.md">User Guide</a> · <a href="#faq">FAQ</a> · 💬 <a href="https://litt.ly/livetrack">Contact</a></h3>
 
-> [**안정판 다운로드 / Download stable**](https://github.com/LiveTrack-X/DirectPipe/releases/latest) · [**4.5.4 시험판 / Pre-release**](https://github.com/LiveTrack-X/DirectPipe/releases/tag/v4.5.4) · [변경 사항 / Changes](docs/ReleaseNote.md) · [검증 기록 / Release checks](docs/RELEASE_4_5_4.md)
+> [**4.5.4 다운로드 / Download 4.5.4**](https://github.com/LiveTrack-X/DirectPipe/releases/tag/v4.5.4) · [변경 사항 / Changes](docs/ReleaseNote.md) · [검증 기록 / Release checks](docs/RELEASE_4_5_4.md) · [VirusTotal](docs/RELEASE_4_5_4.md#virustotal)
 
 ## 다운로드 / Download
 
@@ -44,6 +44,15 @@ Apply VST plugins (noise removal, EQ, compressor, etc.) to your USB mic and deli
 > **Platform support**: Windows (WASAPI/ASIO) is the stable release target. macOS (CoreAudio) is beta. Linux (ALSA/JACK) is experimental. Stream Deck control is packaged separately and supports Windows 10+, macOS 10.15+, and Stream Deck 6.9+.
 > **플랫폼 지원**: Windows(WASAPI/ASIO)는 안정 릴리즈 대상입니다. macOS(CoreAudio)는 베타, Linux(ALSA/JACK)는 실험적 지원입니다. Stream Deck 제어 플러그인은 별도 패키지이며 Windows 10+, macOS 10.15+, Stream Deck 6.9+를 대상으로 합니다.
 
+<p align="center">
+  <img src="docs/images/main-ui.png" alt="DirectPipe 4.5.4 with the default Auto chain, stereo input and output meters, and Audio settings" width="800">
+</p>
+
+<p align="center">
+  <em>DirectPipe 4.5.4 · 기본 Auto 체인과 좌우 레벨 미터를 가상 장치와 테스트 신호로 보여 줍니다.</em><br>
+  <em>DirectPipe 4.5.4 · The default Auto chain and stereo meters with a simulated device and test signal.</em>
+</p>
+
 ### Windows 앱·데스크톱 오디오도 함께 믹스하기: DPWIM
 
 > 🎛️ **Companion project: [DirectPipe Windows Input Mixer (DPWIM)](https://github.com/LiveTrack-X/DPWIM)**
@@ -63,12 +72,6 @@ Apply VST plugins (noise removal, EQ, compressor, etc.) to your USB mic and deli
 Windows의 **Add Plugin → Install DPWIM / Check for Updates...**(4.5.2에서는 **Install DPWIM...**)에서 별도 VST3를 설치합니다. **Open Plugin List**로 검사한 뒤 체인에 추가하세요. / On Windows, use **Install DPWIM / Check for Updates...** (**Install DPWIM...** in 4.5.2), then **Open Plugin List** to scan and add the separate VST3.
 
 [설치와 버전별 차이 / Setup and versions](docs/DPWIM_WINDOWS_SETUP.md) · [DPWIM 프로젝트 / Project](https://github.com/LiveTrack-X/DPWIM)
-
-<p align="center">
-  <img src="docs/images/main-ui.png" alt="DirectPipe earlier-version UI illustration" width="700">
-</p>
-
-Earlier-version illustration; current releases show separate L/R meter bars and RNNoise processing status. / 이전 버전 화면 예시입니다. 현재 버전은 독립 L/R 미터와 RNNoise 처리 상태를 표시합니다.
 
 **DirectPipe는 누구를 위한 건가요? / Who is DirectPipe for?**
 
@@ -182,10 +185,11 @@ External Control:
 ### 오디오 / Audio
 
 - **WASAPI Shared + ASIO** (Windows), **CoreAudio** (macOS), **ALSA/JACK** (Linux) — 런타임 전환 가능 — Runtime driver switching
-- 비독점 마이크 접근 — Non-exclusive mic access, other apps can use the mic simultaneously
+- **Windows Audio (WASAPI Shared)** — 다른 앱과 마이크를 함께 사용할 수 있습니다. / Shared mode allows other apps to use the microphone at the same time.
 - **장치 자동 재연결** — USB 장치 분리 시 알림, 원하는 장치가 다시 연결될 때까지 무기한 대기 후 자동 복구 (SR/BS/채널 설정 보존, 다른 장치로 폴백하지 않음). 복구가 필요하면 선택 상자에 비활성 `장치명 (Reconnect)` 상태를 표시하고 실제 장치 항목을 한 번 클릭해 같은 장치를 다시 열 수 있습니다. 메인·모니터의 실패한 zero-active 복구는 약 3초 간격으로 제한되며, 열거되지만 열리지 않는 모니터는 3→10→20→30초로 재시도 간격을 늘립니다. 모니터는 기본 장치를 먼저 열지 않고 선택한 shared-mode 장치를 직접 엽니다 — Auto-reconnection waits indefinitely for the desired device and preserves SR/BS/channel settings. A disabled `Device (Reconnect)` placeholder keeps the real device item selectable for an explicit same-device reopen. Failed zero-active main/monitor recovery is limited to about one attempt every three seconds, while an enumerated monitor that repeatedly fails to open backs off 3→10→20→30 seconds. Monitor opens the selected shared-mode device directly instead of bootstrapping the system default
 - **3가지 출력 경로** — Main Output (Audio 탭 장치) + Monitor Output (Output 탭, 별도 오디오 장치로 헤드폰 모니터링) + VST Output (DirectPipe Receiver → OBS/DAW) — Three output paths: main, monitor headphones (via separate audio device), VST output to OBS/DAW
-- **Mono / Stereo** 채널 모드 — Mono는 선택한 2개 입력을 VST 체인 전에 평균하여 하나의 신호로 만든 뒤 내부 L/R에 복제하고, 처리된 L/R을 선택한 2개 출력으로 보냅니다. 실제 1채널 장치는 해당 채널을 그대로 내부 L/R에 복제합니다. — Mono averages the selected two inputs before the VST chain, duplicates that signal to internal L/R, and sends the processed L/R to the selected two outputs. A genuine one-channel device duplicates its single channel without attenuation.
+- **Input capture** — 마이크 한 개만 쓰면 **Mono (single channel) → Input Ch**에서 연결한 단자를 고르세요. 선택한 신호가 같은 레벨로 내부 L/R에 전달됩니다. / For one microphone, select **Mono (single channel)** and choose its socket under **Input Ch**. The selected signal feeds both internal channels at unity.
+- **Channel Mode** — 기본 입력 쌍을 사용할 때 **Stereo**는 L/R을 유지하고 **Mono**는 두 입력을 평균해 이펙트 적용 전에 양쪽으로 보냅니다. / With pair capture, **Stereo** keeps L/R separate and **Mono** sends their average to both channels before effects.
 - **입력 게인** — 0.0x~2.0x 범위, 기본값 1.0x (unity gain) — Input gain 0.0x-2.0x, default 1.0x
 - **실시간 L/R 레벨 미터** — 입력·출력 각각 독립 L/R RMS와 피크 홀드, dB 로그 스케일. 입력은 Mono 혼합·복제 전 캡처 채널에 게인·입력 뮤트를 반영, 출력은 최종 보호 후/목적지 볼륨·뮤트 전 — Independent L/R bars: input capture before Mono conversion with gain/mute applied, output after protection
 - **RNNoise 샘플레이트 지원** — 내장 노이즈 제거는 8-192 kHz를 내부 48 kHz로 변환하며, 48 kHz는 기존 경로를 유지합니다. 상태와 전체 처리 지연을 표시합니다 — Internal conversion supports 8-192 kHz; native 48 kHz avoids conversion. Receiver still requires matching sample rates
@@ -250,9 +254,7 @@ External Control:
 - **시스템 트레이** — X 버튼 = 트레이 최소화. 더블클릭 복원, 우클릭 메뉴(Show/Panic Mute/Start with System or Open at Login/Quit). 툴팁에 현재 상태 표시 — Tray resident, tooltip shows current state
 - **Panic Mute** — 전체 출력 즉시 차단 + 녹음 자동 중지, 해제 시 이전 상태 복원 (녹음은 자동 재시작 안 함). 패닉 중 OUT/MON/VST 제어는 잠기고 대부분 액션이 차단되지만, Input Mute/XRun Reset/Safety Guard(legacy SafetyLimiter actions)/Auto Processors Add는 유지보수·준비 용도로 허용 — Instant kill all output paths + auto-stop recording, restores previous states on unmute (recording does not auto-restart). OUT/MON/VST controls are locked and most actions are blocked, while Input Mute/XRun Reset/Safety Guard (legacy SafetyLimiter actions)/Auto Processors Add remain available for maintenance/prep flows
 - **상태 바** — 총 추정 레이턴시(드라이버 보고 입력·출력 지연, 미보고 방향은 1버퍼 대체 + 활성 플러그인 체인 보고 PDC), CPU % + XRun 카운터(60초간), 오디오 포맷, [LIM] 인디케이터, 포터블 모드, 버전 정보. 콜백 처리시간은 CPU/XRun 진단에만 사용하며 총 지연에 중복 합산하지 않습니다. 하드웨어 루프백 실측값은 아니며 Receiver/OBS 버퍼는 별도입니다. 오류/경고/정보 알림 자동 표시 (3-8초 페이드) — Status bar: total estimated latency (driver-reported input/output latency, with a one-buffer fallback per unreported direction, plus active plugin-chain reported PDC), CPU % + XRun counter (60s window), audio format, [LIM] indicator, portable mode, version. Callback execution time remains a CPU/XRun diagnostic and is not double-counted as path latency. This is not a hardware loopback measurement; Receiver/OBS buffering is separate. Auto-fade notifications
-- **인앱 자동 업데이트** — 새 버전 감지 시 credit 라벨에 "NEW vX.Y.Z" 표시. 클릭하면 [Update Now] / [View on GitHub] / [Later] 다이얼로그. Update Now로 GitHub에서 다운로드 → 검증 → 교체 → 재시작. Windows의 **Settings > Update Receiver...**에서는 오래된 Receiver만 별도로 갱신하며 정확한 경로를 먼저 표시합니다. 사용 중이면 OBS 등을 직접 종료한 뒤 Retry / Verified in-app host updates, plus explicit Windows Receiver-only maintenance with exact path preview and Retry/Later for in-use plugins
-
-  업데이트 대상은 공개 릴리즈입니다. **4.3.0에서 처음 갱신하면 본체만 교체**되므로 업데이트된 본체 실행 후 Settings에서 Receiver도 갱신하세요. SHA-256 검사는 패키지 일치 여부를 확인하며 코드 서명을 대신하지 않습니다. / Updates use published releases. **The 4.3.0 updater replaces only the host**; launch the updated host and update the Receiver from Settings. SHA-256 verifies package integrity and does not replace code signing.
+- **업데이트 / Updates** — 새 정식판이 있으면 **NEW vX.Y.Z**가 표시됩니다. Windows는 **Update Now**로 검증·교체·재시작하고, macOS·Linux는 **View on GitHub**에서 직접 받습니다. Windows에서 Receiver만 갱신하려면 **Settings → Update Receiver...**를 사용하세요. / **NEW vX.Y.Z** signals a newer stable release. Windows **Update Now** verifies and installs the package, then restarts the host. On macOS and Linux, use **View on GitHub** to download it. Windows also offers **Settings → Update Receiver...** for Receiver-only updates.
 - **한국어/CJK 폰트 지원** — 한글, 中文, 日本語 장치명 정상 표시. Windows: Malgun Gothic, macOS: Apple SD Gothic Neo, Linux: Noto Sans CJK KR — Korean/Chinese/Japanese device names rendered correctly with platform-specific CJK font support
 - **다크 테마** — Custom JUCE LookAndFeel
 - **포터블 모드** — exe 옆에 [`portable.flag`](tools/portable.flag) 파일 배치 시 설정을 `./config/`에 저장. 다중 인스턴스 지원: 일반 모드와 포터블을 동시에 실행하면 포터블은 "Audio Only" 모드로 동작 (외부 제어 충돌 방지). 트레이/타이틀 바에 모드 표시 ([상세 설명](docs/USER_GUIDE.md#포터블-모드--portable-mode)) — Place [`portable.flag`](tools/portable.flag) next to exe to store config in `./config/`. Multi-instance support: running portable alongside normal mode puts portable in "Audio Only" mode (prevents external control conflicts). Mode shown in tray/title bar ([details](docs/USER_GUIDE.md#포터블-모드--portable-mode))
@@ -480,9 +482,9 @@ Chrome/Brave/SmartScreen 경고를 코드만으로 없앨 수는 없습니다. �
 2. 공식 파일의 해시가 일치하고, 서명이 있는 경우 그 상태도 유효한데 평판 경고가 나타나면 **"추가 정보"** → **"실행"**을 선택할 수 있습니다
 3. 다운로드한 파일 자체가 차단되어 실행되지 않으면 `DirectPipe.exe`를 우클릭 → **속성** → **일반** 탭 하단의 **보안** → **차단 해제** 체크 → **적용/확인**을 누르세요
 
-**macOS (Gatekeeper):**
-1. **시스템 설정** → **개인 정보 보호 및 보안** → 하단의 **"확인 없이 열기"** 클릭
-2. 또는: Finder에서 DirectPipe.app을 **우클릭** → **열기** → **열기** 클릭
+**macOS (Gatekeeper)**
+
+4.5.4 앱은 임시 서명되었으며 Apple 공증을 받지 않았습니다. 공식 DMG를 `checksums.sha256`과 대조하고 [Apple의 앱 실행 안내](https://support.apple.com/ko-kr/102445)를 확인하세요.
 
 운영체제와 파일 평판에 따라 이후 버전에서도 경고가 다시 나타날 수 있습니다.
 
@@ -501,9 +503,9 @@ binary.
 2. If the official hash matches and any present signature is valid but a reputation warning remains, you can choose **"More info"** → **"Run anyway"**
 3. If Windows still blocks the downloaded file, right-click `DirectPipe.exe` → **Properties** → **General** tab → **Security** → check **Unblock** → **Apply/OK**
 
-**macOS (Gatekeeper):**
-1. **System Settings** → **Privacy & Security** → click **"Open Anyway"** at the bottom
-2. Or: Right-click DirectPipe.app in Finder → **Open** → click **Open**
+**macOS (Gatekeeper)**
+
+The 4.5.4 app is ad-hoc signed and has no Apple notarization. Verify the official DMG against `checksums.sha256` and review [Apple’s guidance on opening apps](https://support.apple.com/en-us/102445).
 
 The warning can reappear for a later version depending on OS and file reputation.
 </details>
@@ -1087,12 +1089,12 @@ When enabled, the VST button turns **green**; when disabled, it's **red**.
 <details>
 <summary><b>업데이트는 어떻게 하나요? / How to update DirectPipe?</b></summary>
 
-DirectPipe는 **인앱 업데이트 알림**을 지원합니다. 새 버전이 있으면 하단 credit 라벨에 **"NEW vX.Y.Z"** 가 주황색으로 표시됩니다.
+DirectPipe는 시작할 때 GitHub의 최신 정식판과 설치 버전을 비교합니다. 더 높은 버전이 있으면 하단에 **NEW vX.Y.Z**가 주황색으로 표시됩니다. 기존 시험판과 정식판의 4.5.4 패키지는 동일하므로 재설치할 필요가 없습니다.
 
 **Windows**: "Update Now" 버튼으로 자동 다운로드 → exe 교체 → 재시작. v4.2.0 이후 릴리즈는 정확히 일치하는 `checksums.sha256` 항목과 SHA-256을 필수 확인하며, metadata가 없거나 읽지 못하거나 불일치하면 fail-closed로 중단합니다.
 **macOS/Linux**: "View on GitHub" 버튼으로 릴리즈 페이지에서 수동 다운로드.
 
-**Receiver 업데이트**: 4.3.0 업데이터는 본체만 교체합니다. 업데이트된 본체를 실행한 뒤 Windows **Settings > Update Receiver...**에서 Receiver의 설치 경로·버전을 확인하고 갱신하세요. 사용자 경로는 **Choose Folder...**로 선택하고, OBS 등이 사용 중이면 직접 종료한 뒤 **Retry** 또는 **Later**를 선택합니다. Receiver만 갱신할 때 DirectPipe는 계속 실행되며, 같은 버전과 더 최신 설치본은 덮어쓰지 않습니다.
+**Receiver 업데이트** — Windows **Settings > Update Receiver...**에서 Receiver의 설치 경로·버전을 확인하고 갱신하세요. 사용자 경로는 **Choose Folder...**로 선택하고, OBS 등이 사용 중이면 직접 종료한 뒤 **Retry** 또는 **Later**를 선택합니다. Receiver만 갱신할 때 DirectPipe는 계속 실행되며, 같은 버전과 더 최신 설치본은 덮어쓰지 않습니다.
 
 브라우저 수동 다운로드는 Windows 인앱 checksum 검사 범위 밖입니다.
 
@@ -1100,12 +1102,12 @@ DirectPipe는 **인앱 업데이트 알림**을 지원합니다. 새 버전이 �
 
 ---
 
-DirectPipe includes **in-app update notification**. When a newer version is available, the bottom credit label shows **"NEW vX.Y.Z"** in orange.
+At startup, DirectPipe compares the installed version with the latest stable GitHub release. A newer version appears in orange as **NEW vX.Y.Z**. The preview and stable builds of 4.5.4 are identical, so preview users can keep their installation.
 
 **Windows**: Click "Update Now" for auto-download → replace exe → restart. Releases v4.2.0 and later require an exact readable `checksums.sha256` entry and matching SHA-256; missing, unreadable, or mismatched metadata fails closed.
 **macOS/Linux**: Click "View on GitHub" to manually download from the release page.
 
-**Receiver upkeep**: The 4.3.0 updater replaces only the host. After launching the updated host, open Windows **Settings > Update Receiver...** to review and update existing Receivers too. Use **Choose Folder...** for custom folders. Close OBS or another using app yourself before **Retry**, or choose **Later**. Receiver-only updates keep DirectPipe running and preserve same/newer installations.
+**Receiver upkeep** — Open Windows **Settings > Update Receiver...** to review and update existing Receivers too. Use **Choose Folder...** for custom folders. If OBS or another app is using the Receiver, close it and choose **Retry**, or defer with **Later**. Receiver-only updates keep DirectPipe running and preserve same/newer installations.
 
 Manual browser downloads are outside the Windows in-app checksum check.
 
@@ -1135,7 +1137,7 @@ ASIO drivers use **exclusive access** to the audio device. When DirectPipe opens
 <details>
 <summary><b>플러그인이 스캔 목록에 안 나와요 (64-bit 전용) / Plugin not showing in scan results (64-bit only)</b></summary>
 
-DirectPipe는 **64-bit VST2/VST3 플러그인만** 지원합니다. 32-bit 플러그인은 표시되지 않습니다.
+DirectPipe는 **64비트 VST2·VST3**를 지원하며 macOS에서는 AU도 지원합니다. 32비트 전용 플러그인은 사용할 수 없습니다.
 
 **체크리스트:**
 1. **64-bit인지 확인** — 32-bit 전용 플러그인은 지원되지 않습니다
@@ -1145,7 +1147,7 @@ DirectPipe는 **64-bit VST2/VST3 플러그인만** 지원합니다. 32-bit 플�
 
 ---
 
-DirectPipe only supports **64-bit VST2/VST3 plugins**. 32-bit plugins won't appear.
+DirectPipe supports **64-bit VST2 and VST3** plugins, plus Audio Units on macOS. It cannot load 32-bit-only plugins.
 
 **Checklist:**
 1. **Verify 64-bit** — 32-bit-only plugins are not supported

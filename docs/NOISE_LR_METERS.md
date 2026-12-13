@@ -2,9 +2,9 @@
 
 Date: 2026-11-13
 Scope: RNNoise sample-rate conversion/status and existing input/output meters.
-This behavior shipped in 4.5.1 and is retained in the published 4.5.2 release. The checkpoints
-below preserve their original test runs; use [current release evidence](RELEASE_4_5_2.md)
-for fresh validation/publication status. The separate manual-only DSP processor
+This behavior shipped in 4.5.1. The checkpoints below preserve their original test runs.
+See [4.5.4 verification](RELEASE_4_5_4.md) for the current release.
+The separate manual-only DSP processor
 and its in-editor spectra are described in [NoiseRemover (DSP)](DSP_NOISE_REMOVAL.md).
 
 ## Behavior

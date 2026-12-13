@@ -47,7 +47,7 @@ juce::String buildWindowsUpdateWaitScript(unsigned long processId,
                                          const juce::String& logFilePath = {});
 
 /**
- * Builds the legacy host-only Windows batch install path (no Receiver targets).
+ * Builds the host-only Windows batch installer. ZIP staging uses .NET directly to avoid PowerShell module conflicts.
  * Returns an empty string when expectedVersion is not strict MAJOR.MINOR.PATCH.
  */
 juce::String buildWindowsUpdateInstallScript(const WindowsUpdateInstallSpec& spec);

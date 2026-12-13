@@ -57,7 +57,7 @@ MainComponent                           ← 최상위 윈도우 컴포넌트
 | `PresetManager.h/cpp` | 프리셋 저장·복원과 퀵 슬롯 A–E·Auto. 활성 슬롯 가져오기는 교체할 체인을 준비한 뒤 파일과 그래프를 갱신한다. |
 | `PresetSlotBar.h/cpp` | A-E 프리셋 슬롯 버튼 (5개). Auto 슬롯(index 5)은 별도 Auto 버튼과 연동되며 A-E 순환에서 제외. 우클릭 컨텍스트 메뉴 |
 | `SettingsExporter.h/cpp` | 설정 내보내기/가져오기 — `.dpbackup` / `.dpfullbackup`, operation별 RestoreDiagnostics(단계·원인·다음 확인·불완전 rollback), 기존 형식/트랜잭션 유지 |
-| `StatusUpdater.h/cpp` | 30Hz UI/WebSocket 상태 업데이트. main은 드라이버 입력·출력 지연(미보고 방향은 한 버퍼) + 활성 chain PDC. monitor는 입력 지연 + PDC + adaptive queue target + monitor 출력 장치 지연. 콜백 실행시간으로 CPU 부하를 계산하고, XRun은 장치가 보고한 횟수의 최근 60초 증가분을 표시한다. 미지원 장치는 N/A로 표시한다. |
+| `StatusUpdater.h/cpp` | 30Hz UI 타이머에서 상태를 갱신한다. WebSocket 전송은 제어 상태가 변경되면 즉시, 측정값만 변경되면 최소 250ms 간격으로 이뤄진다. main은 드라이버 입력·출력 지연(미보고 방향은 한 버퍼) + 활성 chain PDC. monitor는 입력 지연 + PDC + adaptive queue target + monitor 출력 장치 지연. 콜백 실행시간으로 CPU 부하를 계산하고, XRun은 장치가 보고한 횟수의 최근 60초 증가분을 표시한다. 미지원 장치는 N/A로 표시한다. |
 | `StreamDeckTab.h/cpp` | WebSocket/HTTP 서버 상태 표시 + Start/Stop 토글 |
 | `UpdateChecker.h/cpp` | GitHub 공개 릴리스 확인, Windows Receiver 설치 경로 미리보기/사용 중 확인, 다운로드·설치 진행. 시작 시 같거나 낮은 host 릴리스는 알리지 않음. v4.2.0+ asset은 exact-name SHA-256을 fail-closed 검증 |
 | `ReceiverUpdateSupport.h/cpp` | 표준/등록/선택한 VST 경로의 기존 Receiver 탐색, DLL 실행 없는 PE/제품/버전 검사, exact-file Restart Manager·접근 검사. 같은/상위 버전은 교체 대상에서 제외 |

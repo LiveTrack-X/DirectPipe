@@ -51,11 +51,13 @@ ActionHandler.handle(ActionEvent)
  v
 StateBroadcaster.updateState()
  |  - AppState snapshot (plugins, gain, mute, preset, latency, ...)
+ |  - Control changes notify immediately. Telemetry alone uses buckets and a 250 ms minimum interval.
  |  - Message thread notification guarantee
  |
- +---> WebSocketServer    (JSON state push to Stream Deck)
- +---> GUI                (repaint)
- +---> MIDI feedback      (LED controllers)
+ +---> WebSocketServer    (JSON state push to Stream Deck and other clients)
+ +---> System tray        (cached state for tooltip updates)
+
+HttpApiServer reads StateBroadcaster.toJSON() on GET /api/status.
 ```
 
 ---
@@ -103,7 +105,7 @@ StateBroadcaster.updateState()
 | HttpApiServer | `serverThread` | `[Server thread]` | accept 루프 |
 | HttpApiServer | `handleClient` | `[Server thread]` (per-client) | 요청 파싱 -> ActionDispatcher.dispatch |
 | StateBroadcaster | `updateState` | Any thread | `stateMutex_` 보호. 메시지 스레드면 동기 통지, 아니면 callAsync |
-| StateBroadcaster | `notifyListeners` | `[Message thread]` | copy-before-iterate (재진입 안전) |
+| StateBroadcaster | `notifyListeners` → `notifyOnMessageThread` | Any thread → `[Message thread]` | 메시지 스레드가 아니면 `alive_` 확인을 포함한 `callAsync`로 전달한다. 리스너 목록은 순회 전에 복사한다. |
 | SettingsAutosaver | `markDirty`, `tick`, `saveNow`, `loadFromFile` | `[Message thread]` | MainComponent 타이머에서 호출. 저장 성공 뒤에만 dirty 해제 |
 | Log (all methods) | `info`, `warn`, `error`, `audit` | Any thread | JUCE Logger 내부 `writeMutex_` |
 

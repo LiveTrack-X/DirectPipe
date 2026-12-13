@@ -22,15 +22,16 @@ If you discover a security vulnerability in DirectPipe, **please do NOT report i
 ## 지원 버전 / Supported Versions
 
 [최신 공개 버전](https://github.com/LiveTrack-X/DirectPipe/releases/latest)을 사용하고 보안 문제는 위 비공개 채널로 보고해 주세요.
-[4.5.3 검증 기록](docs/RELEASE_4_5_3.md)의 소프트웨어 검사는 보안 감사나 안전 보증을 대신하지 않습니다.
+[4.5.4 검증 기록](docs/RELEASE_4_5_4.md)의 소프트웨어 검사는 보안 감사나 안전 보증을 대신하지 않습니다.
 
 Use the [latest release](https://github.com/LiveTrack-X/DirectPipe/releases/latest) and report security issues through the
-private channel above. The [4.5.3 verification record](docs/RELEASE_4_5_3.md) documents specific checks.
+private channel above. The [4.5.4 verification record](docs/RELEASE_4_5_4.md) documents specific checks.
 It does not guarantee security or cover a full security audit.
 
 | Version | Supported |
 |---|---|
-| v4.5.3 | ✅ |
+| v4.5.4 | ✅ |
+| v4.5.3 (미공개 초안 / unpublished draft) | ✅ |
 | v4.5.2 | ✅ |
 | v4.5.1 | ✅ |
 | v4.5.0 | ✅ |
@@ -127,9 +128,11 @@ and per-slot atomic state. Reclaim requires release or proven process death.
 
 ### 자동 업데이터 / Auto-Updater
 
-자동 업데이터는 GitHub Releases API에서 최신 버전을 확인하고, 바이너리를 다운로드합니다.
+시작할 때 GitHub의 최신 정식 릴리스를 조회해 현재 본체보다 버전이 높을 때만 알립니다.
+4.5.4를 이미 설치한 경우 같은 빌드를 다시 내려받을 필요가 없습니다.
 
-The auto-updater checks the GitHub Releases API for new versions and downloads binaries.
+At startup DirectPipe checks the latest stable GitHub release and offers an update only for a higher host version.
+Existing 4.5.4 installations already have the same build.
 
 **무결성 검증 / Integrity Verification**:
 - v4.2.0 이상 Windows 인앱 업데이트는 정확히 일치하는 `checksums.sha256` 항목과 다운로드 파일의 SHA-256 일치를 필수로 검증합니다
@@ -143,7 +146,7 @@ The auto-updater checks the GitHub Releases API for new versions and downloads b
 - With no trusted code-signing certificate configured, official Windows packages may be unsigned. The in-app checksum verifies package/transport consistency; it does not replace Authenticode publisher identity
 
 **플랫폼별 동작 / Platform Behavior**:
-- **Windows**: 자동 다운로드 → 배치 스크립트로 교체 → 재시작 / Auto-download → batch script replacement → restart
+- **Windows** — 사용자가 갱신을 선택하면 다운로드와 검증 후 설치합니다. 본체 갱신 시 앱을 재시작합니다. / Choose the update to download, verify and install it. Host updates restart DirectPipe.
 - **macOS/Linux**: "View on GitHub" 버튼 (수동 다운로드) / Manual download only
 
 Windows에서 Receiver를 포함한 갱신은 대상 경로·실제 제품/포맷·버전과 패키지
@@ -160,10 +163,10 @@ maintenance leaves the host running. Host-only updates retain the batch path.
 
 ### VST 플러그인 보안 / VST Plugin Security
 
-- **검색 중 충돌** — 플러그인 검사는 별도 프로세스에서 실행됩니다. 4.5.3은 충돌한 모듈을 식별하면 그 파일을 건너뛰고 재시도합니다. 끝까지 검사하지 못하면 마지막 완료 목록을 유지합니다. 스캐너도 현재 사용자 권한으로 실행됩니다.
+- **검색 중 충돌** — 스캐너는 현재 사용자 권한으로 별도 실행됩니다. 4.5.4에서 전체 검사 대상이 32개 이상이면 스캐너 두 개가 분담합니다. 충돌 원인 파일이 확인되면 해당 스캐너가 그 파일을 건너뛰고 재개합니다. 검사를 끝내지 못하면 마지막 완료 목록을 유지합니다.
 - **오디오 처리 중 오류** — 체인에 추가한 플러그인은 호스트에서 실행됩니다. DirectPipe가 처리 예외를 감지하면 출력을 음소거하고 알립니다. 문제 플러그인을 제거해 오디오를 복구하세요. 플러그인 오류에 따라 앱이 멈추거나 종료될 수도 있습니다.
 
-- **Scanning** — Separate scanner processes run with the user's permissions. In 4.5.3, a worker can skip an identified crashing module and retry. An incomplete scan leaves the previous library intact.
+- **Scanning** — Separate scanner processes run with the user's permissions. In 4.5.4 two workers share a full scan of 32 or more eligible modules. The affected worker can skip an identified crashing module and resume. An incomplete scan leaves the previous library intact.
 - **Playback** — Loaded plugins run inside the host. DirectPipe catches some processing faults using Windows SEH or C++ exception handling on other platforms. A caught fault mutes output and triggers a notification. Remove the faulty plugin to restore audio. Other faults can still hang or terminate the host.
 
 ### 설정 백업 보안 / Settings Backup Security

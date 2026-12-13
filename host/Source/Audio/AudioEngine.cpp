@@ -448,10 +448,10 @@ bool AudioEngine::initialize()
         return false;
     }
 
-    // Sync member atomics from the device that initialiseWithDefaultDevices started.
-    // Avoid calling setAudioDeviceSetup here it would restart the device (e.g. ASIO
-    // resets buffer size to its default on restart). importFromJSON will apply the
-    // correct SR/BS/channel routing via setBufferSize/setInputDevice/etc.
+    // Read the negotiated rate and buffer from the device opened at startup.
+    // Reopening an ASIO device can reset its buffer. Only retry setup here
+    // when an endpoint name is missing. Preset restore applies the saved
+    // driver, endpoints and channel selections later.
     if (auto* device = deviceManager_.getCurrentAudioDevice()) {
         auto initialSR = device->getCurrentSampleRate();
         auto initialBS = device->getCurrentBufferSizeSamples();

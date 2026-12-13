@@ -14,6 +14,7 @@ Run the following 3 steps in order before each release.
 ```bash
 # 1) Version/release metadata, UTF-8, and patch hygiene
 bash tools/pre-release-test.sh --version-only
+python tools/check_release_consistency.py
 python tools/check_text_integrity.py --repo-root .
 git diff --check
 (cd com.directpipe.directpipe.sdPlugin && npm audit && npm audit --omit=dev)
@@ -103,7 +104,7 @@ Unchecked manual items remain unverified. A source review, software fixture pass
 or release authorization does not mark device, listening, OBS frontend, UAC,
 long-run or signing/notarization checks complete. Exact-source platform CI,
 final-file identity/checksums and exact-hash scan evidence are separate release
-gates; keep the release as draft until they pass. See [current evidence](docs/RELEASE_4_5_2.md).
+gates; keep the release as draft until they pass. See [current evidence](docs/RELEASE_4_5_4.md).
 
 ---
 
@@ -123,7 +124,7 @@ ctest --test-dir build -C Release --output-on-failure --no-tests=error -R 'Devic
 - **Legacy presets** — 스캔 목록에서 빠진 원래 DLL과 VST3 번들로 복원하고, 파일이 없거나 차단됐거나 클래스가 일치하지 않으면 복원을 중단하는지 확인합니다. / Restore the original unindexed DLL or VST3 bundle. Reject missing files, blocked modules and class mismatches.
 - **Removal** — 행의 X와 하단 Remove에서 확인을 보류한 뒤 같은 이름의 항목을 재정렬하거나 그래프를 교체합니다. / Defer confirmation on both removal buttons, reorder identical names and replace the graph with one reusing the previous node ID.
 - **WAV** — 출력 스트림의 쓰기·헤더·동기화 실패를 주입합니다. / Inject write, header and flush failures. Keep physical disk exhaustion separate.
-- **Receiver** — 누락·손상 상태와 연결별 진단을 검사합니다. 이전 VST2·VST3 바이너리에서 추출한 상태의 복원 결과는 [별도 기록](docs/RELEASE_4_5_3.md)에 있습니다. / The tests cover partial and corrupt state and per-connection counters. Replay of captured 4.5.2 wrapper states was a separate check.
+- **Receiver** — 누락·손상 상태와 연결별 진단을 검사합니다. 4.5.2에서 저장한 VST2·VST3 상태는 [4.5.4 Windows 패키지로 별도 복원](docs/RELEASE_4_5_4.md)했습니다. / The tests cover partial and corrupt state and per-connection counters. The [packaged 4.5.4 Windows Receiver](docs/RELEASE_4_5_4.md) also restored ten 4.5.2 states in each format.
 
 ## NoiseRemover (DSP) and Receiver defaults — 4.5.2
 
@@ -132,7 +133,7 @@ using the [native DSP build commands](docs/BUILDING.md#native-dsp-core-and-host-
 The JUCE host suite covers `BuiltinNoiseRemovalDSPTest`, `DspNoiseSpectrumViewTest`
 and graph/preset integration; the actual Receiver suite covers fresh defaults and
 saved-choice restoration. Source/test inventories are not execution results;
-fresh pass/skip/fail counts belong in the [release evidence](docs/RELEASE_4_5_2.md).
+fresh pass/skip/fail counts belong in the [current release evidence](docs/RELEASE_4_5_4.md).
 
 Manual follow-up checklist (unchecked until explicitly observed):
 

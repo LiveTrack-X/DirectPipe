@@ -11,7 +11,7 @@ DPWIM을 설치하지 않아도 DirectPipe와 내장 프로세서는 사용할 �
 1. Windows에서 `+ Add Plugin`을 엽니다.
 2. Built-in 바로 아래 **Install DPWIM / Check for Updates...**를 클릭합니다.
    DirectPipe 4.5.2에서는 **Install DPWIM...**이 같은 역할을 합니다.
-3. GitHub의 최신 정식 릴리스를 확인합니다. 미설치 상태면 설치하고,
+3. GitHub에서 **Latest**로 지정한 릴리스를 확인합니다. 미설치 상태면 설치하고,
    DirectPipe가 관리하는 버전보다 새 버전이 있으면 업데이트합니다.
    같은 버전이나 더 최신 버전이면 그대로 유지합니다. 로컬 후보 빌드나
    GitHub 사전 릴리즈는 이 메뉴로 배포되지 않습니다.
@@ -20,7 +20,7 @@ DPWIM을 설치하지 않아도 DirectPipe와 내장 프로세서는 사용할 �
 5. 기존 버전을 교체하려면 현재 설정을 확인한 뒤 새 설치본을 추가·설정하고
    프리셋/슬롯을 저장합니다. 설치 동작만으로 현재 체인이나 Auto는 바뀌지 않습니다.
 
-## 공개판과 개발판 구분
+## DirectPipe 4.5.4 출시 시점의 DPWIM 버전
 
 | 항목 | [공개 프리뷰 0.3.4](https://github.com/LiveTrack-X/DPWIM/releases/tag/v0.3.4) | 0.3.5 개발 빌드 |
 |---|---|---|
@@ -30,7 +30,9 @@ DPWIM을 설치하지 않아도 DirectPipe와 내장 프로세서는 사용할 �
 | 캡처를 유지하는 개별 음소거 | 없음 | 각 소스의 `M` 버튼 |
 
 Windows용 설치 메뉴는 [공식 최신 릴리스](https://github.com/LiveTrack-X/DPWIM/releases/latest)의 Windows x64 VST3 ZIP을 사용합니다.
-현재 설치 대상인 0.3.4는 서명되지 않은 공개 프리뷰입니다.
+DirectPipe 4.5.4 출시 시점의 설치 대상인 0.3.4는 서명되지 않은 공개 프리뷰입니다.
+DPWIM의 GitHub 배포 분류와 개발자가 설명한 제품 성숙도는 다를 수 있습니다.
+설치할 때마다 위 링크에서 최신 버전을 확인하세요.
 DirectPipe 4.5.4를 빌드하거나 설치해도 개발 중인 DPWIM 0.3.5가 함께 설치되지 않습니다.
 
 0.3.5 개발 빌드는 기존 자동화 범위를 유지하고 확장분을 소스별 `Boost`와
@@ -91,7 +93,7 @@ ASIO 마이크를 사용하면서 Windows 앱 소리를 합칠 수 있지만, Wi
 
 ## 실패 시 동작과 검증 범위
 
-공식 안정 릴리즈의 정확한 Windows x64 VST3 asset과 GitHub의 SHA-256 metadata를
+GitHub **Latest** 릴리스에서 지정된 이름의 Windows x64 VST3 ZIP과 GitHub의 SHA-256 해시를
 확인합니다. 해시 누락·불일치, 경로 이탈·중복·과대 ZIP, 불완전한 bundle,
 다른 아키텍처·버전은 거절합니다. 네트워크·권한 실패 시 기존 설치 기록은
 유지하고 오류를 표시합니다. 실행 시 자동 다운로드하거나 백그라운드에서
@@ -103,4 +105,4 @@ ASIO 마이크를 사용하면서 Windows 앱 소리를 합칠 수 있지만, Wi
 실제 환경에서 따로 확인해야 합니다. 0.3.4에서 저장한 앱 소스를 복원한 뒤에는
 대상 앱을 다시 확인하고, 플러그인을 제거하거나 교체하기 전에 ADV 창을 닫아 주세요.
 
-[DirectPipe 4.5.2 공개판 검증](RELEASE_4_5_2.md) · [4.5.3 설치 검사](RELEASE_4_5_3.md) · [4.5.4 시험판 검증](RELEASE_4_5_4.md)
+[DirectPipe 4.5.2 공개판 검증](RELEASE_4_5_2.md) · [4.5.3 설치 검사](RELEASE_4_5_3.md) · [4.5.4 정식판 검증](RELEASE_4_5_4.md)

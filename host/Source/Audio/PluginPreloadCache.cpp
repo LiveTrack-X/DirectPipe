@@ -119,7 +119,7 @@ void PluginPreloadCache::preloadAllSlots(
 
     // Persistent cache: do NOT clear existing entries.
     // Already-cached slots with matching SR/BS are reused (skip re-creation).
-    // Only consumed slots (via take()) need re-preloading.
+    // Rebuild missing entries and those with a different rate or block size.
 
     // The message thread reads each slot file. The worker parses the captured JSON.
     struct SlotData {

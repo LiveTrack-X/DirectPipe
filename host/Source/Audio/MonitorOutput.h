@@ -50,8 +50,8 @@ enum class VirtualCableStatus {
  * selected WASAPI/CoreAudio/ALSA device.
  *
  * NOTE: This runs on a SEPARATE RT thread from the main AudioEngine.
- * The monitor device has its own independent WASAPI/CoreAudio/ALSA callback.
- * Cross-thread communication uses the lock-free AudioRingBuffer only.
+ * The selected device must support the main stream's nominal sample rate.
+ * The ring carries audio. Atomic flags and counters protect it during reconfiguration.
  */
 class MonitorOutput : public juce::AudioIODeviceCallback {
 public:

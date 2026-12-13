@@ -1,9 +1,11 @@
 # NoiseRemover (DSP): Learn and Realtime modes
 
-Status: NoiseRemover (DSP) is included in the published 4.5.2 release.
-Exact distributable identities, software checks, scan results and field-test
-limits: [4.5.2 verification](RELEASE_4_5_2.md).
-Date: 2026-11-16
+NoiseRemover (DSP) first shipped in [4.5.2](RELEASE_4_5_2.md).
+For current builds and test coverage, see [4.5.4 verification](RELEASE_4_5_4.md).
+NoiseRemover (DSP)는 4.5.2에서 처음 제공했습니다. 현재 빌드와 검사 범위는
+[4.5.4 검증 기록](RELEASE_4_5_4.md)을 참조하세요.
+
+Original DSP checks: 2026-11-16
 Implementation intent: `../SPEC/DP-DSP-NR-0001.md`; release scope: `../SPEC/DP-452-RELEASE-0001.md` (local protocol).
 
 Add this processor manually through **Add Plugin -> Built-in -> NoiseRemover

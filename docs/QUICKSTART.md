@@ -1,21 +1,18 @@
 # Quick Start: USB 마이크 설정 가이드 / USB Mic Setup Guide
 
-> **DirectPipe 4.5.4 시험판 / Pre-release** 본체와 Receiver를 함께 갱신하세요. 4.4.0에서
-> 도입한 독립 다중 Receiver는 유지됩니다. 첫 갱신에는 현재 설치된 구형
-> 업데이터가 사용되므로, 구형 본체 전용 갱신이나 수동 교체 뒤에는
-> **Settings > Update Receiver...**에서 Receiver도 확인하세요.
-> / Update the host and Receiver together. Independent reception from 4.4.0
-> remains available. The first upgrade uses your installed older updater; after
-> an older host-only or manual update, review **Settings > Update Receiver...**.
-> 소프트웨어 검증과 미확인 범위: [4.5.4 검증 / Verification](RELEASE_4_5_4.md).
+> **DirectPipe 4.5.4** · [검증 기록 / Release checks](RELEASE_4_5_4.md)
+>
+> Receiver를 사용한다면 본체와 같은 버전으로 맞추세요. Windows에서는 **Settings → Update Receiver...**에서 설치본을 확인하고, macOS·Linux에서는 다운로드한 패키지에서 Receiver를 직접 복사합니다.
+>
+> If you use the Receiver, match its version to the host. On Windows, check installed copies under **Settings → Update Receiver...**. On macOS and Linux, copy the Receiver from the downloaded package.
 
 > USB 마이크 사용자를 위한 5분 온보딩 가이드. 자세한 내용은 [User Guide](USER_GUIDE.md) 참조.
 >
 > 5-minute onboarding guide for USB mic users. See [User Guide](USER_GUIDE.md) for details.
 
-> **핵심: 1~3단계만 하면 바로 깨끗한 마이크 소리를 들을 수 있습니다.** 나머지는 Discord/OBS에 보내고 싶을 때 설정하세요.
+> **1~3단계에서 마이크와 효과를 설정합니다.** Discord/OBS로 보내려면 4단계, 헤드폰으로 들으려면 5단계까지 진행하세요.
 >
-> **Key point: Complete steps 1-3 to hear cleaner audio right away.** Steps 4+ are for when you want to route audio to Discord/OBS.
+> **Steps 1–3 set up your mic and effects.** Use step 4 for Discord or OBS and step 5 to listen on headphones.
 
 ---
 
@@ -32,9 +29,9 @@
 > **Windows**: 현재 신뢰된 코드 서명 인증서가 없어 Windows 패키지는 unsigned이며 SmartScreen/브라우저 평판 경고가 나타날 수 있습니다. 공식 GitHub Release에서만 받고 ZIP을 `checksums.sha256`과 대조하세요. 디지털 서명이 있는 빌드는 상태가 `Valid`인지도 확인하고, 손상되거나 유효하지 않은 서명은 실행하지 마세요.
 > DirectPipe currently has no trusted Windows code-signing certificate, so Windows packages are unsigned and may trigger browser/SmartScreen reputation warnings. Download only from the official GitHub Release and verify the ZIP against `checksums.sha256`. If a signature is present, also require it to be `Valid`.
 >
-> **macOS**: Gatekeeper 경고 시 Finder에서 DirectPipe.app **우클릭** → **열기** → **열기** 클릭. 또는: 시스템 설정 → 개인정보 보호 및 보안 → "확인 없이 열기". / If Gatekeeper blocks, **right-click** DirectPipe.app → **Open** → **Open**. Or: System Settings → Privacy & Security → "Open Anyway".
+> **macOS** — 앱은 임시 서명되었으며 Apple 공증을 받지 않았습니다. 공식 DMG의 SHA-256을 확인하세요. / The app is ad-hoc signed and has no Apple notarization. Verify the official DMG against `checksums.sha256`. [Gatekeeper 안내 / Opening the app](PLATFORM_GUIDE.md#gatekeeper-보안-경고--security-warning)
 >
-> **Linux**: 실행 권한 필요: `chmod +x DirectPipe`. / Make executable: `chmod +x DirectPipe`.
+> **Linux** — [실행 환경 / Runtime requirements](PLATFORM_GUIDE.md#linux-experimental) · 실행 권한이 없으면 / If needed, run `chmod +x DirectPipe`.
 
 ---
 
@@ -47,12 +44,11 @@
 2. **Input**: USB 마이크 선택 (예: `Microphone (Blue Yeti)`) / Select your USB mic
 3. 왼쪽 **INPUT** 미터가 움직이면 마이크 인식 성공 / If the left **INPUT** meter moves, mic is working
 
-기존 입력 쌍이 기본값입니다. Analog 1·Analog 2 같은 개별 채널을 선택하려면
-**Input capture > Mono (single channel)**에서 입력 하나를 고릅니다. 선택한
-신호는 이펙트 전단의 내부 L/R에 같은 레벨로 전달되며, 기존 **Channel Mode**
-설정과는 별도입니다. 실제 1채널 USB 마이크는 기존 기본 설정으로 사용할 수
-있습니다. / Pair capture stays the default; opt into **Mono (single channel)**
-for one hardware input. Genuine one-channel USB devices retain their existing behavior.
+**오디오 인터페이스에 마이크 한 개를 연결했다면** **Input capture → Mono (single channel)**을 선택하고 **Input Ch**에서 마이크를 꽂은 단자를 고르세요. 입력 미터에서는 L만 움직여도 정상이며, 효과 체인에는 같은 신호가 L/R 양쪽으로 전달됩니다. **Channel Mode**는 그대로 두세요.
+
+**For a single mic on an audio interface**, choose **Input capture → Mono (single channel)**, then select the physical socket under **Input Ch**. Only L moves on the input meter. The mic feeds both channels before effects. Leave **Channel Mode** as it is.
+
+기본 **Stereo pair (existing)** 모드로 1채널 마이크에서 다채널 인터페이스로 전환하면 1·2번 입력을 요청합니다. / In the default **Stereo pair (existing)** mode, switching from a one-channel mic to a multichannel interface requests inputs 1 and 2.
 
 Windows의 **Keep Windows mic level at 100**은 기본 꺼짐인 별도 옵션이며,
 지원 입력의 시스템 전체 레벨에 영향을 줍니다. 자동으로 켜지지 않습니다.
@@ -86,14 +82,14 @@ Audio 탭 / Audio Tab
 > **Don't know what VST plugins are? No problem!** The [Auto] button handles essential mic correction instantly. Fine-tune further with VST plugins.
 
 1. 왼쪽 상단 입력 게인 옆의 **[Auto]** 버튼 클릭 / Click the **[Auto]** button next to the input gain slider (top-left)
-2. 끝! 3가지 내장 프로세서가 자동 구성됩니다 / Done! 3 built-in processors are configured automatically:
+2. **Auto** 슬롯의 기본 구성은 다음 세 가지입니다. 이전에 저장한 Auto 슬롯이 있으면 그 설정을 불러옵니다. / The **Auto** slot starts with these three processors. A saved Auto slot recalls your own settings.
    - **Filter** — 에어컨 소음, 마이크 진동 같은 저주파 잡음을 제거합니다 / Removes low-frequency noise like AC hum and mic rumble
    - **Noise Removal** — AI가 배경 잡음을 억제합니다. 8-192 kHz는 내부 48 kHz 변환으로 처리하며, 체인에서 실제 동작 상태를 확인하세요 / Suppresses background noise using native 48 kHz or internal conversion at supported rates
    - **Auto Gain** — 음량을 자동 조절합니다 (작으면 올리고 크면 줄임) / Auto-levels your volume (boosts quiet, tames loud)
 
-> **여기까지 하면 마이크 소리가 깨끗해진 것을 바로 확인할 수 있습니다!** 헤드폰을 연결하고 5단계(모니터)를 설정하면 직접 들을 수 있고, 아래 4단계는 Discord/OBS 등 다른 앱에 보내고 싶을 때 진행하세요.
+> **적용한 효과를 들어보려면** 헤드폰을 연결하고 5단계에서 모니터를 설정하세요. Discord/OBS로 보내려면 아래 4단계를 진행하세요.
 >
-> **At this point your mic audio is already improved!** Connect headphones and set up Step 5 (Monitor) to hear yourself, or continue to Step 4 when you want to route audio to Discord/OBS.
+> **To hear the effects**, connect headphones and set up monitoring in step 5. To send the signal to Discord or OBS, continue to step 4.
 
 > 각 프로세서를 클릭하면 세부 파라미터를 조정할 수 있습니다. 우클릭 → Reset to Defaults로 기본값 복원.
 > Click each processor to adjust parameters. Right-click → Reset to Defaults to restore defaults.

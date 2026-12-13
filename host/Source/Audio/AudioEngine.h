@@ -94,7 +94,7 @@ public:
     juce::String getCurrentDeviceType() const;
     juce::StringArray getAvailableDeviceTypes();
 
-    // Device selection
+    // Device selection validates playback and active channels before committing the route.
     [[nodiscard]] ActionResult setInputDevice(const juce::String& deviceName);   // [Message thread only]
     [[nodiscard]] ActionResult setOutputDevice(const juce::String& deviceName);  // [Message thread only]
     [[nodiscard]] ActionResult setAsioDevice(const juce::String& deviceName);    // [Message thread only]
@@ -159,8 +159,8 @@ public:
     [[nodiscard]] ActionResult setActiveOutputChannels(int firstChannel, int numChannels = 2);
 
     /** Opt-in physical mono capture, separate from the legacy input fold-down.
-     *  The flag setter restores persistence policy only; UI changes must use
-     *  setInputCaptureMode() to update the active input mask transactionally. */
+     *  The flag setter changes capture policy without reopening the device. Use
+     *  setInputCaptureMode() for UI changes that must also update the active input mask. */
     void setMonoInputEnabled(bool enabled) { monoInputEnabled_.store(enabled, std::memory_order_relaxed); }
     bool isMonoInputEnabled() const { return monoInputEnabled_.load(std::memory_order_relaxed); }
     [[nodiscard]] ActionResult setInputCaptureMode(bool monoInputEnabled, int firstPhysicalChannel);
@@ -173,7 +173,7 @@ public:
     void setMonitorEnabled(bool enabled) { outputRouter_.setEnabled(OutputRouter::Output::Monitor, enabled); }
     bool isMonitorEnabled() const { return outputRouter_.isEnabled(OutputRouter::Output::Monitor); }
 
-    /** Set the monitor output shared-mode device (independent of main driver). */
+    /** Open the shared-mode monitor at the main stream's rate with its own buffer preference. */
     [[nodiscard]] ActionResult setMonitorDevice(const juce::String& deviceName);
     juce::String getMonitorDeviceName() const { return monitorOutput_.getDeviceName(); }
     MonitorOutput& getMonitorOutput() { return monitorOutput_; }

@@ -4,7 +4,7 @@ DirectPipe는 Windows, macOS, Linux를 지원합니다. 플랫폼에 따라 기�
 
 DirectPipe supports Windows, macOS, and Linux. Features, setup, and release maturity vary by platform.
 
-> **DirectPipe 4.5.4 시험판 / Pre-release** · 플랫폼별 빌드·검사와 실기기 미확인 범위는
+> **DirectPipe 4.5.4** · 플랫폼별 빌드·검사와 실기기 미확인 범위는
 > [4.5.4 검증 기록](RELEASE_4_5_4.md)에 구분합니다. 소프트웨어 검사는 실제 장치·
 > 드라이버·청취 검증을 대신하지 않습니다. / Exact-source platform builds, tests and
 > public-download verification are recorded separately from physical-device and
@@ -24,10 +24,6 @@ DirectPipe supports Windows, macOS, and Linux. Features, setup, and release matu
 > 위 표는 현재 빌드 경로와 플랫폼 성숙도입니다. 해당 릴리즈의 통과 여부와 공개
 > 파일 신원은 검증 기록을 확인하세요. / Source/CI availability alone does not prove
 > a successful release or hardware acceptance; consult the exact release record.
->
-> 과거 v4.3.0 기준은 582개 중 580개 통과·2개 환경 건너뜀·실패 0개와 CI
-> `30701998763`, 공개 파일 5개·payload checksum 4개·unsigned 4.3.0 신원 확인입니다.
-> / These counts preserve the historical v4.3.0 checkpoint, not current results.
 
 > **Windows 시작 라우팅**: 선행 장치 손실이 없는 유효한 시작은 v4.2.0과 같이 Windows가 실제 선택한 기본 드라이버·입력·출력을 채택합니다. 실제 장치 손실 뒤에는 저장 target을 유지하고 해당 장치로 복구합니다. 이후의 설정 복원이나 수동 선택은 지연 callback보다 우선하며 `CABLE Input`을 포함한 특정 장치명은 고정하지 않습니다. / **Windows startup routing**: a valid start with no preceding device loss adopts the driver, input, and output actually selected by Windows, matching v4.2.0. After a real loss, saved targets remain authoritative for recovery. A later settings restore or manual selection wins over deferred callbacks, and no device name including `CABLE Input` is hard-coded.
 
@@ -36,12 +32,12 @@ DirectPipe supports Windows, macOS, and Linux. Features, setup, and release matu
 | 기능 / Feature | Windows | macOS | Linux |
 |---|---|---|---|
 | **상태 / Status** | 안정 / Stable | 베타 / Beta | 실험적 / Experimental |
-| **오디오 드라이버** | WASAPI Shared/Exclusive, ASIO | CoreAudio | ALSA, JACK |
+| **오디오 드라이버** | WASAPI Shared/Low Latency/Exclusive, DirectSound, ASIO | CoreAudio | ALSA, JACK |
 | **VST2 호스팅** | O | O | O |
 | **VST3 호스팅** | O | O | O |
 | **AU 호스팅** | - | O | - |
 | **글로벌 핫키** | RegisterHotKey (Win32) | CGEventTap (접근성 권한 필요) | Stub (미지원) |
-| **모니터 출력** | WASAPI (별도 디바이스) | CoreAudio (별도 디바이스) | ALSA/JACK |
+| **모니터 출력** | WASAPI Shared (별도 디바이스) | CoreAudio (별도 디바이스) | ALSA |
 | **자동 시작** | Registry (HKCU\Run) | LaunchAgent (plist) | XDG autostart (.desktop) |
 | **다중 인스턴스** | Named Mutex | InterProcessLock | InterProcessLock |
 | **시스템 트레이** | O | O (macOS 메뉴바) | O (DE 지원 시) |
@@ -63,7 +59,7 @@ DirectPipe supports Windows, macOS, and Linux. Features, setup, and release matu
 - **Windows Audio (Low Latency)** — IAudioClient3, 하드웨어 의존
 - **Windows Audio (Exclusive Mode)** — 독점 모드, 다른 앱 사운드 차단
 - **DirectSound** — 레거시, 사용 비추천
-- **ASIO** — 전문 오디오 인터페이스용, 최저 지연
+- **ASIO** — 오디오 인터페이스의 제조사 드라이버를 사용합니다. 실제 지연은 장치·버퍼·플러그인에 따라 달라집니다.
 
 **Keep Windows mic level at 100**은 정확히 식별한 선택 공유 입력에만 적용하는
 장치별 옵션입니다. 다른 앱과 Windows 슬라이더에도 영향을 주며 ASIO·독점 모드·
@@ -97,9 +93,11 @@ Toggle from the Settings tab or tray menu.
 
 ### 자동 업데이트 / Auto Update
 
-GitHub Releases에서 자동 다운로드 → exe 교체 → 재시작. "Update Now" 버튼.
+새 정식판이 있으면 **Update Now**로 Windows ZIP을 받습니다. `checksums.sha256`과 ZIP의 SHA-256을 대조한 뒤 본체를 교체하고 다시 시작합니다. 직접 받은 ZIP은 설치 전에 직접 대조하세요.
 
-4.4.0에는 Windows **Settings > Update Receiver...**가 추가되어 기존 VST2/VST3
+When a newer stable release is available, **Update Now** downloads the Windows ZIP, checks it against `checksums.sha256`, replaces the host and restarts it. Verify browser downloads manually.
+
+Windows **Settings > Update Receiver...**에서 기존 VST2/VST3
 설치 경로·버전을 확인하고 `Choose Folder...`로 사용자 폴더를 검색할 수 있습니다.
 OBS/DAW가 사용 중이면 직접 종료한 뒤 **Retry**, 또는 **Later**를 선택합니다.
 Receiver만 갱신할 때 본체는 계속 실행되며, 보호된 폴더는 UAC가 필요할 수 있습니다.
@@ -133,7 +131,11 @@ One legacy Receiver can also connect. With an older DirectPipe host, a newer Rec
 
 ### 오디오 드라이버 / Audio Drivers
 
-- **CoreAudio** — macOS 기본 오디오 시스템. 별도 드라이버 설치 불필요.
+- **CoreAudio** — macOS에서 DirectPipe가 사용하는 오디오 드라이버입니다. / DirectPipe uses CoreAudio on macOS.
+
+입력 미터가 움직이지 않으면 **시스템 설정 → 개인정보 보호 및 보안 → 마이크**에서 DirectPipe의 접근을 허용하세요. 인터페이스에 마이크를 하나 연결했다면 **Audio → Input**에서 인터페이스를 고르고 **Input capture → Mono (single channel) → Input Ch**에서 마이크 단자를 선택하세요.
+
+If the input meter stays silent, check DirectPipe under **System Settings → Privacy & Security → Microphone**. For one mic, select the interface under **Audio → Input**. Choose **Mono (single channel)** under **Input capture**, then the microphone socket under **Input Ch**. [Apple의 마이크 권한 안내 / Microphone permissions](https://support.apple.com/en-us/102071)
 
 ### 핫키 / Hotkeys (접근성 권한 필요)
 
@@ -148,12 +150,9 @@ One legacy Receiver can also connect. With an older DirectPipe host, a newer Rec
 
 ### Gatekeeper 보안 경고 / Security Warning
 
-코드 서명이 없으므로 첫 실행 시 Gatekeeper 경고가 나타납니다:
+DirectPipe 4.5.4 앱은 임시 서명되었으며 Apple 공증을 받지 않았습니다. 공식 GitHub 릴리스에서 받은 DMG의 SHA-256을 `checksums.sha256`과 대조하세요. 파일의 출처를 신뢰하고 해시가 일치하면 **시스템 설정 → 개인정보 보호 및 보안**에서 실행 허용 여부를 결정하세요.
 
-1. Finder에서 DirectPipe.app **우클릭** → **열기** → **열기** 클릭
-2. 또는: **시스템 설정** → **개인 정보 보호 및 보안** → 하단의 **"확인 없이 열기"**
-
-> Right-click → Open → Open. Or: System Settings → Privacy & Security → "Open Anyway".
+The 4.5.4 app is ad-hoc signed and has no Apple notarization. Compare the official DMG with `checksums.sha256`. If you trust the source and the hash matches, review the warning in **System Settings → Privacy & Security** before deciding whether to use **Open Anyway**. [Apple 안내 / Apple guidance](https://support.apple.com/en-us/102445)
 
 ### 자동 시작 / Auto Start
 
@@ -182,9 +181,7 @@ One legacy Receiver can also connect. With an older DirectPipe host, a newer Rec
 
 ### 엔타이틀먼트 / Entitlements
 
-DirectPipe는 Hardened Runtime 공증(notarization)을 위해 아래 엔타이틀먼트를 포함합니다 (`host/Resources/Entitlements.plist`):
-
-DirectPipe includes the following entitlements for Hardened Runtime notarization (`host/Resources/Entitlements.plist`):
+빌드 시 앱에 임시 서명할 때 `host/Resources/Entitlements.plist`의 다음 권한을 적용합니다. / The build applies these entitlements from `host/Resources/Entitlements.plist` when ad-hoc signing the app.
 
 - `com.apple.security.device.audio-input` — 마이크 접근 / Microphone access
 - `com.apple.security.cs.allow-unsigned-executable-memory` — VST 플러그인 로딩 (JIT/dynamic code) / VST plugin loading
@@ -204,6 +201,10 @@ DirectPipe includes the following entitlements for Hardened Runtime notarization
 ---
 
 ## Linux (Experimental)
+
+4.5.4의 Linux x86_64 배포본은 Ubuntu 24.04에서 빌드했습니다. 본체와 VST2·VST3 Receiver 모두 `GLIBC_2.38`과 `GLIBCXX_3.4.32` 심볼이 필요합니다. 시작 또는 플러그인 로딩 중 해당 버전을 찾지 못하면 호환되는 환경에서 실행하거나 대상 배포판에서 [직접 빌드](BUILDING.md)하세요.
+
+The Linux x86_64 package was built on Ubuntu 24.04. The host and both Receiver formats require `GLIBC_2.38` and `GLIBCXX_3.4.32` symbols. If either is missing at launch or when loading a plugin, use a compatible runtime or [build from source](BUILDING.md) on the target distribution.
 
 ### 오디오 드라이버 / Audio Drivers
 

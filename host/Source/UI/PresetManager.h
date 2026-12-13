@@ -242,12 +242,12 @@ public:
                                std::function<void(bool)> onComplete);
 
     /**
-     * @brief Start background pre-loading of other slots' plugins.
+     * @brief Queue occupied slots for preloading, with the active slot last.
      * Called after a slot is loaded or at app startup.
      */
     void triggerPreload(std::function<void()> onComplete = nullptr);
 
-    /** @brief Invalidate all cached plugin instances (e.g., on SR/BS change). */
+    /** @brief Cancel pending preloads on a rate or block size change. Reuse checks both values. */
     void invalidatePreloadCache();
 
     /** @brief Drop all cached plugin instances immediately after destructive slot changes. */

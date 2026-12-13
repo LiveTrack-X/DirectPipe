@@ -4,9 +4,9 @@
 >
 > A reverse-engineered specification documenting the detailed behavior of all currently implemented features. For usage see [User Guide](USER_GUIDE.md), for architecture overview see [Architecture](ARCHITECTURE.md).
 
-> DirectPipe 4.5.4 시험판의 동작과 호환 범위는 [검증 기록](RELEASE_4_5_4.md)을 참조하세요.
+> DirectPipe 4.5.4의 동작과 호환 범위는 [검증 기록](RELEASE_4_5_4.md)을 참조하세요.
 >
-> See the [4.5.4 pre-release checks](RELEASE_4_5_4.md) for tested behavior and compatibility limits.
+> See the [4.5.4 release checks](RELEASE_4_5_4.md) for tested behavior and compatibility limits.
 
 ---
 
@@ -39,14 +39,14 @@ GPL v3 (오픈소스 / open source)
 ### 플랫폼 / Platform
 - **Windows** 10/11 (64-bit) — stable release target / 안정 릴리즈 대상
 - **macOS** 10.15+ (Apple Silicon & Intel universal binary) — beta / 베타 (빌드 최소 10.15, 권장 13+ / build min 10.15, recommended 13+)
-- **Linux** (Ubuntu 22.04+ or compatible x86_64) — experimental / 실험적
+- **Linux** x86_64 — experimental / 실험적 · [Ubuntu 24.04 빌드의 런타임 요구 사항 / Runtime requirements for the Ubuntu 24.04 build](PLATFORM_GUIDE.md#linux-experimental)
 - **Stream Deck plugin** — separate cross-platform package targeting Windows 10+, macOS 10.15+, and Stream Deck 6.9+ / 별도 크로스 플랫폼 패키지
-- v4.3.0 completed 582 local Windows Release registrations with 580 passed, 2 environment-dependent skips, and 0 failures. Exact-tag CI run `30701998763` verified cross-platform builds, and independent release verification confirmed package checksums, executable-version identity, and the five-asset release set. No trusted Authenticode certificate is configured, so Windows is explicitly unsigned. Real-device and third-party VST crash-containment are not claimed. macOS/Linux retain source/CI support without hardware verification for this update.
-- v4.3.0은 로컬 Windows Release 등록 582개 중 580개 통과, 환경 의존 2개 건너뜀, 실패 0개로 완료했다. 정확 태그 CI run `30701998763`이 전체 플랫폼 빌드를 검증했고, 독립 릴리스 검증에서 패키지 checksum, 실행 파일 버전 신원, 공개 자산 5개 구성을 확인했다. 신뢰된 Authenticode 인증서가 없어 Windows 패키지는 명시적으로 unsigned다. 실기기 및 제3자 VST crash-containment는 주장하지 않는다. macOS/Linux는 소스·CI 지원을 유지하되 이번 업데이트에서 하드웨어 검증하지 않았다.
+- Windows는 미서명이며 macOS 앱은 Apple 공증 없이 임시 서명합니다. / The Windows binaries are unsigned. The macOS app is ad-hoc signed without Apple notarization.
 
 ### 배포 형태 / Distribution
-- `DirectPipe.exe` — 메인 호스트 (단일 실행 파일) / Main host (single executable)
-- `DirectPipe Receiver.dll` — Receiver 플러그인 (VST2/VST3/AU) / Receiver plugin (VST2/VST3/AU)
+- 본체 / Host — Windows `DirectPipe.exe`, macOS `DirectPipe.app`, Linux `DirectPipe`
+- Receiver VST2 — Windows `DirectPipe Receiver.dll`, macOS `DirectPipe Receiver.vst`, Linux `libDirectPipe Receiver.so`
+- Receiver VST3 — `DirectPipe Receiver.vst3` · Receiver AU (macOS) — `DirectPipe Receiver.component`
 - `com.directpipe.directpipe.streamDeckPlugin` — Stream Deck 플러그인 패키지 / Stream Deck plugin package
 - 릴리즈 CI 산출물: Windows `DirectPipe-vX.Y.Z-Windows.zip` (exe + Receiver VST2/VST3), macOS `DirectPipe-vX.Y.Z-macOS.dmg` (app + VST/AU bundles), Linux `DirectPipe-vX.Y.Z-Linux.tar.gz` (binary + VST bundles), Stream Deck `.streamDeckPlugin`.
 - Release CI artifacts: Windows `.zip`, macOS `.dmg`, Linux `.tar.gz`, and the Stream Deck `.streamDeckPlugin`. The Windows ZIP is the stable release asset; macOS/Linux assets are beta/experimental.
@@ -104,6 +104,7 @@ Mic Input  → VST Plugin Chain   → Output
 | 시작 흐름 / Startup Flow | Windows에서는 WASAPI로 먼저 시작 (안전한 폴백) → 설정 파일에서 드라이버 타입 로드 → ASIO 설정 시 저장된 ASIO 장치로만 전환 시도. 장치 초기화 시간은 드라이버에 따라 다름. 저장된 ASIO가 없으면 FL Studio ASIO/Realtek ASIO 같은 다른 ASIO로 넘어가지 않고 WASAPI에 남아 저장 target을 기다림 / On Windows, opens WASAPI first (safe fallback) → loads saved driver type from settings → switches only to the saved ASIO device if configured. Device initialization time depends on the driver. If the saved ASIO device is missing, DirectPipe stays on WASAPI and waits for the saved target instead of falling through to other ASIO drivers such as FL Studio ASIO or Realtek ASIO |
 | 채널 모드 / Channel Mode | Mono / Stereo (기본값 / default: Stereo, `channelMode_` = 2) |
 | 입력 캡처 / Input capture | Stereo pair (기본값) / Mono (single channel). 선택한 실제 입력 하나를 감쇠 없이 내부 L/R로 복제하며 기존 Channel Mode는 별도 유지 / Opt-in one physical input to internal L/R at unity; legacy Channel Mode remains independent |
+| 장치 전환 / Device changes | 기본 입력 쌍 모드로 1채널 마이크에서 다채널 장치로 바꾸면 입력 1·2번을 요청합니다. 출력만 변경하면 선택한 마이크 채널을 유지합니다. / In pair mode, moving from a one-input mic to a multichannel device requests inputs 1 and 2. Changing only the output preserves the chosen microphone channel. |
 | Windows 마이크 레벨 유지 / Windows mic-level hold | 기본 OFF, 정확히 식별한 선택 WASAPI 공유 입력(일반/Low Latency)만 Windows master level 100으로 보정. 다른 앱과 수동 Windows 조절에도 적용. ASIO/독점/DirectSound/다른 플랫폼/장치 식별 실패 시 비활성화하며 음소거·부스트·내부 게인은 변경하지 않음 / Default OFF, fixed100 correction for the exact opened selected WASAPI shared endpoint (normal/low-latency). Affects other apps and manual Windows changes; unsupported modes/identities disabled. Mute, boost and internal gain unchanged |
 | 입력 게인 / Input Gain | 0.0x ~ 2.0x (기본 / default 1.0x). `abs(gain - 1.0f) > 0.001f`일 때만 SIMD 적용 / SIMD applied only when gain differs from 1.0 |
 | 샘플레이트 / Sample Rate | 장치 지원 범위 (일반적 44.1kHz ~ 192kHz) / Device-supported range (typically 44.1kHz ~ 192kHz) |
@@ -123,11 +124,12 @@ level. Scalar100 is the driver maximum, not guaranteed 0 dB. See the linked guid
 #### 4.1.2 오디오 콜백 처리 흐름 / Audio Callback Processing Flow
 ```
 1. ScopedNoDenormals 적용 (비정규 부동소수점 방지) / Apply ScopedNoDenormals (prevent denormal floats)
-2. 입력 → 사전 할당된 8채널 workBuffer에 복사 (힙 할당 없음) / Input → copy to pre-allocated 8-ch workBuffer (no heap alloc)
-3. Mono 모드: 선택한 입력 쌍 L/R을 VST 전단에서 평균 → 내부 채널 0/1에 복제 → VST 처리 → 선택한 출력 쌍에 전달. 실제 1채널 장치만 단일 채널 fallback / Mono mode: average the selected input pair before VST → duplicate to internal ch0/ch1 → process through VST → route to the selected output pair. Only a genuine one-channel device uses the single-channel fallback.
-   Stereo 모드: 그대로 복사 / Stereo mode: copy as-is
-4. 입력 게인 적용 (변경 시에만) / Apply input gain (only when changed)
-5. RMS 레벨 계산 (4회 콜백마다 1회 = ~23Hz @48kHz/512) / RMS level calculation (every 4th callback = ~23Hz @48kHz/512)
+2. 입력 L/R 미터는 4콜백마다 채널 변환 전 캡처 신호에 입력 게인·뮤트를 반영 / Meter captured inputs every fourth callback before routing, accounting for gain and input mute.
+3. 단일 입력 캡처는 선택한 채널을 내부 L/R에 복제 / Single-channel capture copies the chosen input to both internal channels.
+   입력 쌍 + Mono는 두 입력의 평균을 복제하며 한 입력만 있으면 그대로 복제 / In pair mode, Mono duplicates the average of two inputs or the sole available input at unity.
+   입력 쌍 + Stereo는 활성 입력을 순서대로 L/R에 배치 / In pair mode, Stereo maps up to two active inputs to L/R in order.
+4. 사전 할당 버퍼에 입력 게인과 입력 뮤트 적용 / Apply input gain and input mute in the preallocated buffer.
+5. 변환 후 내부 채널 0의 선형 RMS를 4콜백마다 계산 / Measure linear RMS on internal channel 0 after routing every fourth callback.
 6. VST 체인 processBlock() 통과 (SEH crash guard: Windows `__try/__except`, 기타 `try/catch`)
    / Pass through VST chain processBlock() (SEH crash guard: Windows `__try/__except`, others `try/catch`)
    - 예외 발생 시: 버퍼 클리어, `chainCrashed_` 플래그 설정, 이후 모든 콜백 무음 출력
@@ -137,8 +139,8 @@ level. Scalar100 is the driver maximum, not guaranteed 0 dB. See the linked guid
 8. AudioRecorder에 RT-safe try-lock 쓰기 (녹음 중일 때, teardown 경합 시 drop) / RT-safe try-lock write to AudioRecorder (drop during teardown contention)
 9. SharedMemWriter에 IPC 쓰기 (IPC 활성화 시) / IPC write to SharedMemWriter (when IPC enabled)
 10. OutputRouter → 모니터 출력 (별도 shared-mode 장치) / OutputRouter → monitor output (separate shared-mode device)
-11. 메인 출력: outputChannelData에 직접 memcpy / Main output: direct memcpy to outputChannelData
-12. 출력 RMS 레벨 계산 (데시메이션) / Output RMS level calculation (decimated)
+11. 메인 출력 볼륨·뮤트를 적용해 활성 출력으로 복사 / Apply main volume and mute while copying to active output channels.
+12. 보호 처리 후 경로별 볼륨·뮤트 적용 전의 L/R RMS 측정 / Meter the protected L/R signal before destination volume and mute.
 ```
 
 #### 4.1.3 출력 경로 (3가지 + 녹음) / Output Paths (3 + Recording)
@@ -161,8 +163,8 @@ All 3 output paths can be **independently toggled**. Main and Monitor have separ
 | 비정규 방지 / Denormal Prevention | `ScopedNoDenormals` — 매 콜백마다 적용 / applied every callback |
 | Power Throttling | Windows: Intel 하이브리드 CPU E-코어 할당 방지 (시작 시 비활성화) / Prevents Intel hybrid CPU E-core assignment (disabled at startup). macOS/Linux: N/A |
 | RMS 데시메이션 / RMS Decimation | `rmsDecimationCounter_` — 4콜백마다 1회 계산 (CPU 절약) / calculated every 4th callback (CPU savings) |
-| 뮤트 fast-path / Mute Fast-Path | 뮤트 상태에서 VST 처리 스킵 / Skip VST processing when muted |
-| 워크버퍼 / Work Buffer | 8채널 사전 할당 (`workBuffer_`). 콜백에서 힙 할당 없음 / 8-channel pre-allocated (`workBuffer_`). No heap allocation in callback |
+| 뮤트 처리 / Mute | 패닉 뮤트는 VST 처리를 건너뜁니다. 입력 뮤트는 체인에 무음을 보내 잔향이 자연스럽게 사라집니다. / Panic mute skips the chain. Input mute feeds silence into the chain so effects can decay. |
+| 워크버퍼 / Work Buffer | 장치를 시작할 때 활성 입력·출력 채널 수에 맞춰 최소 8채널을 미리 할당합니다. / On device start, `workBuffer_` is sized to the larger active channel count, with a minimum of eight channels. |
 | 프로세스 우선순위 / Process Priority | `HIGH_PRIORITY_CLASS` |
 | MMCSS 스레드 등록 / MMCSS Thread Registration | Windows: 메인 오디오 콜백 스레드는 "Pro Audio" MMCSS에 AVRT_PRIORITY_CRITICAL로 등록 (WASAPI + ASIO 모두), 별도 monitor callback은 AVRT_PRIORITY_NORMAL로 등록해 main OUT을 선점하지 않음 / Registers the main audio callback thread to "Pro Audio" MMCSS at AVRT_PRIORITY_CRITICAL (both WASAPI + ASIO), while the separate monitor callback uses AVRT_PRIORITY_NORMAL so it does not preempt main OUT. MMCSS 함수 포인터는 `audioDeviceAboutToStart`에서 캐시한 뒤 release/acquire 순서로 RT 콜백에 공개 / MMCSS function pointers are cached in `audioDeviceAboutToStart`, then published to the RT callback with release/acquire ordering. `AvRevertMmThreadCharacteristics`는 Windows API 계약에 맞게 등록한 동일 콜백 스레드에서만 호출 / `AvRevertMmThreadCharacteristics` is called only from the same callback thread that registered the task, matching the Windows API contract. |
 | IPC 이벤트 최적화 / IPC Event Optimization | `SetEvent` 시그널을 데이터 기록 시에만 발생 (불필요한 커널 호출 감소) / `SetEvent` signal only fired on data write (reduces unnecessary kernel calls) |
@@ -174,12 +176,13 @@ All 3 output paths can be **independently toggled**. Main and Monitor have separ
 | 감지 방식 / Detection Method | 이중 메커니즘: (1) `ChangeListener` 즉시 감지(장치 목록 변경 시 쿨다운 우회) + (2) 3초 타이머 폴링 (`checkReconnection`) / Dual mechanism: (1) `ChangeListener` immediate detection (bypasses cooldown on device-list changes) + (2) 3s timer polling (`checkReconnection`) |
 | 의도 추적 / Intent Tracking | `desiredDeviceType_` / `desiredInputDevice_` / `desiredOutputDevice_`를 같은 SpinLock으로 보호하고 독립 권위 target으로 저장. 재부팅/시작 시 이 세 값을 복원하며 특정 장치명은 고정하지 않음 / protects driver/input/output targets with the same SpinLock and restores them independently; no device name is hard-coded |
 | 폴백 보호 / Fallback Protection | 실제 loss가 먼저 보고된 경우에만 desired target과 다른 시작을 자동 폴백으로 처리한다. 선행 loss가 없는 유효한 시작은 v4.2.0과 같이 실제 기본 경로를 채택한다. `intentionalChange_`와 deferred generation은 intentional transaction 및 이후 설정 복원/수동 선택을 stale callback이 덮어쓰지 못하게 한다 / A desired-target mismatch is automatic fallback only after a real loss was published. A valid start with no preceding loss adopts the actual default route, matching v4.2.0. `intentionalChange_` and deferred generations keep stale callbacks from overwriting intentional transactions, later settings restores, or manual selections |
-| 재연결 로직 / Reconnection Logic | `attemptReconnection()`: 장치 재스캔 → 가용성 확인 → desired 설정(SR/BS/채널) 복원. 같은 장치 외부 재시작(예: Windows 마이크 향상 기능 토글)은 짧게 안정화 후 같은 설정을 강제 재오픈. 명시 채널 마스크가 현재 장치에서 거부되면 driver default 채널로 재시도하여 스테레오 장치를 모노로 강제하지 않고, 모노 장치도 기본 레이아웃으로 열 수 있게 한다 / device rescan → availability check → restore desired settings (SR/BS/channels). Same-device external restarts (for example Windows microphone enhancement toggles) force a same-setup re-open after a short settle delay. If an explicit channel mask is rejected, reconnect retries driver default channels so stereo devices are not forced mono and mono devices can still open with their native layout. `attemptingReconnection_` 재진입 가드 / re-entrancy guard |
+| 재연결 로직 / Reconnection Logic | `attemptReconnection()`은 장치 목록을 다시 읽고 저장한 샘플레이트·버퍼·채널을 요청합니다. 스트림 실행 여부, 유효한 샘플레이트·버퍼, 실제 활성 채널과 선택한 경로를 확인한 뒤 복구를 알립니다. / Rescan and request the saved rate, buffer and channels. Confirm a running stream, valid rate and buffer, and matching active channels before reporting recovery. |
+| 채널 복원 / Channel recovery | 연결이 늦은 입력은 저장한 캡처 모드와 채널을 함께 복원합니다. 입력 쌍이나 출력은 필요할 때 드라이버 기본 채널로 재시도할 수 있습니다. 지정한 단일 입력은 다른 단자로 대체하지 않습니다. / Restore the saved mode and channels together when a device arrives late. Pair capture and output recovery can retry driver defaults. An explicit single input must match the selected socket. |
 | 쿨다운 / Cooldown | `reconnectCooldown_` (30Hz 타이머 틱 / 30Hz timer ticks) |
 | 알림 / Notification | 연결 끊김 시 경고(주황), 재연결 시 정보(보라) NotificationBar 표시 / Warning (orange) on disconnect, Info (purple) on reconnect in NotificationBar |
 | 방향별 감지 / Per-Direction Detection | `inputDeviceLost_`: 입력 장치 분실 시 오디오 콜백에서 입력 무음 처리 (폴백 마이크 방지) / silences input in audio callback on input device loss (prevents fallback mic). `outputAutoMuted_`: 출력 장치 분실 시 자동 뮤트, 복원 시 자동 해제 / auto-mutes on output device loss, auto-unmutes on restore. 수동 선택/Output None은 해당 방향만 해제하고 aggregate `deviceLost_`를 다시 계산하며, 반대 방향 복구가 남으면 timer 재예약 / Manual selection/Output None clears only the matching direction, recomputes aggregate `deviceLost_`, and re-arms the timer if opposite-direction recovery remains |
 | 재연결 실패 / Reconnection Failure | `reconnectMissCount_`: 5회 연속 실패(~15초) 후에도 크로스 드라이버 stale name 상황에서만 현재 드라이버 장치를 수락하고, 시작 복원/입력 손실/출력 자동 뮤트가 명시 대상 대기 중이면 폴백을 수락하지 않음 / after 5 consecutive failures (~15s), accepts current driver device only for stale cross-driver names. Startup restore, input loss, and output auto-mute keep waiting for the explicit target instead of accepting fallback |
-| 드라이버 전환 복원 / Driver Switch Restore | `DriverTypeSnapshot`: 드라이버 타입별 설정(입출력 장치, SR, BS, outputNone) 저장/복원 / saves/restores per-driver-type settings (input/output device, SR, BS, outputNone). 프리셋 JSON의 `inputChannelMask`/`outputChannelMask`(인덱스 배열)도 저장/복원하여 비연속 ASIO 라우팅 유지, 명시 마스크가 거부되면 driver default 채널로 재시도 / preset JSON `inputChannelMask`/`outputChannelMask` (index arrays) also persist/restore non-contiguous ASIO routing, retrying driver default channels when explicit masks are rejected |
+| 드라이버 전환 복원 / Driver Switch Restore | `DriverTypeSnapshot`은 드라이버별 장치·샘플레이트·버퍼·채널과 단일 입력 설정 및 출력 None 여부를 보존합니다. 프리셋의 `inputChannelMask`·`outputChannelMask`에는 채널 인덱스 배열을 저장합니다. / Per-driver snapshots retain devices, rate, buffer size, channels, capture mode and Output None. Presets store channel masks as index arrays, including noncontiguous ASIO routes. |
 | 모니터 독립 / Monitor Independence | 모니터 장치는 retry 가능한 장치 lost만 별도 패턴으로 독립 재연결 / Monitor device reconnects independently only for retryable device loss (`monitorLost_` + own cooldown); sample-rate mismatch stays paused |
 
 #### 4.1.6 XRun 모니터링 / XRun Monitoring
@@ -284,13 +287,14 @@ type is introduced. [DPWIM setup](DPWIM_WINDOWS_SETUP.md).
 #### 4.2.1 플러그인 지원 / Plugin Support
 | 항목 / Item | 상세 / Details |
 |------|------|
-| 포맷 / Format | VST2 (SDK 2.4) + VST3 |
+| 포맷 / Format | VST2 (SDK 포함 빌드 / builds with SDK), VST3, AU (macOS) |
 | 스캐너 / Scanner | 전체 스캔은 검사할 모듈이 32개 미만이면 자식 프로세스 1개, 32개 이상이면 2개로 나눠 검사 / A full scan probes eligible modules in one worker below 32 modules and two workers at 32 or more. |
 | 크래시 복구 / Crash recovery | 검사 중 종료된 프로세스의 기록으로 해당 파일을 식별해 건너뛴다. `Skipped files`에서 파일 하나만 재검사 가능 / A worker records the file being probed so a crash can be attributed to that file. Select it under `Skipped files` to retry it individually. |
 | 스캔 UI / Scan UI | 실시간 텍스트 필터 + 칼럼 정렬 (이름/벤더/포맷) / Real-time text filter + column sorting (name/vendor/format). 프로그레스 바 / Progress bar |
-| 기본 스캔 경로 / Default Scan Paths | Windows: VST2 `C:\Program Files\Common Files\VST2`, VST3 `C:\Program Files\Common Files\VST3`. macOS: `/Library/Audio/Plug-Ins/VST`, `/Library/Audio/Plug-Ins/VST3`. Linux: `~/.vst`, `~/.vst3` |
+| 기본 검색 경로 예시 / Default scan examples | Windows `C:\Program Files\VstPlugins`, `C:\Program Files\Common Files\VST`, `C:\Program Files\Common Files\VST3`, 관리 중인 DPWIM 폴더 / managed DPWIM folder. macOS `VST`, `VST3`, `Components` under `/Library/Audio/Plug-Ins` and `~/Library/Audio/Plug-Ins`. Linux `~/.vst`, `~/.vst3` and system VST folders. |
+| 폴더 및 취소 / Folders and cancellation | 검색 폴더 변경은 `plugin-folders.xml`에 저장됩니다. 연결이 끊긴 폴더의 기존 항목은 유지하며 취소 시 마지막 완료 목록을 사용합니다. / Store folder overrides in `plugin-folders.xml`, retain offline entries and keep the last completed list on cancellation. |
 | 스캔 캐시 / Scan Cache | 일반 스캔은 기존 XML 캐시를 이용해 변경되지 않은 모듈을 재사용하고, 추가·변경·삭제를 반영한다. 호환 캐시가 없거나 `Clear Cache & Rescan`을 누르면 전체 검사 / A normal scan reuses unchanged modules and updates the library for additions, changes and removals. A missing or incompatible cache, or `Clear Cache & Rescan`, triggers a full scan. |
-| 스캔 로그 / Scan Log | Windows: `%AppData%/DirectPipe/scanner-log.txt`, macOS: `~/Library/Application Support/DirectPipe/`, Linux: `~/.config/DirectPipe/` |
+| 스캔 로그 / Scan Log | 설정 폴더의 `scanner-log.txt` / `scanner-log.txt` in the [configuration directory](USER_GUIDE.md#설정-파일-위치--config-file-locations), including `config/` in portable mode. |
 | 스캔 타임아웃 / Scan Timeout | 전체 스캔은 작업 프로세스의 진행 기록이 5분간 바뀌지 않으면 중단한다. 증분·폴더·단일 파일 스캔은 프로세스 실행 한 번당 5분 / A full scan times out a worker after five minutes without a progress checkpoint. Incremental, targeted-folder and single-file scans allow five minutes per worker attempt. |
 
 #### 4.2.2 플러그인 체인 에디터 / Plugin Chain Editor
@@ -367,6 +371,7 @@ rebuildGraph(bool suspend = true)
 | 항목 / Item | 상세 / Details |
 |------|------|
 | 장치 / Device | 별도 AudioDeviceManager / Separate AudioDeviceManager (Windows: WASAPI, macOS: CoreAudio, Linux: ALSA) (메인 드라이버와 독립 / independent from main driver) |
+| 모니터 샘플레이트 / Monitor sample rate | 새 모니터를 열 때 메인 장치에 실제 적용된 샘플레이트를 요청합니다. / A new monitor requests the actual rate negotiated by the main device. |
 | 채널 fallback / Channel fallback | 선택한 모니터 장치는 스테레오 출력으로 먼저 열고, 실패하면 driver default 출력 채널로 재시도한다. 단일 출력 장치 지원용이며 스테레오 장치를 모노로 고정하지 않는다 / Opens the selected monitor device as stereo first, then retries driver default output channels. This supports mono-only outputs without forcing stereo devices to mono. |
 | 링 버퍼 / Ring Buffer | AudioRingBuffer: 8192 프레임 / frames, 스테레오 / stereo, power-of-2 |
 | Drift 보정 / Drift Compensation | adaptive PLL fractional playback으로 정상 drift를 playback ratio 미세 조정으로 흡수. overflow 임박 시에만 capped emergency trim. 부분 underrun은 재생 재개 전 re-prime / Adaptive PLL fractional playback absorbs normal drift with tiny playback-ratio correction. Capped emergency trim is used only near overflow. Partial underruns re-prime before playback resumes |
@@ -421,7 +426,7 @@ Hotkey / MIDI / WebSocket / HTTP → ControlManager → ActionDispatcher
   → StateBroadcaster → WebSocket/HTTP 클라이언트에 상태 전파 / state propagation to WebSocket/HTTP clients
 ```
 - **ActionDispatcher**: 메시지 스레드 전달 보장 / Guarantees message-thread delivery. 오프스레드 호출 시 `callAsync` / `callAsync` for off-thread calls. `alive_` 플래그 수명 보호 / `alive_` flag lifetime protection. 리스너 copy-before-iterate (재진입 안전) / Listener copy-before-iterate (reentrant-safe)
-- **StateBroadcaster**: `quickStateHash()` 더티 체크로 무변경 시 브로드캐스트 생략 / `quickStateHash()` dirty check skips broadcast when unchanged. float 0.05 정밀도 양자화 / float 0.05 precision quantization
+- **StateBroadcaster** — `quickControlHash()`로 감지한 제어 변경은 즉시 전송합니다. `quickTelemetryHash()`로 감지한 측정값만 변경되면 전송 간격은 최소 250ms입니다. / Control changes detected by `quickControlHash()` are sent immediately. Updates triggered only by `quickTelemetryHash()` are at least 250 ms apart.
 
 #### 4.5.2 액션 목록 (19종) / Action List (19 Actions)
 
@@ -649,7 +654,12 @@ Hotkey / MIDI / WebSocket / HTTP → ControlManager → ActionDispatcher
 | `set_safety_limiter_ceiling` | `{"value": -0.5}` |
 | `auto_processors_add` | — |
 
-**상태 브로드캐스트 (서버 → 클라이언트) / State Broadcast (Server → Client):**
+**상태 브로드캐스트 (서버 → 클라이언트) / State Broadcast (Server → Client)**
+
+`level_db`는 호환을 위해 유지하는 필드명입니다. 실행 중 값은 채널 변환과 입력 게인·뮤트 적용 후 내부 채널 0의 선형 RMS입니다. 입력 L/R 미터는 변환 전 캡처 채널을 표시합니다.
+
+The legacy `level_db` field reports live linear RMS on internal channel 0. It reflects input routing, gain and input mute. The input L/R meters show captured channels before mapping.
+
 ```json
 {
   "type": "state",
@@ -663,10 +673,11 @@ Hotkey / MIDI / WebSocket / HTTP → ControlManager → ActionDispatcher
     "preset": "Default",
     "latency_ms": 22.9,
     "monitor_latency_ms": 32.9,
-    "level_db": -25.5,
+    "level_db": 0.053,
     "cpu_percent": 5.2,
     "sample_rate": 48000.0,
     "buffer_size": 480,
+    "audio_running": true,
     "channel_mode": 2,
     "monitor_enabled": true,
     "active_slot": 0,
@@ -1285,7 +1296,7 @@ legacy-format acceptance, warnings and transaction ordering remain unchanged.
 
 | 항목 / Item | 상세 / Details |
 |------|------|
-| 체크 / Check | 시작 시 백그라운드 스레드에서 GitHub API (최신 릴리즈) / Background thread checks GitHub API (latest release) on startup |
+| 체크 / Check | 시작 시 백그라운드에서 GitHub `releases/latest`로 최신 정식판을 확인합니다. / A background check reads the latest stable release from GitHub `releases/latest` at startup. |
 | 비교 / Comparison | 엄격한 `MAJOR.MINOR.PATCH` 비교. host가 공개 latest와 같거나 높으면 시작 알림 없음·downgrade 없음 / Strict semver; startup stays quiet when host is current/ahead, with no downgrade |
 | 표시 / Display | Credit 라벨에 "NEW vX.Y.Z" (주황색) / "NEW vX.Y.Z" (orange) in credit label |
 | 다이얼로그 / Dialog | [Update Now] (Windows only) / [View on GitHub] / [Later] |

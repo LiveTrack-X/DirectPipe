@@ -113,7 +113,12 @@ curl http://127.0.0.1:8766/api/midi/note/1/60/100
 
 ### 상태 확인 및 조회
 
+4.5.4의 `level_db`는 필드 이름과 달리 입력 라우팅·게인·입력 뮤트를 거친 내부 0번 채널의 선형 RMS입니다. 아래 예제는 0 또는 초기화 전 값을 -60 dBFS 바닥값으로 표시합니다.
+
+The live 4.5.4 host sends linear RMS in the legacy `level_db` field. These examples convert it to dBFS for display with a floor of −60 dBFS. The UI's two input bars measure the capture channels before mixing.
+
 ```python
+import math
 import requests
 
 BASE = "http://127.0.0.1:8766/api"
@@ -125,7 +130,7 @@ data = state["data"]
 
 # 기본 정보 출력
 slot_index = data.get("active_slot", -1)
-auto = data.get("auto_slot_active", False)
+auto = slot_index == 5
 slot_names = data.get("slot_names", ["", "", "", "", ""])
 if auto:
     display = "[Auto]"
@@ -142,7 +147,8 @@ print(f"CPU: {data['cpu_percent']:.1f}%")
 print(f"Sample Rate: {data['sample_rate']} Hz")
 print(f"Buffer Size: {data['buffer_size']} samples")
 print(f"Latency: {data['latency_ms']:.1f} ms")
-print(f"Input Level: {data['level_db']:.1f} dBFS")
+level = 20 * math.log10(max(0.001, data["level_db"]))
+print(f"Input Level: {level:.1f} dBFS")
 print(f"Monitor: {'ON' if data['monitor_enabled'] else 'OFF'}")
 print(f"IPC: {'ON' if data['ipc_enabled'] else 'OFF'}")
 print(f"Recording: {'REC' if data['recording'] else 'OFF'}")
@@ -165,28 +171,25 @@ BASE = "http://127.0.0.1:8766/api"
 
 def switch_slot(index):
     """슬롯 전환 후 상태 확인"""
+    if not 0 <= index <= 4:
+        raise ValueError("Use slot 0–4 for A–E")
     label = chr(65 + index)
     print(f"Switching to slot {label}...")
 
-    result = requests.get(f"{BASE}/slot/{index}").json()
-    print(f"  Result: {result}")
-
-    # 비동기 로딩 대기 (큰 체인은 최대 500ms 소요)
-    time.sleep(0.5)
-
-    # 전환 결과 확인
-    status = requests.get(f"{BASE}/status").json()["data"]
-    actual = status.get("active_slot", -1)
-    auto = status.get("auto_slot_active", False)
-    plugins = len(status["plugins"])
-    if auto:
-        display = "[Auto]"
-    elif 0 <= actual <= 4:
-        display = chr(65 + actual)
-    else:
-        display = "\u2014"
-    print(f"  Active: {display}, Plugins: {plugins}")
-    return actual == index
+    result = requests.get(f"{BASE}/slot/{index}", timeout=2)
+    result.raise_for_status()
+    # HTTP 202는 요청 접수입니다. 5초는 이 예제에서 정한 확인 시간입니다.
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        response = requests.get(f"{BASE}/status", timeout=2)
+        response.raise_for_status()
+        status = response.json()["data"]
+        if status.get("active_slot") == index:
+            print(f"  Active: {label}, Plugins: {len(status['plugins'])}")
+            return True
+        time.sleep(0.1)
+    print("Slot change not confirmed")
+    return False
 
 # 사용 예
 switch_slot(0)  # A
@@ -221,6 +224,7 @@ print("All plugins active.")
 import asyncio
 import websockets
 import json
+import math
 
 async def monitor():
     """DirectPipe 상태를 실시간으로 모니터링"""
@@ -239,7 +243,7 @@ async def monitor():
 
             data = msg["data"]
             slot = data.get("active_slot", -1)
-            auto = data.get("auto_slot_active", False)
+            auto = slot == 5
             slot_names = data.get("slot_names", [""] * 5)
             if auto:
                 display = "[Auto]"
@@ -251,14 +255,15 @@ async def monitor():
                 display = "\u2014"
 
             plugins = data["plugins"]
-            active_plugins = [p["name"] for p in plugins if not p["bypass"]]
+            active_plugins = [p["name"] for p in plugins if p["loaded"] and not p["bypass"]]
+            level = 20 * math.log10(max(0.001, data["level_db"]))
 
             print(f"Slot: {display} | "
                   f"Muted: {data['muted']} | "
                   f"Monitor: {data['monitor_enabled']} | "
                   f"IPC: {data['ipc_enabled']} | "
                   f"CPU: {data['cpu_percent']:.1f}% | "
-                  f"Level: {data['level_db']:.0f}dB | "
+                  f"Level: {level:.0f} dBFS | "
                   f"Plugins: {', '.join(active_plugins) or '(none)'}")
 
 asyncio.run(monitor())
@@ -272,7 +277,7 @@ import websockets
 import json
 
 async def send_action(action, params=None):
-    """WebSocket으로 액션 전송 후 상태 응답 수신"""
+    """액션을 보낸 뒤 다음 상태를 표시합니다. 상태 메시지는 명령별 완료 응답이 아닙니다."""
     uri = "ws://127.0.0.1:8765"
 
     async with websockets.connect(uri) as ws:
@@ -287,9 +292,12 @@ async def send_action(action, params=None):
         await ws.send(json.dumps(msg))
         print(f"Sent: {action} {params or ''}")
 
-        # 상태 변경 응답 대기
-        response = json.loads(await ws.recv())
-        print(f"New slot: {response['data']['active_slot']}")
+        # 상태 변화가 없으면 추가 메시지가 오지 않을 수 있습니다.
+        try:
+            response = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
+            print("Next state:", response.get("data"))
+        except asyncio.TimeoutError:
+            print("No new state received. Check /api/status before retrying.")
 
 # 사용 예
 asyncio.run(send_action("switch_preset_slot", {"slot": 2}))     # 슬롯 C
@@ -371,20 +379,20 @@ SLOTS = {
 
 def switch(preset_name):
     slot = SLOTS[preset_name]
-    result = requests.get(f"{BASE}/slot/{slot}")
-    print(f"[{time.strftime('%H:%M')}] Switched to {preset_name} (slot {chr(65 + slot)})")
+    requests.get(f"{BASE}/slot/{slot}", timeout=2).raise_for_status()
+    print(f"[{time.strftime('%H:%M')}] Requested {preset_name} (slot {chr(65 + slot)})")
 
 def start_recording():
     status = requests.get(f"{BASE}/status").json()["data"]
     if not status["recording"]:
-        requests.get(f"{BASE}/recording/toggle")
-        print(f"[{time.strftime('%H:%M')}] Recording started")
+        requests.get(f"{BASE}/recording/toggle", timeout=2).raise_for_status()
+        print(f"[{time.strftime('%H:%M')}] Recording start requested")
 
 def stop_recording():
     status = requests.get(f"{BASE}/status").json()["data"]
     if status["recording"]:
-        requests.get(f"{BASE}/recording/toggle")
-        print(f"[{time.strftime('%H:%M')}] Recording stopped")
+        requests.get(f"{BASE}/recording/toggle", timeout=2).raise_for_status()
+        print(f"[{time.strftime('%H:%M')}] Recording stop requested")
 
 # ─── 스케줄 설정 ───
 # 월~금: 오후 2시에 토크 세팅, 저녁 8시에 게임 세팅
@@ -540,7 +548,7 @@ async def on_message(message):
         try:
             data = requests.get(f"{DP_BASE}/status", timeout=2).json()["data"]
             slot = data.get("active_slot", -1)
-            auto = data.get("auto_slot_active", False)
+            auto = slot == 5
             slot_names = data.get("slot_names", [""] * 5)
             if auto:
                 display = "[Auto]"
@@ -729,7 +737,8 @@ SendDP(endpoint) {
 $status = Invoke-RestMethod http://127.0.0.1:8766/api/status
 $d = $status.data
 
-Write-Host "Slot: $([char](65 + $d.active_slot))"
+$slot = if ($d.active_slot -in 0..5) { @('A','B','C','D','E','Auto')[$d.active_slot] } else { '-' }
+Write-Host "Slot: $slot"
 Write-Host "Muted: $($d.muted)"
 Write-Host "CPU: $($d.cpu_percent)%"
 Write-Host "Plugins: $($d.plugins.Count)"
@@ -770,10 +779,11 @@ for ($i = 0; $i -lt $status.data.plugins.Count; $i++) {
 while ($true) {
     try {
         $d = (Invoke-RestMethod http://127.0.0.1:8766/api/status -TimeoutSec 2).data
-        $slot = [char](65 + $d.active_slot)
+        $slot = if ($d.active_slot -in 0..5) { @('A','B','C','D','E','Auto')[$d.active_slot] } else { '-' }
+        $level = 20 * [math]::Log10([math]::Max(0.001, [double]$d.level_db))
         $mute = if ($d.muted) { "MUTED" } else { "OK" }
         $rec = if ($d.recording) { "REC $([math]::Round($d.recording_seconds))s" } else { "" }
-        Write-Host "$(Get-Date -f 'HH:mm:ss') | Slot:$slot | $mute | CPU:$([math]::Round($d.cpu_percent,1))% | Level:$([math]::Round($d.level_db))dB $rec"
+        Write-Host "$(Get-Date -f 'HH:mm:ss') | Slot:$slot | $mute | CPU:$([math]::Round($d.cpu_percent,1))% | Level:$([math]::Round($level)) dBFS $rec"
     }
     catch {
         Write-Host "$(Get-Date -f 'HH:mm:ss') | DirectPipe not responding"
@@ -786,7 +796,7 @@ while ($true) {
 
 ## 9. JavaScript / Node.js
 
-### HTTP (Node.js 18+ built-in fetch)
+### HTTP (Node.js 18+ built-in fetch, ES module / `.mjs`)
 
 ```javascript
 const BASE = "http://127.0.0.1:8766/api";
@@ -796,8 +806,8 @@ const res = await fetch(`${BASE}/status`);
 const { data } = await res.json();
 const slot = data.active_slot;
 const slotNames = data.slot_names || [];
-const label = String.fromCharCode(65 + slot);
-const name = slotNames[slot];
+const label = ["A", "B", "C", "D", "E", "Auto"][slot] ?? "—";
+const name = slot >= 0 && slot < 5 ? slotNames[slot] : "";
 console.log(`Slot: ${name ? `${label}|${name}` : label}`);
 console.log(`Muted: ${data.muted}`);
 console.log(`Plugins: ${data.plugins.map(p => p.name).join(", ")}`);
@@ -816,7 +826,7 @@ await fetch(`${BASE}/volume/monitor/0.8`);
 
 ```javascript
 // Node.js: npm install ws
-// 브라우저: WebSocket은 네이티브 지원
+// 브라우저의 기본 WebSocket 사용 예제는 아래 대시보드를 참조하세요.
 const WebSocket = require("ws");
 
 const ws = new WebSocket("ws://127.0.0.1:8765");
@@ -832,8 +842,8 @@ ws.on("message", (raw) => {
     const d = msg.data;
     const slot = d.active_slot;
     const names = d.slot_names || [];
-    const label = String.fromCharCode(65 + slot);
-    const display = names[slot] ? `${label}|${names[slot]}` : label;
+    const label = ["A", "B", "C", "D", "E", "Auto"][slot] ?? "—";
+    const display = slot >= 0 && slot < 5 && names[slot] ? `${label}|${names[slot]}` : label;
 
     const activePlugins = d.plugins
         .filter(p => !p.bypass && p.loaded)
@@ -917,7 +927,7 @@ ws.on("error", (err) => console.error("Error:", err.message));
 
     <div class="card">
         <div>Muted: <span id="muted">-</span> | Monitor: <span id="monitor">-</span> | IPC: <span id="ipc">-</span></div>
-        <div>CPU: <span id="cpu">-</span>% | Latency: <span id="latency">-</span>ms | Level: <span id="level">-</span>dB</div>
+        <div>CPU: <span id="cpu">-</span>% | Latency: <span id="latency">-</span>ms | Level: <span id="level">-</span> dBFS</div>
         <div>SR: <span id="sr">-</span> Hz | Buffer: <span id="bs">-</span></div>
         <div class="meter" style="margin-top:8px"><div class="meter-fill" id="level-bar" style="width:0%"></div></div>
     </div>
@@ -948,8 +958,8 @@ function connect() {
 function updateUI(d) {
     const slot = d.active_slot;
     const names = d.slot_names || [];
-    const label = String.fromCharCode(65 + slot);
-    document.getElementById("slot").textContent = names[slot] ? `${label}|${names[slot]}` : label;
+    const label = ["A", "B", "C", "D", "E", "Auto"][slot] ?? "—";
+    document.getElementById("slot").textContent = slot >= 0 && slot < 5 && names[slot] ? `${label}|${names[slot]}` : label;
 
     const mutedEl = document.getElementById("muted");
     mutedEl.textContent = d.muted ? "🔇 YES" : "🔊 NO";
@@ -959,19 +969,26 @@ function updateUI(d) {
     document.getElementById("ipc").textContent = d.ipc_enabled ? "ON" : "OFF";
     document.getElementById("cpu").textContent = d.cpu_percent.toFixed(1);
     document.getElementById("latency").textContent = d.latency_ms.toFixed(1);
-    document.getElementById("level").textContent = d.level_db.toFixed(0);
+    const level = 20 * Math.log10(Math.max(0.001, d.level_db));
+    document.getElementById("level").textContent = level.toFixed(0);
     document.getElementById("sr").textContent = d.sample_rate;
     document.getElementById("bs").textContent = d.buffer_size;
 
     // Level meter (dBFS -60..0 → 0..100%)
-    const pct = Math.max(0, Math.min(100, ((d.level_db + 60) / 60) * 100));
+    const pct = Math.max(0, Math.min(100, ((level + 60) / 60) * 100));
     document.getElementById("level-bar").style.width = pct + "%";
 
     // Plugins
-    const html = d.plugins.map((p, i) =>
-        `<span class="plugin ${p.bypass ? 'bypass' : ''}" onclick="toggleBypass(${i})">${p.name}</span>`
-    ).join(" ");
-    document.getElementById("plugins").innerHTML = html || "(empty chain)";
+    const plugins = document.getElementById("plugins");
+    plugins.replaceChildren();
+    if (!d.plugins.length) plugins.textContent = "(empty chain)";
+    d.plugins.forEach((p, i) => {
+        const button = document.createElement("button");
+        button.className = p.bypass ? "plugin bypass" : "plugin";
+        button.textContent = p.name;
+        button.onclick = () => toggleBypass(i);
+        plugins.append(button);
+    });
 
     // Slot buttons
     document.querySelectorAll(".slot-btn").forEach((btn, i) => {
@@ -1017,15 +1034,14 @@ timeout /t 2
 
 ```batch
 @echo off
-:: panic.bat — 패닉 뮤트 (데스크톱에 바로가기 만들면 긴급 뮤트 버튼)
-curl -s http://127.0.0.1:8766/api/mute/panic >nul
-echo MUTED!
+:: panic.bat — 패닉 토글입니다. 이미 뮤트 상태면 해제됩니다.
+curl -fsS http://127.0.0.1:8766/api/mute/panic
 ```
 
 ```batch
 @echo off
 :: status.bat — 현재 상태 확인
-curl -s http://127.0.0.1:8766/api/status | findstr active_slot muted cpu_percent
+curl -fsS http://127.0.0.1:8766/api/status | findstr "active_slot muted cpu_percent"
 pause
 ```
 
@@ -1181,7 +1197,7 @@ AutoHotkey로 커스텀 핫키:
 | `preset` | string | 현재 프리셋 이름 |
 | `latency_ms` | number | 드라이버가 보고한 입력·출력 지연(미보고 방향은 1버퍼 대체) + 활성 chain PDC. 콜백 실행시간은 별도 진단이며 하드웨어 루프백·Receiver/OBS 버퍼는 제외 / driver I/O latency + active-chain PDC |
 | `monitor_latency_ms` | number | 입력 장치 지연 + 활성 chain PDC + adaptive monitor queue target + 모니터 출력 장치 지연. 메인 출력 장치 지연은 제외하며 비활성·사용 불가 시 0 / separate monitor-route estimate |
-| `level_db` | number | 입력 레벨 (dBFS) |
+| `level_db` | number | 내부 0번 채널의 선형 RMS. 양수는 `20 * log10(level_db)`로 dBFS 환산 / Linear input RMS on internal channel 0 |
 | `cpu_percent` | number | 오디오 CPU 사용률 (%) |
 | `audio_running` | bool | 초기화된 엔진과 현재 playing 장치가 모두 있을 때 true / initialized engine plus a playing current device |
 | `sample_rate` | number | 샘플레이트 (Hz) |

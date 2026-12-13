@@ -58,7 +58,7 @@ struct AppState {
     std::string currentPreset;
     float latencyMs = 0.0f;
     float monitorLatencyMs = 0.0f;
-    float inputLevelDb = -60.0f;
+    float inputLevelDb = -60.0f;  // Legacy level_db field. Live updates carry linear RMS of channel 0 after input routing.
     float cpuPercent = 0.0f;
     double sampleRate = 48000.0;
     int bufferSize = 480;

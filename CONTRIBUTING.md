@@ -44,7 +44,7 @@ The DirectPipe repository uses only `main`. Maintainers work on `main` and creat
 
 ## 테스트 / Testing
 
-- [4.5.3 검증 기록](docs/RELEASE_4_5_3.md)에 빌드별 검사 결과와 제한사항을 구분합니다. / Report results and limitations against the exact build tested.
+- [4.5.4 검증 기록](docs/RELEASE_4_5_4.md)처럼 대상 빌드의 소스, 플랫폼별 통과·생략 항목, 배포 파일 확인 결과와 실기기 검증 범위를 구분하세요. / Follow the [4.5.4 verification record](docs/RELEASE_4_5_4.md) and distinguish the exact source, platform passes and skips, published files and device checks.
 
 - 공개 4.5.2의 로컬·정확 소스 CI·공개 파일 검증과 미확인 범위는
   [검증 기록](docs/RELEASE_4_5_2.md)을 기준으로 확인합니다. Windows mic-level

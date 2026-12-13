@@ -255,7 +255,8 @@ This flow is based on Windows endpoint events, not input RMS/silence detection. 
 | 이벤트 / Event | INF/WRN/ERR | AUD (audit mode) |
 |--------|-------------|-------------------|
 | 녹음 시작 / Recording start | 파일 경로 / File path | SR, channels, bits, FIFO 크기 / FIFO size |
-| 녹음 중지 / Recording stop | 파일 경로, 초 / File path, seconds | duration, file size, total samples |
+| 녹음 중지 / Recording stop | 파일 경로와 초. 블록 누락 시 WRN 및 `droppedBlocks` / File path and seconds, with WRN and `droppedBlocks` on loss | duration, file size, samples, droppedBlocks |
+| WAV 저장 실패 / WAV write failure | ERR에 부분 파일 경로, 마지막 동기화까지의 프레임, 누락이 있으면 블록 수 / ERR includes partial file path, last confirmed frame count and any dropped blocks | 일반 로그에서 확인 가능 / Standard log is sufficient |
 
 ### [PRESET] PresetManager
 
