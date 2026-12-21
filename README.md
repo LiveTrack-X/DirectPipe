@@ -41,8 +41,8 @@ USB 마이크에 노이즈 제거, EQ, 컴프레서 등 VST 플러그인을 걸�
 
 Apply VST plugins (noise removal, EQ, compressor, etc.) to your USB mic and deliver clean audio directly to Discord, Zoom, or OBS. **Don't know VST plugins? Just click the [Auto] button — AI noise removal + auto volume leveling + low-cut filter can be added in one step.** Switch effects, adjust volume, and mute with a single Stream Deck button while live — or use hotkeys during gameplay, MIDI controllers for hands-on mixing. Set up a professional mic chain without a DAW, and switch quickly between situation presets (A-E).
 
-> **Platform support**: Windows (WASAPI/ASIO) is the stable release target. macOS (CoreAudio) is beta. Linux (ALSA/JACK) is experimental. Stream Deck control is packaged separately and supports Windows 10+, macOS 10.15+, and Stream Deck 6.9+.
-> **플랫폼 지원**: Windows(WASAPI/ASIO)는 안정 릴리즈 대상입니다. macOS(CoreAudio)는 베타, Linux(ALSA/JACK)는 실험적 지원입니다. Stream Deck 제어 플러그인은 별도 패키지이며 Windows 10+, macOS 10.15+, Stream Deck 6.9+를 대상으로 합니다.
+> **Platform support**: Windows (WASAPI/ASIO) is the stable release target. macOS (CoreAudio) is beta. Linux (ALSA/JACK) is experimental. Stream Deck control is packaged separately and supports Windows 10+, macOS 13+, and Stream Deck 7.1+.
+> **플랫폼 지원**: Windows(WASAPI/ASIO)는 안정 릴리즈 대상입니다. macOS(CoreAudio)는 베타, Linux(ALSA/JACK)는 실험적 지원입니다. Stream Deck 제어 플러그인은 별도 패키지이며 Windows 10+, macOS 13+, Stream Deck 7.1+를 대상으로 합니다.
 
 <p align="center">
   <img src="docs/images/main-ui-v4.5.4.png" alt="DirectPipe 4.5.4 with the default Auto chain, stereo input and output meters, and Audio settings" width="800">

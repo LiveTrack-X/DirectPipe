@@ -185,7 +185,7 @@ require a separate manual check; do not treat fixture results as that evidence.
 ## 자동 테스트 (tools/test_api.js)
 
 ### 요구사항
-- Node.js 20/22 검증; 번들 플러그인의 target은 Node 20 / Node 20/22 verified; the bundled plugin targets Node 20
+- Node.js 24로 Stream Deck 플러그인 빌드 및 테스트 / Build and test the Stream Deck plugin with Node.js 24
 - 릴리스 게이트는 위 Windows 격리 helper 사용 / Use the isolated helper above for the release gate
 - 직접 실행하는 수동 검사만 별도의 테스트용 DirectPipe 후보가 실행 중이어야 함 (HTTP 8766, WebSocket 8765)
 

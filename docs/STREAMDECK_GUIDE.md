@@ -28,8 +28,8 @@ DirectPipe Stream Deck 플러그인은 WebSocket으로 호스트에 연결하여
 ## Prerequisites / 요구 사항
 
 - **DirectPipe** running with WebSocket server enabled (port 8765) / DirectPipe 실행 중 (WebSocket 서버 활성화)
-- **Elgato Stream Deck** software v6.9+ / Stream Deck 소프트웨어 v6.9+
-- **Node.js** v20+ (bundled with Stream Deck software) / Node.js v20+
+- **Elgato Stream Deck** software v7.1+ for source builds from main / main에서 빌드한 플러그인은 Stream Deck 소프트웨어 v7.1+ 필요
+- **Node.js** v24 (runtime provided by Stream Deck) / Node.js v24 (Stream Deck이 런타임 제공)
 
 ---
 
@@ -368,7 +368,7 @@ dist/
 **Plugin keeps restarting? / 플러그인이 계속 재시작?**
 - Check logs: `%APPDATA%\Elgato\StreamDeck\logs\` (Windows) or `~/Library/Logs/ElgatoStreamDeck/` (macOS) / 로그 확인
 - Ensure `node_modules/` exists in the installed plugin folder. / 설치 폴더에 node_modules 확인.
-- Node.js v20+ required. / Node.js v20+ 필요.
+- Use Node.js 24+ to build from source. / 소스 빌드에는 Node.js 24+를 사용하세요.
 
 **Bypass shows wrong plugin? / Bypass가 잘못된 플러그인을 표시?**
 - Plugin number in Property Inspector is 1-based (Plugin #1 = first). / PI에서 플러그인 번호는 1부터 시작.
@@ -403,7 +403,7 @@ See [Elgato action-list icon requirements](https://docs.elgato.com/guidelines/st
 **중요:** 반드시 공식 `streamdeck pack` CLI로 패키징해야 함. 커스텀 ZIP은 Maker Console에서 거부됨 (SDKVersion 3은 CLI 패키징 필수).
 
 ```bash
-npm install -g @elgato/cli
+npm install -g @elgato/cli@1.10.7
 cd com.directpipe.directpipe.sdPlugin
 npm run build                  # Rollup bundle src/ -> bin/plugin.js
 npm run validate              # Check action-list PNGs, manifest and structure

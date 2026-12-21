@@ -7,7 +7,7 @@ await build({
     outfile: "bin/plugin.js",
     bundle: true,
     platform: "node",
-    target: "node20",
+    target: "node24",
     format: "cjs",
     sourcemap: false,
     legalComments: "inline",

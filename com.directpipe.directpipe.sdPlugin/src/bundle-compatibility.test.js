@@ -20,8 +20,8 @@ function fixture(t, definition, port) {
     Object.assign(processShim, {
         argv: [process.execPath, "plugin.js", "-port", String(port), "-pluginUUID", "fixture-plugin",
             "-registerEvent", "registerPlugin", "-info", JSON.stringify({
-                application: { version: "6.9.0", platform: "windows", language: "en" },
-                plugin: { uuid: manifest.UUID, version: "4.5.0.0" },
+                application: { version: manifest.Software.MinimumVersion, platform: "windows", language: "en" },
+                plugin: { uuid: manifest.UUID, version: manifest.Version },
                 devices: [{ id: "owned-device", name: "Owned fixture", type: 0, size: { columns: 5, rows: 3 } }],
             })],
         execArgv: [], env: {}, platform: process.platform, versions: process.versions,
@@ -53,7 +53,7 @@ function fixture(t, definition, port) {
         for (const timer of intervals) clearInterval(timer);
         fs.rmSync(directory, { recursive: true, force: true });
     });
-    return { execute: () => vm.runInNewContext(bundle, context, { filename: "plugin.js" }), context, binds };
+    return { execute: () => vm.runInNewContext(bundle, context, { filename: "plugin.js" }), context, binds, udp };
 }
 
 test("actual bundle registers every unchanged manifest action with the real SDK", (t) => {
@@ -66,28 +66,73 @@ test("actual bundle registers every unchanged manifest action with the real SDK"
     }
 });
 
-test("actual bundled SDK registers over owned WebSocket and routes a real key action", { timeout: 5000 }, async (t) => {
-    const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
-    t.after(() => { for (const socket of server.clients) socket.terminate(); server.close(); });
-    await once(server, "listening");
-    const connected = once(server, "connection");
-    const instance = fixture(t, manifest, server.address().port);
+test("actual bundle routes all existing actions from the SDK to DirectPipe", { timeout: 10000 }, async (t) => {
+    const deck = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+    const host = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+    t.after(() => {
+        for (const server of [deck, host]) {
+            for (const socket of server.clients) socket.terminate();
+            server.close();
+        }
+    });
+    await Promise.all([once(deck, "listening"), once(host, "listening")]);
+    const deckConnected = once(deck, "connection");
+    let dpClient;
+    t.after(() => dpClient?.disconnect());
+    const instance = fixture(t, manifest, deck.address().port);
+    instance.context.fetch = async (url) => {
+        const pathname = new URL(url).pathname;
+        if (pathname === "/api/perf") return { ok: true, json: async () => ({}) };
+        if (pathname === "/api/plugin/2/params") {
+            return { ok: true, json: async () => [{ index: 3, value: 0.5, defaultValue: 0.25 }] };
+        }
+        throw new Error(`Unexpected fixture request: ${pathname}`);
+    };
     instance.execute();
-    const sent = [];
-    instance.context.module.exports.dpClient.sendAction = (...args) => sent.push(args);
-    const [socket] = await connected;
-    const [raw] = await once(socket, "message");
+    ({ dpClient } = instance.context.module.exports);
+
+    const [deckSocket] = await deckConnected;
+    const [raw] = await once(deckSocket, "message");
     assert.deepEqual(JSON.parse(raw), { event: "registerPlugin", uuid: "fixture-plugin" });
     assert.deepEqual(instance.binds, [[8767, "127.0.0.1"]]);
-    const message = {
-        action: "com.directpipe.directpipe.bypass-toggle", context: "owned-test-key", device: "owned-device",
-        payload: { controller: "Keypad", settings: { pluginNumber: 2 }, state: 0, isInMultiAction: false,
-            coordinates: { column: 0, row: 0 } },
-    };
-    for (const event of ["willAppear", "keyDown", "keyUp"]) socket.send(JSON.stringify({ ...message, event }));
-    const deadline = Date.now() + 2000;
-    while (sent.length === 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.equal(JSON.stringify(sent), JSON.stringify([["plugin_bypass", { index: 1 }]]));
-    socket.send(JSON.stringify({ ...message, event: "willDisappear" }));
-    socket.close();
+
+    const hostConnected = once(host, "connection");
+    instance.udp.emit("message", Buffer.from(`DIRECTPIPE_READY:${host.address().port}`));
+    const [hostSocket] = await hostConnected;
+    const stateReceived = once(dpClient, "state");
+    hostSocket.send(JSON.stringify({ type: "state", data: { muted: false } }));
+    await stateReceived;
+
+    const scenarios = [
+        ["bypass-toggle", "Keypad", ["keyDown", "keyUp"], { pluginNumber: 2 }, "plugin_bypass", { index: 1 }],
+        ["volume-control", "Keypad", ["keyDown"], { target: "monitor" }, "toggle_mute", { target: "monitor" }],
+        ["preset-switch", "Keypad", ["keyDown"], { slotIndex: "2" }, "switch_preset_slot", { slot: 2 }],
+        ["monitor-toggle", "Keypad", ["keyDown"], {}, "monitor_toggle", {}],
+        ["panic-mute", "Keypad", ["keyDown", "keyUp"], {}, "panic_mute", { muted: true }],
+        ["ipc-toggle", "Keypad", ["keyDown"], {}, "ipc_toggle", {}],
+        ["recording-toggle", "Keypad", ["keyDown"], {}, "recording_toggle", {}],
+        ["performance-monitor", "Encoder", ["dialDown"], {}, "xrun_reset", {}],
+        ["plugin-param", "Encoder", ["dialDown"], { pluginIndex: 2, paramIndex: 3 },
+            "set_plugin_parameter", { pluginIndex: 2, paramIndex: 3, value: 0.25 }],
+        ["preset-bar", "Encoder", ["dialRotate"], {}, "next_preset", {}],
+    ];
+    assert.deepEqual(scenarios.map(([id]) => `${manifest.UUID}.${id}`).sort(),
+        manifest.Actions.map(({ UUID }) => UUID).sort());
+
+    for (const [id, controller, events, settings, action, params] of scenarios) {
+        await t.test(id, { timeout: 2000 }, async (scenario) => {
+            const message = {
+                action: `${manifest.UUID}.${id}`, context: `owned-${id}`, device: "owned-device",
+                payload: { controller, settings, state: 0, isInMultiAction: false, ticks: 1, pressed: false,
+                    coordinates: { column: 0, row: 0 } },
+            };
+            const command = once(hostSocket, "message", { signal: scenario.signal });
+            for (const event of ["willAppear", ...events]) {
+                deckSocket.send(JSON.stringify({ ...message, event }));
+            }
+            const [request] = await command;
+            assert.deepEqual(JSON.parse(request), { type: "action", action, params });
+            deckSocket.send(JSON.stringify({ ...message, event: "willDisappear" }));
+        });
+    }
 });

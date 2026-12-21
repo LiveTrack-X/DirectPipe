@@ -19,7 +19,7 @@ DirectPipe supports Windows, macOS, and Linux. Features, setup, and release matu
 | **Windows 10/11 x64** | 안정 / Stable | 로컬 Release 및 CI `windows-latest` ZIP | 정확한 실행 파일·Receiver 버전과 서명 상태, API·업데이트 fixture 결과는 현재 검증 기록 참조. 실기기·제3자 VST crash-containment는 별도 검증 범위입니다. |
 | **macOS 10.15+ universal** | 베타 / Beta | CI `macos-15`, arm64 + x86_64 DMG | 전체 CTest, snapshot 25회 반복, 10.15 배포 대상과 native mount/파일 일치를 별도 검증합니다. 실기기 오디오 확인은 별도입니다. |
 | **Linux x86_64** | 실험적 / Experimental | CI `ubuntu-24.04` tar.gz | ALSA/JACK 경로는 유지. 배포판/데스크톱/오디오 서버 조합별 편차가 있을 수 있음. |
-| **Stream Deck plugin** | 별도 크로스 플랫폼 패키지 / Separate cross-platform package | CI `ubuntu-latest` `.streamDeckPlugin` | Manifest 기준 Windows 10+, macOS 10.15+, Stream Deck 6.9+. |
+| **Stream Deck plugin** | 별도 크로스 플랫폼 패키지 / Separate cross-platform package | CI `ubuntu-latest` `.streamDeckPlugin` | Manifest 기준 Windows 10+, macOS 13+, Stream Deck 7.1+. |
 
 > 위 표는 현재 빌드 경로와 플랫폼 성숙도입니다. 해당 릴리즈의 통과 여부와 공개
 > 파일 신원은 검증 기록을 확인하세요. / Source/CI availability alone does not prove

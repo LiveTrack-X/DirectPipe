@@ -5,6 +5,11 @@ DirectPipe의 주요 변경 사항을 기록합니다. 이 저장소에서 관�
 
 ---
 
+## Unreleased / 미출시
+
+- Newly built Stream Deck packages require Stream Deck 7.1+ and use its Node.js 24 runtime. On Mac, Stream Deck 7.1 requires macOS 13+.
+- 새 Stream Deck 패키지는 Stream Deck 7.1+와 내장 Node.js 24 런타임을 사용합니다. Mac에서는 macOS 13+가 필요합니다.
+
 ## [4.5.4] - 2026-12-13
 
 [Release notes / 릴리스 노트](docs/ReleaseNote.md) · [Verification / 검증 기록](docs/RELEASE_4_5_4.md) · [VirusTotal](docs/RELEASE_4_5_4.md#virustotal)

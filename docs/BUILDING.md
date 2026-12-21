@@ -13,7 +13,7 @@
 | Windows 10/11 x64 | Stable release / 안정 릴리즈 | `windows-latest` | WASAPI Shared/Low Latency/Exclusive, ASIO when SDK is available | 4.5.4 ships unsigned. CI checks the signing configuration and staged binaries. / 4.5.4는 미서명이며 CI에서 서명 설정과 패키지에 담을 파일을 확인합니다. |
 | macOS 10.15+ universal | Beta / 베타 | `macos-15` | CoreAudio | CI-generated DMG; ad-hoc signed, not treated as fully field-validated. |
 | Linux x86_64 | Experimental / 실험적 | `ubuntu-24.04` | ALSA, JACK | CI-generated tarball; desktop/audio-device behavior can vary by distro. |
-| Stream Deck plugin | Separate cross-platform package / 별도 크로스 플랫폼 패키지 | `ubuntu-latest` | WebSocket/UDP control client | Manifest targets Windows 10+, macOS 10.15+, Stream Deck 6.9+. |
+| Stream Deck plugin | Separate cross-platform package / 별도 크로스 플랫폼 패키지 | `ubuntu-latest` | WebSocket/UDP control client | Manifest targets Windows 10+, macOS 13+, Stream Deck 7.1+. |
 
 ## Requirements / 요구 사항
 
@@ -214,7 +214,7 @@ streamdeck validate .        # Validate structure / 구조 검증
 streamdeck pack . --output ../dist/ --force  # Package (official CLI required) / 패키징 (공식 CLI 필수)
 ```
 
-Requires `@elgato/cli` (`npm install -g @elgato/cli`). Custom ZIP packaging will NOT work for Maker Console — must use official CLI. / `@elgato/cli` 필요. 커스텀 ZIP은 Maker Console에서 거부됨 — 반드시 공식 CLI 사용.
+Requires `@elgato/cli` (`npm install -g @elgato/cli@1.10.7`). Custom ZIP packaging will NOT work for Maker Console — must use official CLI. / `@elgato/cli` 필요. 커스텀 ZIP은 Maker Console에서 거부됨 — 반드시 공식 CLI 사용.
 
 ## Pre-Release Dashboard / 프리릴리즈 대시보드
 
@@ -419,7 +419,7 @@ bash tools/pre-release-test.sh --skip-api
 | Windows | `windows-latest` | `DirectPipe-{tag}-Windows.zip` | DirectPipe.exe + Receiver VST2(.dll) + VST3(.vst3) |
 | macOS | `macos-15` (universal arm64 + x86_64, minimum 10.15) | `DirectPipe-{tag}-macOS.dmg` | DirectPipe.app + Receiver VST2(.vst) + VST3(.vst3) + AU(.component) |
 | Linux | `ubuntu-24.04` | `DirectPipe-{tag}-Linux.tar.gz` | DirectPipe + Receiver VST2(.so) + VST3(.vst3) |
-| Stream Deck | `ubuntu-latest` | `com.directpipe.directpipe.streamDeckPlugin` | Node.js 20, npm ci + test + esbuild + validate + streamdeck pack |
+| Stream Deck | `ubuntu-latest` | `com.directpipe.directpipe.streamDeckPlugin` | Node.js 24, npm ci + test + esbuild + validate + streamdeck pack |
 
 ### GitHub Secrets (필수 / Required)
 

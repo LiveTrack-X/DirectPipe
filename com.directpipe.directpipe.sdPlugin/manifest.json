@@ -16,14 +16,14 @@
     },
     {
       "Platform": "mac",
-      "MinimumVersion": "10.15"
+      "MinimumVersion": "13"
     }
   ],
   "Software": {
-    "MinimumVersion": "6.9"
+    "MinimumVersion": "7.1"
   },
   "Nodejs": {
-    "Version": "20"
+    "Version": "24"
   },
   "Category": "DirectPipe",
   "CategoryIcon": "images/category",

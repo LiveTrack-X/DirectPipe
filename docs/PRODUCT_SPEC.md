@@ -40,7 +40,7 @@ GPL v3 (오픈소스 / open source)
 - **Windows** 10/11 (64-bit) — stable release target / 안정 릴리즈 대상
 - **macOS** 10.15+ (Apple Silicon & Intel universal binary) — beta / 베타 (빌드 최소 10.15, 권장 13+ / build min 10.15, recommended 13+)
 - **Linux** x86_64 — experimental / 실험적 · [Ubuntu 24.04 빌드의 런타임 요구 사항 / Runtime requirements for the Ubuntu 24.04 build](PLATFORM_GUIDE.md#linux-experimental)
-- **Stream Deck plugin** — separate cross-platform package targeting Windows 10+, macOS 10.15+, and Stream Deck 6.9+ / 별도 크로스 플랫폼 패키지
+- **Stream Deck plugin** — separate cross-platform package targeting Windows 10+, macOS 13+, and Stream Deck 7.1+ / 별도 크로스 플랫폼 패키지
 - Windows는 미서명이며 macOS 앱은 Apple 공증 없이 임시 서명합니다. / The Windows binaries are unsigned. The macOS app is ad-hoc signed without Apple notarization.
 
 ### 배포 형태 / Distribution

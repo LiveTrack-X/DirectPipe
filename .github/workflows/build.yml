@@ -696,7 +696,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Install dependencies
         working-directory: com.directpipe.directpipe.sdPlugin
@@ -723,12 +723,12 @@ jobs:
           mkdir -p ../dist
           npm test 2>&1 | tee ../dist/streamdeck-test.log
 
-      - name: Build (Node 20 CommonJS bundle)
+      - name: Build (Node 24 CommonJS bundle)
         working-directory: com.directpipe.directpipe.sdPlugin
         run: npm run build
 
       - name: Install Stream Deck CLI
-        run: npm install -g @elgato/cli
+        run: npm install -g @elgato/cli@1.10.7
 
       - name: Validate Stream Deck Plugin
         working-directory: com.directpipe.directpipe.sdPlugin
