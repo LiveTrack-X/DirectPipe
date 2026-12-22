@@ -22,6 +22,9 @@
  */
 
 #include "LogPanel.h"
+#if JUCE_WINDOWS
+#include <RecoveryData.h>
+#endif
 #include "../Control/ControlMapping.h"
 #include "../Control/Log.h"
 
@@ -286,6 +289,23 @@ LogPanel::LogPanel()
     setupBtn(clearPresetsBtn_);
     setupBtn(resetSettingsBtn_);
 #if JUCE_WINDOWS
+    setupBtn(recoveryBtn_);
+    recoveryBtn_.onClick = [] {
+        auto tool = juce::File::getSpecialLocation(juce::File::currentExecutableFile)
+            .getSiblingFile("DirectPipe Recovery.exe");
+        // Keep existing helpers, including signed copies distributed in the ZIP.
+        if (!tool.exists()) {
+            juce::TemporaryFile stage(tool);
+            if (stage.getFile().replaceWithData(RecoveryData::DirectPipe_Recovery_exe,
+                                                RecoveryData::DirectPipe_Recovery_exeSize)
+                && !tool.exists())
+                stage.overwriteTargetFileWithTemporary();
+        }
+        if (!tool.existsAsFile() || !tool.startAsProcess())
+            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                "Recovery unavailable", "Extract DirectPipe Recovery.exe from the official Windows ZIP "
+                "to the folder containing DirectPipe.exe and open it there.");
+    };
     setupBtn(updateReceiverBtn_);
     updateReceiverBtn_.setTooltip("Find installed DirectPipe Receivers and check for an update.");
     updateReceiverBtn_.onClick = [this] { if (onReceiverMaintenance) onReceiverMaintenance(); };
@@ -384,7 +404,12 @@ void LogPanel::resized()
     fullRestoreBtn_.setBounds(x + btnW + gap, y, w - btnW - gap, rowH);
     y += rowH + gap;
 
+#if JUCE_WINDOWS
+    clearPluginCacheBtn_.setBounds(x, y, btnW, rowH);
+    recoveryBtn_.setBounds(x + btnW + gap, y, w - btnW - gap, rowH);
+#else
     clearPluginCacheBtn_.setBounds(x, y, w, rowH);
+#endif
     y += rowH + gap;
 
     clearPresetsBtn_.setBounds(x, y, w, rowH);

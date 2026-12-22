@@ -93,7 +93,9 @@ void pluginChain(const juce::StringArray& pluginNames, int activeSlot, const juc
     }
 
     juce::String slotStr;
-    if (activeSlot == 5)
+    if (activeSlot < 0 || activeSlot > 5)
+        slotStr = "none";
+    else if (activeSlot == 5)
         slotStr = "Auto";
     else {
         char slotLabel = static_cast<char>('A' + juce::jlimit(0, 4, activeSlot));

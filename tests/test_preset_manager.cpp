@@ -7,6 +7,7 @@
 #include <thread>
 
 #include "UI/PresetManager.h"
+#include "Control/SettingsAutosaver.h"
 #include "Audio/PluginDiscovery.h"
 #include "Audio/PresetPluginResolution.h"
 #include "UI/PresetSlotBar.h"
@@ -1495,6 +1496,73 @@ TEST_F(PresetManagerPortableTest, TransactionalPresetLoadFailureKeepsSettingsAnd
     auto* current = engine.getVSTChain().getPluginSlot(0);
     ASSERT_NE(current, nullptr);
     EXPECT_EQ(current->type, PluginSlot::Type::BuiltinFilter);
+#endif
+}
+
+TEST_F(PresetManagerPortableTest, TemporaryRecoveryPreservesSlotsAndStartupChain) {
+#if ! JUCE_WINDOWS
+    GTEST_SKIP() << "Deterministic JUCE message-queue pumping is Windows-only";
+#else
+    juce::MessageManager::getInstance();
+    AudioEngine engine;
+    auto& chain = engine.getVSTChain();
+    chain.prepareToPlay(48000.0, 512);
+    ASSERT_TRUE(chain.addBuiltinProcessor(PluginSlot::Type::BuiltinFilter).success);
+    engine.setInputGain(0.25f);
+    PresetManager manager(engine);
+    manager.setActiveSlot(0);
+    std::atomic<bool> loading{false}, partial{false};
+    SettingsAutosaver autosaver(manager, engine, loading, partial);
+    ASSERT_TRUE(autosaver.saveNow());
+    const auto slot = PresetManager::getSlotFile(0);
+    const auto settings = PresetManager::getAutoSaveFile();
+    const auto beforeSlot = slot.loadFileAsString();
+    const auto beforeSettings = settings.loadFileAsString();
+    ASSERT_TRUE(beforeSlot.isNotEmpty() && beforeSettings.isNotEmpty());
+
+    PresetManager::RecoveryPlan offered;
+    manager.onRecoveryAvailable = [&](PresetManager::RecoveryPlan plan) { offered = std::move(plan); };
+    const juce::String target = R"({
+        "version":4, "activeSlot":1, "inputGain":0.75, "outputMuted":true,
+        "plugins":[
+            {"type":"vst","name":"Missing A","path":"C:/DirectPipe-Test-Missing/a.vst3"},
+            {"type":"builtin_auto_gain","name":"Auto Gain","bypassed":true},
+            {"type":"vst","name":"Missing B","path":"C:/DirectPipe-Test-Missing/b.vst3"},
+            {"type":"builtin_filter","name":"Filter"}
+        ]})";
+    bool committed = false;
+    bool failed = false;
+    manager.importFromJSONTransactionalAsync(target, [&] { committed = true; return true; },
+        nullptr, [&](bool ok) { failed = !ok; });
+    ASSERT_TRUE(failed);
+    EXPECT_FALSE(committed);
+    ASSERT_EQ(2, offered.problems.size());
+    EXPECT_TRUE(offered.problems[0].contains("Missing A"));
+    EXPECT_TRUE(offered.problems[1].contains("Missing B"));
+    ASSERT_EQ(2u, offered.available.size());
+    EXPECT_TRUE(offered.available.front().bypassed);
+    EXPECT_EQ(0, manager.getActiveSlot());
+    EXPECT_FALSE(manager.isTemporaryChain());
+    EXPECT_EQ(1, chain.getPluginCount());
+
+    std::atomic<bool> done{false};
+    manager.loadTemporaryChain(std::move(offered), [&](bool ok) { partial = ok; done = true; });
+    ASSERT_TRUE(pumpMessagesUntil(done));
+    ASSERT_TRUE(partial.load());
+    EXPECT_TRUE(manager.isTemporaryChain());
+    EXPECT_EQ(-1, manager.getActiveSlot());
+    EXPECT_FLOAT_EQ(0.25f, engine.getInputGain());
+    EXPECT_FALSE(engine.isOutputManuallyMuted());
+    ASSERT_EQ(2, chain.getPluginCount());
+    EXPECT_EQ(PluginSlot::Type::BuiltinAutoGain, chain.getPluginSlot(0)->type);
+    EXPECT_EQ(PluginSlot::Type::BuiltinFilter, chain.getPluginSlot(1)->type);
+    EXPECT_TRUE(autosaver.saveNow());
+    EXPECT_TRUE(autosaver.flushForShutdown());
+    EXPECT_EQ(beforeSlot, slot.loadFileAsString());
+    EXPECT_EQ(beforeSettings, settings.loadFileAsString());
+    EXPECT_TRUE(manager.loadSlot(0));
+    EXPECT_FALSE(manager.isTemporaryChain());
+    EXPECT_EQ(1, chain.getPluginCount());
 #endif
 }
 

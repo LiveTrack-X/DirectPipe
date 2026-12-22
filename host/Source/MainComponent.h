@@ -64,6 +64,8 @@ public:
 
     /** @brief Refresh all UI components to match engine state. */
     void refreshUI();
+    void offerTemporaryChain(PresetManager::RecoveryPlan plan);
+    bool recoveryPromptOpen_ = false;
 
     /** @brief Get the state broadcaster (for tray tooltip etc.). */
     StateBroadcaster& getBroadcaster() { return broadcaster_; }

@@ -1,6 +1,6 @@
 # Building DirectPipe / 빌드 가이드
 
-> **DirectPipe 4.5.4** · [검증 기록 / Release checks](RELEASE_4_5_4.md)
+> **미출시 / Unreleased** · **DirectPipe 4.5.5** · [개발 현황 / Development status](RELEASE_4_5_5.md)
 > Historical v4.3.0 release results below are separate from [4.4.0 validation](MULTI_RECEIVER_4_4_0.md). / 아래 v4.3.0 검증 수치는 당시 기록이며 현재 소스의 검증과 구분합니다.
 
 > [4.5.4 릴리스 빌드](https://github.com/LiveTrack-X/DirectPipe/actions/runs/49120908388)는 Windows·macOS·Linux와 Stream Deck 패키지를 생성했습니다. 정확한 배포 소스를 빌드하려면 `v4.5.4` 태그를 사용하세요. 이후 `main`에는 문서와 주석 변경이 포함됩니다.
@@ -172,7 +172,11 @@ Note: `JUCE_DISPLAY_SPLASH_SCREEN=0` is set in CMakeLists.txt (GPL v3 license). 
 ## Output Files / 빌드 결과물
 
 ### Windows
+The recovery helper uses the Windows .NET Framework C# compiler (`Framework64\v4.0.30319\csc.exe`).
+Run `./tests/test_windows_recovery.ps1 -Candidate build/host/DirectPipe_artefacts/Release/DirectPipe.exe -Desktop` in PowerShell for an isolated launch test. Omit `-Desktop` on headless runners.
+
 ```
+build/host/DirectPipe_artefacts/Release/DirectPipe Recovery.exe                 Recovery helper
 build/host/DirectPipe_artefacts/Release/DirectPipe.exe                          Host application
 build/plugins/receiver/DirectPipeReceiver_artefacts/Release/VST/*.dll           Receiver VST2
 build/plugins/receiver/DirectPipeReceiver_artefacts/Release/VST3/*.vst3         Receiver VST3
@@ -414,9 +418,14 @@ bash tools/pre-release-test.sh --skip-api
 
 ### 빌드 매트릭스 / Build Matrix
 
+Release staging extracts `DirectPipe-Recovery.exe` from the finished Windows ZIP
+(entry `DirectPipe Recovery.exe`) before generating `checksums.sha256`. Local
+candidate verification expects the standalone file beside the ZIP and compares
+their recovery binaries byte for byte.
+
 | 플랫폼 / Platform | Runner | 결과물 / Output | 포함 내용 / Includes |
 |---|---|---|---|
-| Windows | `windows-latest` | `DirectPipe-{tag}-Windows.zip` | DirectPipe.exe + Receiver VST2(.dll) + VST3(.vst3) |
+| Windows | `windows-latest` | `DirectPipe-{tag}-Windows.zip` | DirectPipe.exe + DirectPipe Recovery.exe + Receiver VST2(.dll) + VST3(.vst3) |
 | macOS | `macos-15` (universal arm64 + x86_64, minimum 10.15) | `DirectPipe-{tag}-macOS.dmg` | DirectPipe.app + Receiver VST2(.vst) + VST3(.vst3) + AU(.component) |
 | Linux | `ubuntu-24.04` | `DirectPipe-{tag}-Linux.tar.gz` | DirectPipe + Receiver VST2(.so) + VST3(.vst3) |
 | Stream Deck | `ubuntu-latest` | `com.directpipe.directpipe.streamDeckPlugin` | Node.js 24, npm ci + test + esbuild + validate + streamdeck pack |

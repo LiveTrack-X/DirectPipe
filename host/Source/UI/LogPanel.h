@@ -121,6 +121,7 @@ private:
     juce::TextButton clearPluginCacheBtn_{"Clear Plugin Cache"};
     juce::TextButton clearPresetsBtn_{"Clear All Presets"};
     juce::TextButton resetSettingsBtn_{"Factory Reset"};
+    juce::TextButton recoveryBtn_{"Recovery..."};
     juce::TextButton updateReceiverBtn_{"Update Receiver..."};
 
     // In-memory log history

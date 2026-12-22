@@ -4,7 +4,7 @@
 >
 > A reverse-engineered specification documenting the detailed behavior of all currently implemented features. For usage see [User Guide](USER_GUIDE.md), for architecture overview see [Architecture](ARCHITECTURE.md).
 
-> DirectPipe 4.5.4의 동작과 호환 범위는 [검증 기록](RELEASE_4_5_4.md)을 참조하세요.
+> **미출시 / Unreleased** · DirectPipe 4.5.5 · [개발 현황 / Development status](RELEASE_4_5_5.md)
 >
 > See the [4.5.4 release checks](RELEASE_4_5_4.md) for tested behavior and compatibility limits.
 
@@ -21,7 +21,7 @@ DAW 없이, 설치 없이, 마이크에 VST 이펙트를 거는 가장 가벼운
 The lightest way to apply VST effects to a microphone — no DAW, no installation (Windows / macOS / Linux)
 
 ### 버전 / Version
-4.5.4 · [검증 기록 / Verification](RELEASE_4_5_4.md)
+4.5.5 · [미출시 / Unreleased](RELEASE_4_5_5.md)
 
 ### 개발 배경 / Background
 - DAW(Reaper, Ableton 등)를 마이크 이펙트 용도로 구동하는 것은 자원 낭비 / Running a DAW (Reaper, Ableton, etc.) just for mic effects is a waste of resources

@@ -1199,6 +1199,14 @@ TEST_F(VSTChainTest, AsyncReplacementFailureKeepsExistingChain) {
     std::atomic<bool> succeeded{true};
     std::vector<VSTChain::PluginLoadRequest> requests;
     requests.push_back(std::move(missing));
+    VSTChain::PluginLoadRequest available;
+    available.name = "Auto Gain";
+    available.builtinType = PluginSlot::Type::BuiltinAutoGain;
+    requests.push_back(std::move(available));
+    VSTChain::RecoveryPlan offered;
+    chain_->onPartialPreparation = [&](VSTChain::RecoveryPlan plan) {
+        offered = std::move(plan);
+    };
     chain_->replaceChainAsync(
         std::move(requests),
         [&](bool ok) {
@@ -1223,6 +1231,10 @@ TEST_F(VSTChainTest, AsyncReplacementFailureKeepsExistingChain) {
 
     ASSERT_TRUE(completed.load(std::memory_order_acquire));
     EXPECT_FALSE(succeeded.load(std::memory_order_acquire));
+    ASSERT_EQ(1, offered.problems.size());
+    EXPECT_TRUE(offered.problems[0].contains("Definitely Missing VST"));
+    ASSERT_EQ(1u, offered.available.size());
+    EXPECT_EQ(PluginSlot::Type::BuiltinAutoGain, offered.available[0].builtinType);
     ASSERT_EQ(chain_->getPluginCount(), 1);
     auto* slot = chain_->getPluginSlot(0);
     ASSERT_NE(slot, nullptr);

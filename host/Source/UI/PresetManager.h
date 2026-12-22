@@ -101,7 +101,7 @@ public:
     /**
      * @brief Import settings from JSON string.
      */
-    bool importFromJSON(const juce::String& json);
+    bool importFromJSON(const juce::String& json, VSTChain::RecoveryPlan* recovery = nullptr);
 
     /** Load an interactive preset without replacing the live chain until every
      *  target processor is ready. */
@@ -135,13 +135,13 @@ public:
      * @param slotIndex 0..4 (A..E), or 5 (Auto).
      * @return true if slot existed and loaded successfully.
      */
-    bool loadSlot(int slotIndex);
+    bool loadSlot(int slotIndex, VSTChain::RecoveryPlan* recovery = nullptr);
 
     /** @brief Export only the VST chain as JSON. */
     juce::String exportChainToJSON();
 
     /** @brief Import only the VST chain from JSON (preserves audio/output settings). */
-    bool importChainFromJSON(const juce::String& json);
+    bool importChainFromJSON(const juce::String& json, VSTChain::RecoveryPlan* recovery = nullptr);
 
     /**
      * @brief Load a slot through same-chain restore, a preload hit, or BG preparation.
@@ -262,6 +262,12 @@ public:
     /** @brief Get the preload cache (for shutdown cleanup). */
     PluginPreloadCache& getPreloadCache() { return preloadCache_; }
 
+    using RecoveryPlan = VSTChain::RecoveryPlan;
+
+    std::function<void(RecoveryPlan)> onRecoveryAvailable;
+    void loadTemporaryChain(RecoveryPlan plan, std::function<void(bool)> onComplete);
+    bool isTemporaryChain() const { return temporaryChain_; }
+
     /** Optional hook for exporting app-level settings not owned by PresetManager. */
     std::function<void(juce::DynamicObject& root)> onExportAppSettings;
 
@@ -310,7 +316,9 @@ private:
     static std::vector<TargetPlugin> parseTargetPlugins(const juce::Array<juce::var>* pluginsArray);
     static bool isStructurallyValidPresetRoot(juce::DynamicObject* root);
     static std::vector<TargetPlugin> parseSlotFile(int slotIndex);
-    static bool resolveTargets(std::vector<TargetPlugin>& targets, VSTChain& chain, bool synchronous = false);
+    bool resolveForLoad(std::vector<TargetPlugin>& targets);
+    static bool resolveTargets(std::vector<TargetPlugin>& targets, VSTChain& chain,
+                               bool synchronous = false, juce::StringArray* problems = nullptr);
     static bool isSameChain(const std::vector<TargetPlugin>& targets, VSTChain& chain);
     static bool loadedChainMatchesTargets(const std::vector<TargetPlugin>& targets,
                                           VSTChain& chain,
@@ -333,6 +341,7 @@ private:
     static void applyFastPath(const std::vector<TargetPlugin>& targets, VSTChain& chain);
 
     AudioEngine& engine_;
+    bool temporaryChain_ = false;
     int activeSlot_ = -1;
     void setActiveSlotInternal(int slotIndex, const char* reason);
 

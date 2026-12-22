@@ -804,6 +804,77 @@ TEST_F(SettingsAutosaverTest, LoadFromFileMarksPartialLoadWhenPresetChainIncompl
     EXPECT_EQ(engine_->getVSTChain().getPluginCount(), 0);
 }
 
+TEST_F(SettingsAutosaverTest, MissingPluginDoesNotAdoptOrOverwriteHealthySlot) {
+    const auto settings = getAutoSaveFile();
+    const auto slot = PresetManager::getSlotFile(0);
+    const auto good = settings.getSiblingFile("settings.last-good.dppreset");
+    ASSERT_TRUE(settings.replaceWithText(R"({"version":4,"activeSlot":0,"outputMuted":false,"plugins":[
+        {"type":"vst","name":"Missing A","path":"C:/DirectPipe-Test-Missing/a.vst3"},
+        {"type":"builtin_filter","name":"Filter"}]})"));
+    ASSERT_TRUE(slot.replaceWithText(R"({"version":4,"plugins":[{"type":"builtin_filter","name":"Filter"}]})"));
+    ASSERT_TRUE(good.replaceWithText("previous snapshot"));
+    const auto original = settings.loadFileAsString();
+    const auto before = slot.loadFileAsString();
+    presetMgr_->refreshSlotOccupancy();
+    autosaver_->loadFromFile();
+    EXPECT_TRUE(partialLoad_);
+    EXPECT_TRUE(engine_->isOutputManuallyMuted());
+    EXPECT_EQ(-1, presetMgr_->getActiveSlot());
+    EXPECT_EQ(0, engine_->getVSTChain().getPluginCount());
+    autosaver_->markDirty();
+    for (int i = 0; i < 90; ++i) autosaver_->tick();
+    EXPECT_TRUE(autosaver_->flushForShutdown());
+    EXPECT_EQ(original, settings.loadFileAsString());
+    EXPECT_EQ(before, slot.loadFileAsString());
+    EXPECT_EQ(juce::String("previous snapshot"), good.loadFileAsString());
+    ASSERT_TRUE(presetMgr_->loadSlot(0));
+    partialLoad_ = false;
+    EXPECT_TRUE(autosaver_->saveNow());
+    EXPECT_FALSE(settings.loadFileAsString().contains("Missing A"));
+}
+
+TEST_F(SettingsAutosaverTest, RestoredSettingsDoNotOverwriteReferencedSlot) {
+    const auto file = getAutoSaveFile();
+    const auto slot = PresetManager::getSlotFile(0);
+    ASSERT_TRUE(file.replaceWithText(R"({"version":4,"activeSlot":0,"plugins":[],"outputMuted":true})"));
+    ASSERT_TRUE(slot.replaceWithText(R"({"version":4,"plugins":[{"type":"builtin_filter","name":"Filter"}]})"));
+    const auto before = slot.loadFileAsString();
+    presetMgr_->refreshSlotOccupancy();
+    const auto marker = file.getSiblingFile("settings.restored.sha256");
+    ASSERT_TRUE(marker.replaceWithText(juce::SHA256(file).toHexString().toUpperCase()));
+    autosaver_->loadFromFile();
+    EXPECT_FALSE(partialLoad_);
+    EXPECT_EQ(-1, presetMgr_->getActiveSlot());
+    EXPECT_EQ(0, engine_->getVSTChain().getPluginCount());
+    ASSERT_TRUE(autosaver_->flushForShutdown());
+    EXPECT_EQ(before, slot.loadFileAsString());
+    ASSERT_TRUE(SettingsAutosaver::deleteShutdownRecoveryFiles());
+    EXPECT_FALSE(marker.existsAsFile());
+}
+
+TEST_F(SettingsAutosaverTest, InvalidStartupFamilyCannotBeOverwrittenOnExit) {
+    auto file = getAutoSaveFile();
+    ASSERT_TRUE(file.replaceWithText("{invalid"));
+    autosaver_->loadFromFile();
+    EXPECT_TRUE(partialLoad_);
+    EXPECT_TRUE(engine_->isOutputManuallyMuted());
+    EXPECT_TRUE(autosaver_->flushForShutdown());
+    EXPECT_EQ(juce::String("{invalid"), file.loadFileAsString());
+}
+
+TEST_F(SettingsAutosaverTest, WorkingSnapshotSurvivesAutosavesUntilReset) {
+    const auto file = getAutoSaveFile();
+    const auto good = file.getSiblingFile("settings.last-good.dppreset");
+    ASSERT_TRUE(file.replaceWithText(R"({"version":4,"plugins":[],"outputMuted":true})"));
+    auto before = file.loadFileAsString();
+    autosaver_->loadFromFile();
+    EXPECT_FALSE(partialLoad_);
+    ASSERT_TRUE(autosaver_->saveNow());
+    EXPECT_EQ(before, good.loadFileAsString());
+    ASSERT_TRUE(SettingsAutosaver::deleteShutdownRecoveryFiles());
+    EXPECT_FALSE(good.existsAsFile());
+}
+
 TEST_F(SettingsAutosaverTest, StartupGuardRestoresMuteWhenNoSettingsFile) {
     auto file = getAutoSaveFile();
     file.deleteFile();

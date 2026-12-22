@@ -628,6 +628,16 @@ protected:
     juce::String lastInstallerOutput;
 };
 
+TEST_F(UpdateScriptTest, AlreadyExitedHostDoesNotFailTheWaitStage)
+{
+    // Windows process IDs are multiples of four. This PID cannot be live.
+    const auto wait = directpipe::update_detail::buildWindowsUpdateWaitScript(
+        2147483647UL, 1000, testDir_.getChildFile("wait.json").getFullPathName());
+    const auto result = runInstallScript(wait, testDir_.getChildFile("wait.bat"));
+    ASSERT_TRUE(result.started && result.finished);
+    EXPECT_EQ(0, result.exitCode) << result.output;
+}
+
 TEST_F(UpdateStartupScriptTest, ActualDesktopLaunchAcknowledgementRemovesOnlyManagedBackups)
 {
     const auto manual = testDir_.getChildFile("DirectPipe-4.0.0.manual-backup.exe");
@@ -639,6 +649,7 @@ TEST_F(UpdateStartupScriptTest, ActualDesktopLaunchAcknowledgementRemovesOnlyMan
     const auto ack = juce::JSON::parse(juce::File(spec.startupAckFilePath));
     EXPECT_EQ(spec.startupAttemptId, ack["attemptId"].toString());
     const auto receipt = juce::JSON::parse(juce::File(spec.resultFilePath));
+    EXPECT_EQ(spec.startupAckTimeoutMs, static_cast<int>(receipt["startupAckTimeoutMs"]));
     EXPECT_TRUE(static_cast<bool>(receipt["success"]));
     EXPECT_TRUE(static_cast<bool>(receipt["filesCommitted"]));
     EXPECT_TRUE(static_cast<bool>(receipt["startupReady"]));

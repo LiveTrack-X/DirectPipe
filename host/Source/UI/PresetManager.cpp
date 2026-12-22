@@ -281,6 +281,7 @@ void PresetManager::setActiveSlotInternal(int slotIndex, const char* reason)
 {
     const int previous = activeSlot_;
     activeSlot_ = slotIndex;
+    temporaryChain_ = false;
 
     if (previous != activeSlot_) {
         juce::String message = "[PRESET] Active slot changed: "
@@ -314,13 +315,16 @@ bool PresetManager::savePreset(const juce::File& file)
 bool PresetManager::loadPreset(const juce::File& file)
 {
     auto json = loadPresetJSONWithBackupFallback(file);
-    if (json.isEmpty()) return false;
+    if (json.isEmpty()) {
+        juce::Logger::writeToLog("[PRESET] No readable, valid preset: " + file.getFileName());
+        return false;
+    }
 
     bool ok = importFromJSON(json);
     if (ok)
         juce::Logger::writeToLog("[PRESET] Loaded: " + file.getFileName());
     else
-        juce::Logger::writeToLog("[PRESET] Failed to parse: " + file.getFileName());
+        juce::Logger::writeToLog("[PRESET] Could not apply preset settings or plug-in chain: " + file.getFileName());
     return ok;
 }
 
@@ -576,7 +580,7 @@ juce::String PresetManager::loadPresetJSONWithBackupFallback(
     return restore(legacyBackup, "legacy backup");
 }
 
-bool PresetManager::importFromJSON(const juce::String& json)
+bool PresetManager::importFromJSON(const juce::String& json, VSTChain::RecoveryPlan* recovery)
 {
     auto parsed = juce::JSON::parse(json);
     if (!parsed.isObject()) return false;
@@ -925,7 +929,7 @@ bool PresetManager::importFromJSON(const juce::String& json)
             auto chainRoot = std::make_unique<juce::DynamicObject>();
             chainRoot->setProperty("plugins", root->getProperty("plugins"));
             auto chainJson = juce::JSON::toString(juce::var(chainRoot.release()), false);
-            if (!importChainFromJSON(chainJson)) {
+            if (!importChainFromJSON(chainJson, recovery)) {
                 ok = false;
                 juce::Logger::writeToLog("[PRESET] Plugin chain import incomplete");
             }
@@ -948,7 +952,7 @@ bool PresetManager::importFromJSON(const juce::String& json)
                 router.setVolume(OutputRouter::Output::Main,
                                  static_cast<float>((double)outputs->getProperty("outputVolume")));
             if (outputs->hasProperty("monitorEnabled")) {
-                bool monEnabled = static_cast<bool>(outputs->getProperty("monitorEnabled"));
+                bool monEnabled = (!recovery || ok) && static_cast<bool>(outputs->getProperty("monitorEnabled"));
                 router.setEnabled(OutputRouter::Output::Monitor, monEnabled);
                 engine_.setMonitorEnabled(monEnabled);
             }
@@ -979,11 +983,11 @@ bool PresetManager::importFromJSON(const juce::String& json)
 
     // IPC output
     if (root->hasProperty("ipcEnabled"))
-        engine_.setIpcEnabled(static_cast<bool>(root->getProperty("ipcEnabled")));
+        engine_.setIpcEnabled((!recovery || ok) && static_cast<bool>(root->getProperty("ipcEnabled")));
 
     // Output mute state
     if (root->hasProperty("outputMuted"))
-        engine_.setOutputMuted(static_cast<bool>(root->getProperty("outputMuted")));
+        engine_.setOutputMuted((recovery && !ok) || static_cast<bool>(root->getProperty("outputMuted")));
 
     engine_.rememberRestoredDeviceTargets(
         restoredDeviceType,
@@ -1052,7 +1056,7 @@ void PresetManager::importFromJSONTransactionalAsync(
         auto* plugins = root->getProperty("plugins").getArray();
         targets = parseTargetPlugins(plugins);
         if (!plugins || targets.size() != static_cast<size_t>(plugins->size())
-            || !resolveTargets(targets, engine_.getVSTChain())) {
+            || !resolveForLoad(targets)) {
             if (onComplete)
                 onComplete(false);
             return;
@@ -1315,7 +1319,46 @@ std::vector<PresetManager::TargetPlugin> PresetManager::parseTargetPlugins(
     return targets;
 }
 
-bool PresetManager::resolveTargets(std::vector<TargetPlugin>& targets, VSTChain& chain, bool synchronous)
+bool PresetManager::resolveForLoad(std::vector<TargetPlugin>& targets)
+{
+    auto& chain = engine_.getVSTChain();
+    if (!onRecoveryAvailable)
+        return resolveTargets(targets, chain);
+
+    RecoveryPlan plan;
+    if (resolveTargets(targets, chain, false, &plan.problems))
+        return true;
+
+    plan.available = buildLoadRequests(std::move(targets));
+    onRecoveryAvailable(std::move(plan));
+    return false;
+}
+
+void PresetManager::loadTemporaryChain(RecoveryPlan plan, std::function<void(bool)> onComplete)
+{
+    auto& chain = engine_.getVSTChain();
+    if (plan.available.empty() || plan.problems.isEmpty() || !chain.isStable()) {
+        if (onComplete) onComplete(false);
+        return;
+    }
+
+    suppressPreload_ = true;
+    preloadCache_.requestCancel();
+    chain.replaceChainAsync(std::move(plan.available),
+        [this, alive = alive_, onComplete = std::move(onComplete)](bool swapped) {
+            if (!alive->load()) return;
+            if (swapped) {
+                setActiveSlotInternal(-1, "temporary recovery");
+                temporaryChain_ = true;
+            }
+            suppressPreload_ = false;
+            if (onComplete) onComplete(swapped);
+        },
+        [this] { preloadCache_.joinPreloadThread(); });
+}
+
+bool PresetManager::resolveTargets(std::vector<TargetPlugin>& targets, VSTChain& chain,
+                                   bool synchronous, juce::StringArray* problems)
 {
     if (std::none_of(targets.begin(), targets.end(), [](const TargetPlugin& target) {
             return target.type == PluginSlot::Type::VST;
@@ -1326,7 +1369,9 @@ bool PresetManager::resolveTargets(std::vector<TargetPlugin>& targets, VSTChain&
         if (const auto* slot = chain.getPluginSlot(i); slot && slot->type == PluginSlot::Type::VST)
             known.add(slot->desc);
 
-    for (auto& target : targets) {
+    std::vector<size_t> unavailable;
+    for (size_t index = 0; index < targets.size(); ++index) {
+        auto& target = targets[index];
         if (target.type != PluginSlot::Type::VST) continue;
         auto resolved = preset_plugin::resolve(target.hasDesc ? &target.desc : nullptr, target.path, target.name, known);
         // A legacy path alone cannot identify a relocated plugin. Only inspect
@@ -1350,7 +1395,10 @@ bool PresetManager::resolveTargets(std::vector<TargetPlugin>& targets, VSTChain&
                         format->findAllTypesForFile(found, target.path);
             } catch (...) {
                 juce::Logger::writeToLog("[PRESET] Failed to inspect " + target.path);
-                return false;
+                if (!problems) return false;
+                problems->add(target.name.substring(0, 120) + " - plug-in inspection failed");
+                unavailable.push_back(index);
+                continue;
             }
             for (const auto* type : found) {
                 if (target.name.isNotEmpty() && target.name != type->name) continue;
@@ -1364,15 +1412,26 @@ bool PresetManager::resolveTargets(std::vector<TargetPlugin>& targets, VSTChain&
         if (!resolved) {
             const auto error = "Cannot identify the saved plugin at " + target.path + ". Scan its installed location and retry.";
             juce::Logger::writeToLog("[PRESET] " + target.name + ": " + error);
-            if (chain.onPluginLoadFailed) chain.onPluginLoadFailed(target.name, error);
-            return false;
+            if (!problems) {
+                if (chain.onPluginLoadFailed) chain.onPluginLoadFailed(target.name, error);
+                return false;
+            }
+            const bool missing = juce::File::isAbsolutePath(target.path)
+                && !juce::File(target.path).exists();
+            const auto label = target.name.isEmpty() ? target.path : target.name;
+            problems->add(label.replaceCharacters("\r\n", "  ").substring(0, 120)
+                + (missing ? " - file missing" : " - no unique plug-in match"));
+            unavailable.push_back(index);
+            continue;
         }
         target.desc = *resolved;
         target.hasDesc = true;
         target.path = resolved->fileOrIdentifier;
         target.name = resolved->name;
     }
-    return true;
+    for (auto i = unavailable.rbegin(); i != unavailable.rend(); ++i)
+        targets.erase(targets.begin() + static_cast<std::ptrdiff_t>(*i));
+    return unavailable.empty();
 }
 
 std::vector<VSTChain::PluginLoadRequest> PresetManager::buildLoadRequests(
@@ -1584,7 +1643,7 @@ juce::String PresetManager::exportChainToJSON()
     return juce::JSON::toString(juce::var(root.release()), true);
 }
 
-bool PresetManager::importChainFromJSON(const juce::String& json)
+bool PresetManager::importChainFromJSON(const juce::String& json, VSTChain::RecoveryPlan* recovery)
 {
     auto parsed = juce::JSON::parse(json);
     if (!parsed.isObject()) return false;
@@ -1602,11 +1661,15 @@ bool PresetManager::importChainFromJSON(const juce::String& json)
         return false;
     }
 
-    if (!resolveTargets(targets, chain, true)) return false;
+    if (!resolveTargets(targets, chain, true, recovery ? &recovery->problems : nullptr)) {
+        if (recovery && !recovery->problems.isEmpty())
+            recovery->available = buildLoadRequests(std::move(targets));
+        return false;
+    }
 
     if (isSameChain(targets, chain)) {
         applyFastPath(targets, chain);
-    } else if (!chain.replaceChainSync(buildLoadRequests(targets))) {
+    } else if (!chain.replaceChainSync(buildLoadRequests(targets), recovery)) {
         return false;
     }
 
@@ -1744,7 +1807,7 @@ bool PresetManager::saveSlot(int slotIndex)
     return ok;
 }
 
-bool PresetManager::loadSlot(int slotIndex)
+bool PresetManager::loadSlot(int slotIndex, VSTChain::RecoveryPlan* recovery)
 {
     if (slotIndex < 0 || slotIndex >= kNumSlots) return false;
     juce::Logger::writeToLog("[PRESET] Loading slot " + juce::String::charToString(slotLabel(slotIndex)));
@@ -1753,7 +1816,7 @@ bool PresetManager::loadSlot(int slotIndex)
     auto json = loadPresetJSONWithBackupFallback(file, true);
     if (json.isEmpty()) return false;
 
-    bool ok = importChainFromJSON(json);
+    bool ok = importChainFromJSON(json, recovery);
     if (ok) {
         setActiveSlotInternal(slotIndex, "loadSlot");
         // Read slot name from file
@@ -1821,7 +1884,7 @@ void PresetManager::loadSlotAsync(int slotIndex, std::function<void(bool)> onCom
         return;
     }
 
-    if (!resolveTargets(targets, chain)) {
+    if (!resolveForLoad(targets)) {
         if (onComplete) onComplete(false);
         return;
     }
@@ -2363,7 +2426,7 @@ void PresetManager::applyActiveSlotTransactionAsync(
 
     auto targets = parseTargetPlugins(plugins);
     if (targets.size() != static_cast<size_t>(plugins->size())
-        || !resolveTargets(targets, engine_.getVSTChain())) {
+        || !resolveForLoad(targets)) {
         if (onComplete)
             onComplete(false);
         return;

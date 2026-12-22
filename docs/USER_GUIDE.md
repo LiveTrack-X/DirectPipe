@@ -1,6 +1,6 @@
 # DirectPipe User Guide / 사용자 가이드
 
-> **Guide Version 4.5.4 / 4.5.4 사용 가이드** · [4.5.4 verification / 검증 기록](RELEASE_4_5_4.md) · [Releases / 릴리스](https://github.com/LiveTrack-X/DirectPipe/releases)
+> **미출시 / Unreleased** · **Guide Version 4.5.5 / 4.5.5 사용 가이드** · [4.5.5 status / 개발 현황](RELEASE_4_5_5.md) · [Releases / 릴리스](https://github.com/LiveTrack-X/DirectPipe/releases)
 > [업데이트 방법 / Update instructions](#인앱-업데이트--in-app-update) · [플랫폼 가이드 / Platform guide](PLATFORM_GUIDE.md)
 
 ## 시작하기 / Getting Started
@@ -1333,6 +1333,20 @@ View all app events (audio engine, plugins, WebSocket, HTTP, etc.) in real-time.
 | **Clear All Presets** | 퀵 슬롯 A~E + Auto 슬롯 + 사용자 프리셋 전체 삭제, 현재 체인/슬롯 이름/프리로드 캐시도 클리어 / Delete all quick slots (A-E + Auto) + user presets, clears active chain, slot names, and preload cache |
 | **Update Receiver...** (Windows) | 기존 설치 경로·버전 확인 후 공개판으로 갱신. 사용자 폴더 선택, 사용 중이면 Retry/Later / Review installed paths/versions and update from a public release; custom folder selection and Retry/Later for files in use |
 | **Factory Reset** | 설정, 컨트롤, 프리셋(A–E와 Auto 포함), 플러그인 캐시, 검색 폴더 변경 사항(4.5.4), 녹음 설정과 관련 백업을 지웁니다. 기본 녹음 폴더의 WAV 파일은 유지합니다. / Remove settings, controls, presets (including A–E and Auto), plugin cache, scan folder overrides (4.5.4), recording configuration and associated backups. WAV files in the default recording folder are kept. |
+
+**Windows 시작 복구 / Windows startup recovery (4.5.5 개발 빌드 / development build)**
+
+AppData를 삭제하지 마세요. **Settings → Recovery...** 또는 본체 옆의 **DirectPipe Recovery.exe**를 열어 누락된 플러그인과 설정 사본을 확인하세요. **Start Without Plug-ins (Muted)**는 기존 설정을 유지하고 별도 폴더에서 음소거 상태로 시작합니다.
+
+설정이나 프로그램을 복구하려면 먼저 트레이에서 본체를 종료하세요. **Restore Selected Settings**는 시작 설정만 복원합니다. 기존 설정은 표시된 `.previous` 파일에 남으며 일반 `.bak`는 자동 저장으로 바뀔 수 있습니다. **Repair DirectPipe Only**는 최신 공개 버전으로 본체만 교체합니다. 버전을 확인한 뒤 진행하세요. 복구 후 **Start DirectPipe**를 누르면 앱이 실행됩니다. 저장된 슬롯을 덮어쓰지 않도록 복원한 체인은 슬롯 선택 없이 시작합니다.
+
+Keep AppData intact. Open **Settings → Recovery...** or run **DirectPipe Recovery.exe** beside the host. Try a muted, isolated session first. Quit the host before restoring settings or repairing the executable. Choose **Start DirectPipe** when prompted. See [Windows recovery](WINDOWS_UPDATE_RECOVERY.md) for backup locations and version checks.
+
+**임시 플러그인 복구 / Temporary plug-in recovery (개발 빌드 / development build)**
+
+프리셋이나 활성 슬롯을 불러오거나 전체 백업을 복원할 때 **Plug-ins unavailable** 창에서 문제가 생긴 플러그인과 원인을 확인하세요. 로그에 기록된 경로를 확인하고 설치 폴더를 다시 스캔할 수 있습니다. **Load temporarily**를 누르면 현재 오디오·제어 설정으로 나머지 플러그인만 실행합니다. 방송 전에 음량을 확인하세요. **Save Temp As**로 별도 프리셋을 저장할 수 있습니다. 정상 슬롯을 선택하면 자동 저장이 재개되고, 임시 상태에서 재시작하면 기존 설정으로 돌아갑니다.
+
+If a preset, active slot or full restore cannot load a plug-in, review the names and reasons in **Plug-ins unavailable**. Check the paths in the log and rescan the installed folders. **Load temporarily** runs the remaining processors with your current audio and control settings. Check levels before going live. **Save Temp As** saves a separate preset. Select a working slot to resume autosave, or restart to return to your saved setup.
 
 > **삭제 범위 / Files removed** — **Clear All Presets**와 **Factory Reset**은 설정 폴더의 `Slots/`와 `Presets/` 바로 아래에 있는 모든 파일을 지웁니다. 이 두 폴더에는 녹음 파일이나 별도로 보관할 백업을 두지 마세요.
 >

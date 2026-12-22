@@ -1,0 +1,4 @@
+using System.Reflection;
+[assembly: AssemblyVersion("@PROJECT_VERSION@")]
+[assembly: AssemblyFileVersion("@PROJECT_VERSION@")]
+[assembly: AssemblyInformationalVersion("@PROJECT_VERSION@")]

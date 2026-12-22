@@ -325,8 +325,16 @@ public:
         std::shared_ptr<juce::PluginDescription> pendingDescription;
     };
 
+    struct RecoveryPlan {
+        juce::StringArray problems;
+        std::vector<VSTChain::PluginLoadRequest> available;
+    };
+
+    // A failed preparation never commits a subset. The UI may offer a separate retry.
+    std::function<void(RecoveryPlan)> onPartialPreparation;
+
     /** Stage a synchronous preset load before replacing the current graph. */
-    bool replaceChainSync(std::vector<PluginLoadRequest> requests);
+    bool replaceChainSync(std::vector<PluginLoadRequest> requests, RecoveryPlan* recovery = nullptr);
 
     /**
      * @brief Prepare an entire replacement chain asynchronously, then commit it.

@@ -5,7 +5,13 @@ DirectPipe의 주요 변경 사항을 기록합니다. 이 저장소에서 관�
 
 ---
 
-## Unreleased / 미출시
+## [4.5.5] - Unreleased / 미출시
+
+- Windows 복구 도구에서 플러그인 없이 음소거로 시작하거나 시작 설정과 프로그램을 각각 복구할 수 있습니다.
+- Windows Recovery offers a muted session without plug-ins, startup settings restore and separate host repair.
+
+- Windows updates handle fast host exit and show progress through restart. Startup confirmation allows up to three minutes.
+- Windows 업데이트 중 앱이 빠르게 종료돼도 설치를 이어갑니다. 재시작까지 진행 상황을 표시하고 시작 완료를 최대 3분간 기다립니다.
 
 - Newly built Stream Deck packages require Stream Deck 7.1+ and use its Node.js 24 runtime. On Mac, Stream Deck 7.1 requires macOS 13+.
 - 새 Stream Deck 패키지는 Stream Deck 7.1+와 내장 Node.js 24 런타임을 사용합니다. Mac에서는 macOS 13+가 필요합니다.

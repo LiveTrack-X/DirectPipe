@@ -1,6 +1,8 @@
 # DirectPipe Architecture / 아키텍처
 
-> **DirectPipe 4.5.4** · [검증 기록 / Release checks](RELEASE_4_5_4.md)
+4.5.5 uses JUCE 7.0.12. JUCE 9 evaluation is deferred to 4.6.0.
+
+> **미출시 / Unreleased** · **DirectPipe 4.5.5** · [개발 현황 / Development status](RELEASE_4_5_5.md)
 > Version-specific v4.3.0 results below and [4.4.0 validation](MULTI_RECEIVER_4_4_0.md) are historical. / 아래 이전 버전 수치는 당시 검증 이력이며 현재 변경·검증 범위와 구분합니다.
 
 ## System Overview / 시스템 개요

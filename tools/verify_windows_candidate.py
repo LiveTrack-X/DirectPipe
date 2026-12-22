@@ -17,7 +17,7 @@ with zipfile.ZipFile(archive) as zipped:
     members = [m for m in zipped.infolist() if not m.is_dir()]
     staged = {p.relative_to(stage).as_posix(): p for p in stage.rglob("*") if p.is_file()}
     required = {
-        "DirectPipe.exe", "DirectPipe Receiver.dll",
+        "DirectPipe.exe", "DirectPipe Recovery.exe", "DirectPipe Receiver.dll",
         "DirectPipe Receiver.vst3/Contents/x86_64-win/DirectPipe Receiver.vst3",
         "DirectPipe Receiver.vst3/Contents/Resources/moduleinfo.json",
     }
@@ -28,7 +28,12 @@ with zipfile.ZipFile(archive) as zipped:
         digest = hashlib.sha256(data).hexdigest()
         assert digest == hashlib.sha256(staged[member.filename].read_bytes()).hexdigest()
         digests[member.filename] = digest
-    assert len(identities) == 3
+    assert len(identities) == 4
+    assert {i["path"].replace("\\", "/") for i in identities} == {
+        name for name in required if not name.endswith(".json")
+    }
+    standalone = base / "DirectPipe-Recovery.exe"
+    assert standalone.read_bytes() == zipped.read("DirectPipe Recovery.exe"), "Recovery asset differs from ZIP"
     for identity in identities:
         name = identity["path"].replace("\\", "/")
         data = zipped.read(name)
@@ -45,7 +50,8 @@ with zipfile.ZipFile(archive) as zipped:
 result = {"zip_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
           "file_count": len(members), "pe_amd64": len(identities),
           "payload_matches_staging": True, "payload_sha256": digests,
+          "standalone_recovery_sha256": digests["DirectPipe Recovery.exe"],
           "public_release": False}
 (base / "windows-package-verification.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-print(f"PASS: {archive.name}, 3 AMD64/versioned binaries, {len(members)} exact payload files")
+print(f"PASS: {archive.name}, 4 AMD64/versioned binaries, {len(members)} exact payload files")
 print("SHA256: " + result["zip_sha256"])

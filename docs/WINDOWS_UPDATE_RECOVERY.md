@@ -3,6 +3,30 @@
 Date: 2026-11-12
 The 4.5.0 investigation below describes earlier updater behavior. See the [4.5.2 verification record](RELEASE_4_5_2.md) and the [4.5.4 verification record](RELEASE_4_5_4.md).
 
+## DirectPipe 4.5.5 (unreleased)
+
+Open **Settings → Recovery...** or run **DirectPipe Recovery.exe** beside the host.
+Keep the original configuration folder. Check the displayed profile (Portable or
+AppData) and missing plug-ins before choosing an action. Quit the main app from
+the tray before restoring or repairing.
+
+- **Start Without Plug-ins (Muted)** uses a separate portable copy under
+  `%LOCALAPPDATA%\DirectPipe-Recovery`. Changes there stay in that copy.
+- **Restore Selected Settings** restores startup settings from a local copy.
+  Keep the displayed `.previous` file to undo this change. Normal autosave may
+  rotate `.bak`. The restored chain starts independently of saved slots.
+- **Repair DirectPipe Only** downloads the latest published Windows ZIP and
+  checks its SHA-256 and host version. Review the version before accepting,
+  especially on a development build. Receivers and settings stay in place.
+
+After either restore or repair, choose **Start DirectPipe** to launch the host.
+Check audio devices, mute state and plug-ins before going live. If the host
+cannot open, use the bundled helper or download `DirectPipe-Recovery.exe`
+from the same release. Verify the download against `checksums.sha256`.
+Move it to the original DirectPipe folder before opening it. Running from
+Downloads targets that folder and may select AppData instead of your portable
+profile. For Settings integration use the bundled name `DirectPipe Recovery.exe`.
+
 ## DirectPipe 4.5.4
 
 The Windows host updater uses .NET Framework `ZipFile.ExtractToDirectory` for ZIP staging. This avoids loading an incompatible `Expand-Archive` module through an inherited `PSModulePath`. Extraction still runs under Windows PowerShell. The updater checks for a single `DirectPipe.exe` before replacing the installed host. If extraction fails, the installed executable stays in place. Check the `extract` stage in the update log.
@@ -98,7 +122,7 @@ checks write/flush/close and commits atomically without replacing an existing
 acknowledgement; valid long destination paths do not gain a second long basename.
 The installer checks token, version, executable path,
 the acknowledging PID's actual image, candidate hash and a 500 ms liveness
-interval. The default acknowledgement wait is 60 seconds. It durably saves
+interval. The installed updater controls the wait. The 4.5.5 updater allows 180 seconds for startup acknowledgement and 60 seconds for host exit. It durably saves
 ready evidence before any backup deletion, validates captured backup hashes,
 then deletes the older prior backup before the most recent host backup.
 Receiver-only maintenance and Receiver recovery backups retain their contract.

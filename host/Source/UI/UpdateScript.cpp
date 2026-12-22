@@ -76,12 +76,21 @@ function Save-StartupReceipt($plan, $result) {
     } else { [IO.File]::Move($temporary, $plan.resultFilePath) }
 }
 function Start-UpdatedDesktopHost($plan) {
-    $windows = (New-Object -ComObject Shell.Application).Windows()
-    $location = 0; $root = 0; $hwnd = 0
-    $desktop = $windows.FindWindowSW([ref]$location, [ref]$root, 8, [ref]$hwnd, 1)
-    if (-not $desktop -or -not $desktop.Document.Application) { throw 'Cannot obtain the original desktop shell context. Start DirectPipe manually and keep its recovery files.' }
+    # Retry only Explorer discovery. Never issue a second launch or inherit installer elevation.
+    $shell = $null
+    for ($i = 0; $i -lt 8; $i++) {
+        try {
+            $windows = (New-Object -ComObject Shell.Application).Windows()
+            $location = 0; $root = 0; $hwnd = 0
+            $desktop = $windows.FindWindowSW([ref]$location, [ref]$root, 8, [ref]$hwnd, 1)
+            if ($desktop) { $shell = $desktop.Document.Application }
+            if ($shell) { break }
+        } catch {}
+        Start-Sleep -Milliseconds 250
+    }
+    if (-not $shell) { throw 'Cannot obtain the original desktop shell context. Start DirectPipe manually and keep its recovery files.' }
     $arguments = '--directpipe-update-attempt=' + $plan.startupAttemptId
-    $desktop.Document.Application.ShellExecute($plan.currentExePath, $arguments, [IO.Path]::GetDirectoryName($plan.currentExePath), 'open', 1)
+    $shell.ShellExecute($plan.currentExePath, $arguments, [IO.Path]::GetDirectoryName($plan.currentExePath), 'open', 1)
 }
 function Assert-StartupCandidate($plan, $result) {
     if (-not $result.candidateHash -or (Get-StartupDigest $plan.currentExePath) -ine $result.candidateHash) { throw 'The installed candidate hash changed before startup could be confirmed' }
@@ -213,7 +222,8 @@ juce::String hostResultCommand(const WindowsUpdateInstallSpec& spec, bool snapsh
            << batchPowerShellLiteral(spec.logFilePath) << ";expectedVersion='" << spec.expectedVersion << "';"
               "filesCommitted=$false;startupReady=$false;backupCleanupSucceeded=$false;requireStartupAck="
            << (spec.requireStartupAck ? "$true" : "$false") << ";startupAttemptId='" << spec.startupAttemptId
-           << "';startupAckFilePath=" << batchPowerShellLiteral(spec.startupAckFilePath) << "}; ";
+           << "';startupAckTimeoutMs=" << spec.startupAckTimeoutMs
+           << ";startupAckFilePath=" << batchPowerShellLiteral(spec.startupAckFilePath) << "}; ";
     } else {
         ps << "$r=if ([IO.File]::Exists($f)) { [IO.File]::ReadAllText($f)|ConvertFrom-Json } "
               "else { [pscustomobject]@{originalStateVerified=$false} }; "
@@ -309,7 +319,9 @@ juce::String buildWindowsUpdateWaitScript(unsigned long processId, int timeoutMs
     if (logFilePath.isNotEmpty())
         ps << "try { [IO.File]::AppendAllText(" << batchPowerShellLiteral(logFilePath)
            << ",'[update] wait failed: '+$message+[Environment]::NewLine) } catch {}; ";
-    ps << "Write-Error $message -ErrorAction Continue; exit 3 } finally { if($targetProcess){$targetProcess.Dispose()} }";
+    // A fast shutdown leaves Get-Process with $? = false even when the
+    // PID is already gone. Do not let powershell -Command turn that into exit 1.
+    ps << "Write-Error $message -ErrorAction Continue; exit 3 } finally { if($targetProcess){$targetProcess.Dispose()} }; exit 0";
     script << powerShellCommand(ps);
     script << "if errorlevel 1 exit /b 3\r\n";
     return script;
@@ -747,7 +759,7 @@ $archiveHashes = @{}
 $work = $null
 $result = @{ success = $false; error = ''; rollbackSucceeded = $true; installed = @(); hostUpdated = $false; relaunchError = ''; stage = 'preflight';
     filesCommitted = $false; inProgress = $false; startupReady = $false; backupCleanupSucceeded = $false;
-    requireStartupAck = $plan.requireStartupAck; startupAttemptId = $plan.startupAttemptId; startupAckFilePath = $plan.startupAckFilePath;
+    startupAckTimeoutMs = $plan.startupAckTimeoutMs; requireStartupAck = $plan.requireStartupAck; startupAttemptId = $plan.startupAttemptId; startupAckFilePath = $plan.startupAckFilePath;
     currentExePath = $plan.currentExePath; expectedVersion = $plan.expectedVersion; logFilePath = $plan.logFilePath }
 
 function Assert-SupportedPathLength([string]$path) {

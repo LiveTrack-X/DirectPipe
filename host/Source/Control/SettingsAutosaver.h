@@ -49,7 +49,7 @@ public:
     void tick();
 
     /** Immediate save (called from destructor or explicit flush).
-     *  @return true only when every required settings file was persisted. */
+     *  @return true if saved or a temporary preview requires no writes. */
     bool saveNow();
 
     /**
@@ -77,7 +77,7 @@ public:
     /** Called after settings are loaded for UI refresh. */
     std::function<void()> onPostLoad;
 
-    /** Called to show the main window after preload completes. */
+    /** Show the window after preload, or immediately if startup needs recovery. */
     std::function<void()> onShowWindow;
 
     /** Restore panic mute state after loading. */
@@ -98,6 +98,8 @@ private:
 
     std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);  // [callAsync lifetime guard]
 
+    // An incomplete startup is read-only until the user loads a working slot.
+    bool startupProtected_ = false;
     bool dirty_ = false;
     int cooldown_ = 0;      // ticks remaining before save (at 30Hz)
     int deferCount_ = 0;    // consecutive transitional-state deferrals

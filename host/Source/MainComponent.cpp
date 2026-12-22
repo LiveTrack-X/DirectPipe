@@ -185,8 +185,6 @@ MainComponent::MainComponent(bool enableExternalControls)
                 return;
             }
         }
-        partialLoad_ = false;
-
         // If Auto preset file doesn't exist yet, create default (3 built-in processors)
         auto autoFile = PresetManager::getSlotFile(autoIdx);
         if (!autoFile.existsAsFile()) {
@@ -209,6 +207,7 @@ MainComponent::MainComponent(bool enableExternalControls)
                 loadingSlot_ = false;
                 return;
             }
+            partialLoad_ = false;
             presetManager_->setActiveSlot(autoIdx);
             if (!presetManager_->saveSlot(autoIdx))
                 showNotification("Auto preset could not be saved", NotificationLevel::Error);
@@ -219,8 +218,7 @@ MainComponent::MainComponent(bool enableExternalControls)
             // Deselect A-E, highlight Auto button
             if (presetSlotBar_)
                 presetSlotBar_->setActiveSlot(autoIdx);
-            updateAutoButtonVisual();
-            pluginChainEditor_->refreshList();
+            refreshUI();
             markSettingsDirty();
         } else {
             // Load existing Auto preset (same flow as A-E slot switch)
@@ -477,7 +475,22 @@ MainComponent::MainComponent(bool enableExternalControls)
                                 safeThis->presetSlotBar_->updateSlotButtonStates();
                             if (safeThis->pluginChainEditor_)
                                 safeThis->pluginChainEditor_->refreshList();
-                            dialogComplete(ok);
+                            if (!safeThis->recoveryPromptOpen_)
+                                dialogComplete(ok);
+                            if (ok) {
+                                auto& engine = safeThis->audioEngine_;
+                                const bool muted = engine.isOutputManuallyMuted();
+                                const bool silent = engine.getOutputRouter()
+                                    .getVolume(OutputRouter::Output::Main) <= 0.001f;
+                                if (muted || silent) {
+                                    juce::String message = "Main output is silent.";
+                                    if (muted) message += " OUT is muted.";
+                                    if (silent) message += " OUT volume is zero.";
+                                    message += " Check OUT if you use the main device. Receiver uses separate IPC routing.";
+                                    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,
+                                        "Backup restored", message);
+                                }
+                            }
                         }, diagnostics);
                 }, diagnostics);
         };
@@ -533,6 +546,10 @@ MainComponent::MainComponent(bool enableExternalControls)
         }
         return true;
     };
+    presetManager_->onRecoveryAvailable = [safeThis = juce::Component::SafePointer<MainComponent>(this)](PresetManager::RecoveryPlan plan) {
+        if (safeThis) safeThis->offerTemporaryChain(std::move(plan));
+    };
+    audioEngine_.getVSTChain().onPartialPreparation = presetManager_->onRecoveryAvailable;
     presetManager_->onImportWarning = [this](const juce::String& warning) {
         showNotification(warning, NotificationLevel::Warning);
     };
@@ -589,6 +606,7 @@ MainComponent::MainComponent(bool enableExternalControls)
             "Save Preset", PresetManager::getPresetsDirectory(), "*.dppreset");
         auto safeThis = juce::Component::SafePointer<MainComponent>(this);
         chooser->launchAsync(juce::FileBrowserComponent::saveMode |
+                             juce::FileBrowserComponent::warnAboutOverwriting |
                              juce::FileBrowserComponent::canSelectFiles,
                              [safeThis, chooser](const juce::FileChooser& fc) {
             if (!safeThis) return;
@@ -743,7 +761,7 @@ MainComponent::MainComponent(bool enableExternalControls)
         if (!safeThis) return;
         if (auto* w = safeThis->getTopLevelComponent()) {
             // Startup-only behavior: if enabled, first show path routes to tray/minimized state.
-            const bool tray = safeThis->isStartMinimizedToTrayOnLaunchEnabled();
+            const bool tray = !safeThis->partialLoad_.load() && safeThis->isStartMinimizedToTrayOnLaunchEnabled();
             if (tray) {
                 if (auto* docWindow = dynamic_cast<juce::DocumentWindow*>(w))
                     docWindow->closeButtonPressed();
@@ -871,7 +889,8 @@ MainComponent::MainComponent(bool enableExternalControls)
     settingsAutosaver_->loadFromFile();
 
     // First launch: auto-select slot A
-    if (presetManager_->getActiveSlot() < 0) {
+    if (!partialLoad_.load() && presetManager_->getActiveSlot() < 0
+        && !PresetManager::getAutoSaveFile().existsAsFile()) {
         presetManager_->setActiveSlot(0);
     }
     presetSlotBar_->updateSlotButtonStates();
@@ -1111,6 +1130,7 @@ void MainComponent::mouseDown(const juce::MouseEvent& e)
                         return;
                     }
 
+                    safeThis->partialLoad_ = false;
                     // Save to Auto slot
                     int autoIdx = PresetSlotBar::kAutoSlotIndex;
                     if (safeThis->presetManager_) {
@@ -1124,9 +1144,7 @@ void MainComponent::mouseDown(const juce::MouseEvent& e)
 
                     // The chain row reports actual RNNoise processing status.
 
-                    if (safeThis->pluginChainEditor_)
-                        safeThis->pluginChainEditor_->refreshList();
-                    safeThis->updateAutoButtonVisual();
+                    safeThis->refreshUI();
                     safeThis->markSettingsDirty();
                 }
             });
@@ -1287,8 +1305,64 @@ void MainComponent::togglePanicMute()
         actionHandler_->togglePanicMute();
 }
 
+void MainComponent::offerTemporaryChain(PresetManager::RecoveryPlan plan)
+{
+    if (recoveryPromptOpen_) return;
+    if (plan.problems.isEmpty()) {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+            "Startup settings unavailable",
+            "Could not restore settings.dppreset. Check the device and plug-in log.\n"
+            "Output is muted. Autosave is paused. Select a working slot or close DirectPipe "
+            "and open DirectPipe Recovery on Windows.");
+        return;
+    }
+    recoveryPromptOpen_ = true;
+    auto message = "Could not load these plug-ins:\n\n" + plan.problems.joinIntoString("\n")
+        + "\n\nCheck the installed versions and scan their folders again. See the log for saved paths.";
+    if (partialLoad_.load())
+        message += "\nCheck output mute before listening. Autosave is paused until you select a working slot.";
+    auto options = juce::MessageBoxOptions()
+        .withIconType(juce::MessageBoxIconType::WarningIcon)
+        .withTitle("Plug-ins unavailable");
+    if (!plan.available.empty()) {
+        message += "\n\nLoad the other " + juce::String(static_cast<int>(plan.available.size()))
+            + (plan.available.size() == 1 ? " processor" : " processors")
+            + " temporarily? This replaces the live chain and keeps current audio and control settings."
+              " Autosave pauses until you select a slot. Restart to retry the saved setup.";
+        options = options.withButton("Load temporarily").withButton("Cancel");
+    } else {
+        options = options.withButton("Close");
+    }
+    juce::AlertWindow::showAsync(options.withMessage(message),
+        [safe = juce::Component::SafePointer<MainComponent>(this), plan = std::move(plan)](int result) mutable {
+            if (!safe) return;
+            safe->recoveryPromptOpen_ = false;
+            if (result != 1 || plan.available.empty()) return;
+            if (safe->loadingSlot_.exchange(true)) {
+                safe->showNotification("Another preset is loading. Retry after it finishes.", NotificationLevel::Warning);
+                return;
+            }
+            safe->presetSlotBar_->setSlotButtonsEnabled(false);
+            safe->pluginChainEditor_->showLoadingState();
+            safe->presetManager_->loadTemporaryChain(std::move(plan), [safe](bool ok) {
+                if (!safe) return;
+                if (ok) safe->partialLoad_ = true;
+                safe->loadingSlot_ = false;
+                safe->presetSlotBar_->setSlotButtonsEnabled(true);
+                safe->pluginChainEditor_->hideLoadingState();
+                safe->presetSlotBar_->updateSlotButtonStates();
+                safe->refreshUI();
+                safe->showNotification(ok ? "Temporary chain active. Select a slot to resume autosave."
+                                          : "Temporary load failed. Check the plug-in log.",
+                                       ok ? NotificationLevel::Info : NotificationLevel::Error);
+            });
+        });
+}
+
 void MainComponent::refreshUI()
 {
+    savePresetBtn_.setButtonText(presetManager_ && presetManager_->isTemporaryChain()
+        ? "Save Temp As" : "Save Preset");
     syncWindowsMicLevelKeeper();
     inputGainSlider_.setValue(audioEngine_.getInputGain(), juce::dontSendNotification);
 

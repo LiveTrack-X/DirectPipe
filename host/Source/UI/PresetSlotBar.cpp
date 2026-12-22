@@ -266,7 +266,7 @@ void PresetSlotBar::mouseDown(const juce::MouseEvent& event)
                 return;
             }
 
-            // Copy (result 1-4 = target slot index)
+            // Copy IDs are 1..5, excluding the source. Indices are zero-based.
             int targetSlot = result - 1;
             int active = safeThis->presetManager_.getActiveSlot();
             if (active == sourceSlot && !safeThis->partialLoad_.load()
@@ -359,8 +359,8 @@ void PresetSlotBar::onSlotClicked(int slotIndex)
         + " -> " + PresetManager::formatSlotForLog(slotIndex));
 
     // Same slot click = just save current state
-    if (presetManager_.getActiveSlot() == slotIndex) {
-        if (!partialLoad_.load() && !presetManager_.saveSlot(slotIndex)
+    if (presetManager_.getActiveSlot() == slotIndex && !partialLoad_.load()) {
+        if (!presetManager_.saveSlot(slotIndex)
             && onNotification) {
             onNotification("Slot could not be saved", NotificationLevel::Error);
         }
@@ -412,10 +412,17 @@ void PresetSlotBar::onSlotClicked(int slotIndex)
         presetManager_.setActiveSlot(slotIndex);
         partialLoad_ = false;
         loadingSlot_ = false;
+        if (onRefreshUI) onRefreshUI();
         if (onSettingsDirty) onSettingsDirty();
     }
 
-    // Immediately show target slot as selected
+    // Validation and cache hits may have completed synchronously. A failed
+    // load must leave the previous slot highlighted, including after Cancel.
+    if (!loadingSlot_) {
+        updateSlotButtonStates();
+        return;
+    }
+    // Show the pending selection only while a load is outstanding.
     for (int i = 0; i < kNumPresetSlots; ++i) {
         auto* btn = slotButtons_[static_cast<size_t>(i)].get();
         bool isTarget = (i == slotIndex);

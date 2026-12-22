@@ -1209,7 +1209,7 @@ std::unique_ptr<juce::AudioPluginInstance> VSTChain::loadPlugin(
 // WARNING: Windows에서 COM STA 초기화 필수 (VST3 플러그인 팩토리)
 // WARNING: formatMgr 참조 캡처 — 호출자의 수명이 보장되어야 함
 // ────────────────────────────────────────────────────────────────────────
-bool VSTChain::replaceChainSync(std::vector<PluginLoadRequest> requests)
+bool VSTChain::replaceChainSync(std::vector<PluginLoadRequest> requests, RecoveryPlan* recovery)
 {
     if (asyncLoading_.load() || loadWorkerActive_.load()) return false;
     std::vector<PreloadedPlugin> prepared;
@@ -1221,7 +1221,16 @@ bool VSTChain::replaceChainSync(std::vector<PluginLoadRequest> requests)
             instance = loadPlugin(request.desc, error);
             if (!instance) {
                 juce::Logger::writeToLog("[PRESET] Could not load " + request.name + ": " + error);
-                if (onPluginLoadFailed) onPluginLoadFailed(request.name, error);
+                if (recovery) {
+                    recovery->problems.add(request.name.substring(0, 120) + " - " + error.substring(0, 160));
+                    // Previously prepared requests were moved. Retain their order and state.
+                    for (auto& entry : prepared)
+                        recovery->available.push_back(std::move(entry.request));
+                    for (size_t i = prepared.size() + 1; i < requests.size(); ++i)
+                        recovery->available.push_back(std::move(requests[i]));
+                } else if (onPluginLoadFailed) {
+                    onPluginLoadFailed(request.name, error);
+                }
                 return false;
             }
         }
@@ -1365,7 +1374,7 @@ void VSTChain::prepareChainAsync(
                     if (cancelled()) break;
                     if (probe.failed()) {
                         result->failures.push_back({request.name, probe.getErrorMessage()});
-                        break;
+                        continue;
                     }
                     *request.pendingDescription = request.desc;
                     request.name = request.desc.name;
@@ -1413,6 +1422,21 @@ void VSTChain::prepareChainAsync(
                     + "; check the plug-in installation, format and architecture.");
                 if (onPluginLoadFailed)
                     onPluginLoadFailed(name, error);
+            }
+
+            if (!complete && onPartialPreparation && !result->failures.empty()) {
+                RecoveryPlan plan;
+                for (const auto& [name, error] : result->failures) {
+                    plan.problems.add(name.replaceCharacters("\r\n", "  ").substring(0, 120)
+                        + " - " + (error.isEmpty() ? juce::String("initialisation failed")
+                                                    : error.replaceCharacters("\r\n", "  ").substring(0, 160)));
+                }
+                // An unexpected exception may have stopped the loop before all
+                // requests were tried. Never silently omit those untested entries.
+                if (result->entries.size() + result->failures.size() == result->expectedCount)
+                    for (auto& entry : result->entries)
+                        plan.available.push_back(std::move(entry.request));
+                onPartialPreparation(std::move(plan));
             }
 
             if (onPrepared) {

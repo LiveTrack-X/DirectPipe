@@ -172,6 +172,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+      - name: Test Windows recovery in a disposable portable profile
+        shell: powershell
+        run: ./tests/test_windows_recovery.ps1 -Candidate build/host/DirectPipe_artefacts/Release/DirectPipe.exe
+
       - name: Package
         shell: bash
         env:
@@ -179,6 +183,7 @@ jobs:
         run: |
           mkdir -p staging
           cp "build/host/DirectPipe_artefacts/Release/DirectPipe.exe" staging/
+          cp "build/host/DirectPipe_artefacts/Release/DirectPipe Recovery.exe" staging/
 
           # Receiver VST3
           if [ -d "build/plugins/receiver/DirectPipeReceiver_artefacts/Release/VST3" ]; then
@@ -252,6 +257,7 @@ jobs:
             } else {
               $expectedRelativePaths = @(
                 "DirectPipe.exe",
+                "DirectPipe Recovery.exe",
                 "DirectPipe Receiver.dll",
                 "DirectPipe Receiver.vst3\Contents\x86_64-win\DirectPipe Receiver.vst3"
               )
@@ -271,7 +277,7 @@ jobs:
                 }
               )
               if ($allReleaseBinaries.Count -ne $releaseBinaries.Count) {
-                throw "Expected exactly DirectPipe.exe and Receiver VST2/VST3 binaries; found $($allReleaseBinaries.Count)"
+                throw "Expected exactly DirectPipe.exe, DirectPipe Recovery.exe and Receiver VST2/VST3 binaries; found $($allReleaseBinaries.Count)"
               }
 
               foreach ($binary in $releaseBinaries) {
@@ -305,6 +311,7 @@ jobs:
 
           $expectedRelativePaths = @(
             "DirectPipe.exe",
+            "DirectPipe Recovery.exe",
             "DirectPipe Receiver.dll",
             "DirectPipe Receiver.vst3\Contents\x86_64-win\DirectPipe Receiver.vst3"
           )
@@ -324,7 +331,7 @@ jobs:
               }
           )
           if ($allReleaseBinaries.Count -ne $releaseBinaries.Count) {
-            throw "Expected exactly DirectPipe.exe and Receiver VST2/VST3 binaries; found $($allReleaseBinaries.Count)"
+            throw "Expected exactly DirectPipe.exe, DirectPipe Recovery.exe and Receiver VST2/VST3 binaries; found $($allReleaseBinaries.Count)"
           }
 
           foreach ($binary in $releaseBinaries) {
@@ -804,21 +811,16 @@ jobs:
           cp artifacts/StreamDeck-Plugin/com.directpipe.directpipe.streamDeckPlugin \
              "release/com.directpipe.directpipe.streamDeckPlugin"
 
-          # Generate SHA-256 checksums for integrity verification
-          cd release
-          sha256sum * > checksums.sha256
-          cd ..
-
           python3 - <<'PYVERIFY'
           import json, struct, zipfile
           from pathlib import Path
           archive = next(Path("release").glob("*-Windows.zip"))
-          expected = {"DirectPipe.exe", "DirectPipe Receiver.dll",
+          expected = {"DirectPipe.exe", "DirectPipe Recovery.exe", "DirectPipe Receiver.dll",
                       "DirectPipe Receiver.vst3/Contents/x86_64-win/DirectPipe Receiver.vst3",
                       "DirectPipe Receiver.vst3/Contents/Resources/moduleinfo.json"}
           with zipfile.ZipFile(archive) as z:
-              files = {n for n in z.namelist() if not n.endswith("/")}
-              assert files == expected, files
+              files = [n for n in z.namelist() if not n.endswith("/")]
+              assert len(files) == len(expected) and set(files) == expected, files
               for name in expected - {"DirectPipe Receiver.vst3/Contents/Resources/moduleinfo.json"}:
                   data = z.read(name)
                   assert data[:2] == b"MZ", name
@@ -829,8 +831,16 @@ jobs:
               import re
               meta = json.loads(re.sub(r",(\s*[}\]])", r"\1", text))
               assert meta["Version"] == "${{ steps.tag.outputs.tag }}".removeprefix("v")
-          print("Verified exact Windows payload set, AMD64 PE identities and VST3 version")
+              # Reuse the final packaged bytes, including any Authenticode signature.
+              helper = archive.with_name("DirectPipe-Recovery.exe")
+              helper.write_bytes(z.read("DirectPipe Recovery.exe"))
+          print("Verified Windows payload, AMD64 PE identities and VST3 version. Extracted recovery asset.")
           PYVERIFY
+
+          # Generate SHA-256 checksums for integrity verification
+          cd release
+          sha256sum * > checksums.sha256
+          cd ..
 
           echo "=== Release artifacts ==="
           ls -lh release/

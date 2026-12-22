@@ -31,7 +31,7 @@ struct WindowsUpdateInstallSpec {
     bool requireStartupAck = false;
     juce::String startupAttemptId;
     juce::String startupAckFilePath;
-    int startupAckTimeoutMs = 60000;
+    int startupAckTimeoutMs = 180000; // Large plug-in chains may take over a minute.
     bool showInteractiveErrors = true;
 };
 

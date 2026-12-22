@@ -45,6 +45,66 @@ namespace {
             juce::File::getSpecialLocation(juce::File::currentExecutableFile).getFullPathName());
     }
 
+    // The host must exit before replacement. A separate, unelevated viewer
+    // only reads this attempt's receipt. Closing it never cancels installation.
+    void showInstallProgress(HANDLE installer, const directpipe::update_detail::WindowsUpdateInstallSpec& spec)
+    {
+        const auto pid = ::GetProcessId(installer);
+        if (!pid) return;
+        juce::String command;
+        command << "$installer=" << (int64_t)pid << ";$receipt='" << spec.resultFilePath.replace("'", "''")
+                << "';$attempt='" << spec.startupAttemptId << "'\n" << R"PS(
+Add-Type -AssemblyName System.Windows.Forms
+$form = New-Object Windows.Forms.Form
+$form.Text = 'DirectPipe Update'
+$form.StartPosition = 'CenterScreen'
+$form.FormBorderStyle = 'FixedDialog'
+$form.MaximizeBox = $false
+$form.ClientSize = New-Object Drawing.Size(420,106)
+$label = New-Object Windows.Forms.Label
+$label.SetBounds(18,16,388,42)
+$bar = New-Object Windows.Forms.ProgressBar
+$bar.SetBounds(18,66,384,16)
+$bar.Style = 'Marquee'
+$form.Controls.AddRange(@($label,$bar))
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$form.Show()
+while ($form.Visible -and $clock.Elapsed.TotalMinutes -lt 5) {
+    if (!(Get-Process -Id $installer -ErrorAction SilentlyContinue)) { break }
+    $status = 'Installing the update. DirectPipe will restart automatically.'
+    try {
+        $r = [IO.File]::ReadAllText($receipt) | ConvertFrom-Json -ErrorAction Stop
+        if ($r.startupAttemptId -ceq $attempt) {
+            if (!$r.inProgress) { break }
+            if ($r.filesCommitted) { $status = 'Restarting DirectPipe and checking startup...' }
+        }
+    } catch {}
+    $label.Text = $status + [Environment]::NewLine + $clock.Elapsed.ToString('mm\:ss') + '    Closing this window keeps the update running.'
+    [Windows.Forms.Application]::DoEvents()
+    Start-Sleep -Milliseconds 200
+}
+$form.Dispose()
+)PS";
+        const auto utf16 = command.toUTF16();
+        const auto args = "-NoProfile -NonInteractive -STA -EncodedCommand "
+            + juce::Base64::toBase64(utf16.getAddress(), utf16.sizeInBytes() - sizeof(juce::CharPointer_UTF16::CharType));
+        const auto shell = juce::File::getSpecialLocation(juce::File::windowsSystemDirectory)
+            .getChildFile("WindowsPowerShell/v1.0/powershell.exe").getFullPathName();
+        // SW_HIDE also suppresses the first WinForms window. Suppress only
+        // the console and let the viewer choose its own window visibility.
+        std::wstring commandLine((shell.quoted() + " " + args).toWideCharPointer());
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION child{};
+        if (::CreateProcessW(shell.toWideCharPointer(), commandLine.data(), nullptr, nullptr,
+                             FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &child)) {
+            ::CloseHandle(child.hThread);
+            ::CloseHandle(child.hProcess);
+        } else {
+            juce::Logger::writeToLog("[APP] Could not open the update progress window.");
+        }
+    }
+
     class ReceiverPlanDialog final : public juce::AlertWindow {
     public:
         explicit ReceiverPlanDialog(const juce::String& details)
@@ -325,7 +385,7 @@ void UpdateChecker::cleanupPreviousUpdate(bool applicationReady, const juce::Str
             juce::Logger::writeToLog("[APP] Update startup acknowledgement saved: " + readinessReason);
             if (applicationReady) {
                 startupAttemptWaiting_ = attempt;
-                const int timeout = juce::jlimit(1000, 120000,
+                const int timeout = juce::jlimit(1000, 180000,
                     static_cast<int>(result.getProperty("startupAckTimeoutMs", 60000)));
                 startupCompletionDeadlineMs_ = juce::Time::getMillisecondCounterHiRes() + timeout + 5000.0;
                 startTimer(250);
@@ -939,7 +999,7 @@ void UpdateChecker::performUpdate(bool receiverOnly,
                                     : hostWorkDir.getChildFile("expanded");
     auto batchFile = hostWorkDir.getChildFile(kUpdateBatchFile);
 
-    // Show progress (indeterminate spinner)
+    // Only the message thread updates the value referenced by the progress bar.
     auto progressDlg = std::make_shared<std::unique_ptr<juce::AlertWindow>>(
         std::make_unique<juce::AlertWindow>("Updating...",
             "Downloading v" + latestVersion_ + "...",
@@ -970,6 +1030,13 @@ void UpdateChecker::performUpdate(bool receiverOnly,
         [this, alive = alive_, downloadUrl, updateDir, batchFile, currentExe,
          version, isZip, currentProcessId, progressDlg, receiverOnly, targets,
          companionUpdate, companionDir, hostWorkDir, hostInstallStageDir]() {
+        const auto reportProgress = [this, alive, progressDlg](double fraction, juce::String message) {
+            juce::MessageManager::callAsync([this, alive, progressDlg, fraction, message] {
+                if (!alive->load() || !*progressDlg) return;
+                downloadProgress_ = fraction;
+                if (message.isNotEmpty()) (*progressDlg)->setMessage(message);
+            });
+        };
         const auto hostResultFile = hostUpdateResultFile();
         const auto hostLogFile = hostWorkDir.getChildFile("update.log");
         const auto reportHostFailure = [receiverOnly, hostResultFile, hostLogFile, version, currentExe](
@@ -1049,6 +1116,9 @@ void UpdateChecker::performUpdate(bool receiverOnly,
             : hostWorkDir.getChildFile(isZip ? kUpdateZip : kUpdateExe);
 
         // Write to file
+        const auto expectedBytes = stream->getTotalLength();
+        juce::int64 received = 0;
+        bool writeFailed = false;
         {
             juce::FileOutputStream output(downloadFile);
             if (!output.openedOk()) {
@@ -1066,34 +1136,50 @@ void UpdateChecker::performUpdate(bool receiverOnly,
                 return;
             }
 
-            output.setPosition(0);
-            output.truncate();
-            char buffer[8192];
-            while (!stream->isExhausted()) {
-                auto bytesRead = stream->read(buffer, sizeof(buffer));
+            writeFailed = !output.setPosition(0) || output.truncate().failed();
+            char buffer[32768];
+            double nextRefresh = 0.0;
+            while (!writeFailed && !stream->isExhausted()) {
+                const auto bytesRead = stream->read(buffer, sizeof(buffer));
                 if (bytesRead <= 0) break;
-                output.write(buffer, static_cast<size_t>(bytesRead));
+                writeFailed = !output.write(buffer, static_cast<size_t>(bytesRead));
+                received += bytesRead;
+                const auto now = juce::Time::getMillisecondCounterHiRes();
+                if (now >= nextRefresh) {
+                    nextRefresh = now + 100.0;
+                    const auto fraction = expectedBytes > 0
+                        ? juce::jmin(1.0, static_cast<double>(received) / static_cast<double>(expectedBytes))
+                        : -1.0;
+                    reportProgress(fraction, "Downloading v" + version + "  "
+                        + juce::File::descriptionOfSizeInBytes(received));
+                }
             }
             output.flush();
+            writeFailed = writeFailed || output.getStatus().failed();
         }
 
         // Verify downloaded file — size check
-        if (!downloadFile.existsAsFile() || downloadFile.getSize() < 100 * 1024) {
-            reportHostFailure("download", "The downloaded update was incomplete or too small. Retry the download.");
+        if (writeFailed || (expectedBytes > 0 && received != expectedBytes)
+            || received < 100 * 1024 || downloadFile.getSize() != received) {
+            const juce::String reason = writeFailed
+                ? "Could not save the update. Check disk space and write permissions."
+                : "Download incomplete. Check the connection and retry.";
+            reportHostFailure(writeFailed ? "download-write" : "download", reason);
             downloadFile.deleteFile();
-            juce::MessageManager::callAsync([alive, progressDlg]() {
+            juce::MessageManager::callAsync([alive, progressDlg, reason]() {
                 if (!alive->load()) return;
                 if (*progressDlg)
                     (*progressDlg)->exitModalState(0);
                 juce::AlertWindow::showMessageBoxAsync(
                     juce::MessageBoxIconType::WarningIcon,
                     "Download Failed",
-                    "Downloaded file appears invalid.\nPlease download manually.",
+                    reason,
                     "OK");
             });
             return;
         }
 
+        reportProgress(-1.0, "Verifying the download (SHA-256)...");
         juce::String expectedHash;
         // Verify downloaded file — SHA-256 integrity check
         {
@@ -1161,6 +1247,7 @@ void UpdateChecker::performUpdate(bool receiverOnly,
             }
         }
 
+        reportProgress(-1.0, "Preparing the installation...");
         // The companion independently revalidates the ZIP hash, source identities,
         // selected destination versions and file use immediately before replacement.
         if (companionUpdate) {
@@ -1293,6 +1380,7 @@ void UpdateChecker::performUpdate(bool receiverOnly,
                     maintenanceDialog_->enterModalState(true, nullptr, false);
                     startTimer(250);
                 } else {
+                    showInstallProgress(launch.hProcess, spec);
                     ::CloseHandle(launch.hProcess);
                     juce::JUCEApplication::getInstance()->systemRequestedQuit();
                 }
@@ -1364,7 +1452,7 @@ void UpdateChecker::performUpdate(bool receiverOnly,
             return;
         }
 
-        juce::MessageManager::callAsync([alive, batchFile, progressDlg, reportHostFailure, currentExe]() {
+        juce::MessageManager::callAsync([alive, batchFile, progressDlg, reportHostFailure, currentExe, hostSpec]() {
             if (!alive->load()) return;
             if (*progressDlg)
                 (*progressDlg)->exitModalState(0);
@@ -1395,6 +1483,7 @@ void UpdateChecker::performUpdate(bool receiverOnly,
                     "OK");
                 return;
             }
+            showInstallProgress(launch.hProcess, hostSpec);
             ::CloseHandle(launch.hProcess);
             juce::JUCEApplication::getInstance()->systemRequestedQuit();
         });

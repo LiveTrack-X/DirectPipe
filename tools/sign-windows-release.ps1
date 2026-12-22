@@ -37,6 +37,7 @@ if (-not $signTool) {
 
 $expectedRelativePaths = @(
     "DirectPipe.exe",
+    "DirectPipe Recovery.exe",
     "DirectPipe Receiver.dll",
     "DirectPipe Receiver.vst3\Contents\x86_64-win\DirectPipe Receiver.vst3"
 )
@@ -57,7 +58,7 @@ $allReleaseBinaries = @(
 )
 
 if ($allReleaseBinaries.Count -ne $releaseBinaries.Count) {
-    throw "Expected exactly DirectPipe.exe and Receiver VST2/VST3 binaries; found $($allReleaseBinaries.Count)"
+    throw "Expected exactly DirectPipe.exe, DirectPipe Recovery.exe and Receiver VST2/VST3 binaries; found $($allReleaseBinaries.Count)"
 }
 
 foreach ($binary in $releaseBinaries) {
