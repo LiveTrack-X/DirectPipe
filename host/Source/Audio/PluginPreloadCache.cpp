@@ -366,7 +366,11 @@ void PluginPreloadCache::clearAll()
 
 void PluginPreloadCache::cancelAndWait()
 {
-    auto state = state_;
+    cancelAndWaitImpl(state_);
+}
+
+void PluginPreloadCache::cancelAndWaitImpl(std::shared_ptr<SharedState> state)
+{
     state->cancelPreload.store(true);
     state->preloadGeneration.fetch_add(1);  // supersede running thread
 
@@ -415,9 +419,13 @@ void PluginPreloadCache::cancelAndWait()
     }
 }
 
-void PluginPreloadCache::joinPreloadThread()
+std::function<void()> PluginPreloadCache::makeJoinTask() const
 {
-    cancelAndWait();
+    // Waiting for a superseded load can delay this callback until after shutdown.
+    return [weak = std::weak_ptr<SharedState>(state_)] {
+        if (auto state = weak.lock())
+            cancelAndWaitImpl(std::move(state));
+    };
 }
 
 bool PluginPreloadCache::isCachedWithStructure(

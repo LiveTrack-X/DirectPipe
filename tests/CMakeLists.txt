@@ -159,6 +159,7 @@ if(DIRECTPIPE_BUILD_HOST)
         ${CMAKE_SOURCE_DIR}/host/Source/UI/ReceiverUpdateSupport.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/UI/FilterEditPanel.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/UI/NoiseRemovalEditPanel.cpp
+        ${CMAKE_SOURCE_DIR}/host/Source/UI/DirectPipeLookAndFeel.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/UI/DspNoiseRemovalEditPanel.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/UI/DspNoiseSpectrumView.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/UI/AGCEditPanel.cpp

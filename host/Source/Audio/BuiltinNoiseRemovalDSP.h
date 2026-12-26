@@ -17,12 +17,17 @@ class BuiltinNoiseRemovalDSP final : public juce::AudioProcessor {
 public:
     enum class Mode { Learn = 0, Realtime = 1 };
     static constexpr int kSpectrumMaxBins = 513;
+    struct FrequencyRange {
+        int lowHz = 0, highHz = 96000; // 96 kHz spans Nyquist at every supported rate.
+    };
     struct SpectrumSnapshot {
         uint64_t generation = 0;
         double sampleRate = 0;
         int fftSize = 0, bins = 0;
         bool active = false, learning = false, realtime = false;
         std::array<bool, 2> profileReady{};
+        // Normal output / aligned input for L, R and the combined Simple view.
+        std::array<float, 3> powerRatio{1, 1, 1};
         std::array<std::array<float, kSpectrumMaxBins>, 2> inputPower{}, noisePower{}, gains{};
     };
     // UI/control reader: one bounded coherent attempt. False means contention.
@@ -35,13 +40,32 @@ public:
     void setMode(Mode mode);
     Mode getMode() const { return requestedMode_.load(std::memory_order_relaxed); }
     void startLearning();
+    void finishLearning() noexcept;
+    void discardLearning() noexcept;
     bool isLearning() const;
-    float getLearnProgress() const { return progress_.load(std::memory_order_relaxed); }
+    bool isFinishing() const { return learnState_.load() == LearnState::Finishing; }
+    bool captureRejected() const { return learnState_.load() == LearnState::Rejected; }
+    double getLearnSeconds() const { return seconds_.load(std::memory_order_relaxed); }
     bool hasLearnedProfile() const { return compatibleProfile_.load(std::memory_order_acquire); }
     void setReductionDb(float reduction);
     float getReductionDb() const { return reduction_.load(std::memory_order_relaxed); }
+    void setSensitivityDb(float);
+    void setVoiceProtection(float percent);
+    void setTransientProtection(float percent);
+    void setAdaptiveSpeed(float percent);
+    void setFrequencyRange(int lowHz, int highHz);
+    float getSensitivityDb() const { return sensitivityDb_.load(std::memory_order_relaxed); }
+    float getVoiceProtection() const { return voice_.load(std::memory_order_relaxed); }
+    float getTransientProtection() const { return transient_.load(std::memory_order_relaxed); }
+    float getAdaptiveSpeed() const { return speed_.load(std::memory_order_relaxed); }
+    FrequencyRange getFrequencyRange() const { return band_.load(std::memory_order_relaxed); }
+    // Momentary, never serialized. Send true periodically only during a press.
+    void setNoiseOnly(bool held) noexcept;
     bool isActive() const { return active_.load(std::memory_order_acquire); }
     juce::String getStatusText() const;
+    double getProcessingRate() const { return statusRate_.load(); }
+    int getProcessingFftSize() const { return statusLatency_.load(); }
+    juce::String getLatencyText() const;
     bool hasEditor() const override { return true; }
     juce::AudioProcessorEditor* createEditor() override;
     const juce::String getName() const override { return "NoiseRemover (DSP)"; }
@@ -68,6 +92,7 @@ private:
         std::atomic<uint64_t> sequence{0}, generation{0};
         std::atomic<double> sampleRate{0};
         std::atomic<int> fftSize{0}, bins{0}, flags{0};
+        std::array<std::atomic<float>, 3> powerRatio;
         using ChannelData = std::array<std::array<std::atomic<float>, kSpectrumMaxBins>, 2>;
         ChannelData inputPower, noisePower, gains;
     };
@@ -77,7 +102,7 @@ private:
     int spectrumCountdown_ = 0;
     static constexpr int kMaxBins = 513;
     struct Profile {
-        uint64_t generation = 0, cancelLearnThrough = 0;
+        uint64_t generation = 0;
         double rate = 0;
         int fftSize = 0, bins = 0;
         std::array<std::array<float, kMaxBins>, 2> spectra{};
@@ -89,7 +114,7 @@ private:
         ProfileMailbox() noexcept;
         void publish(const Profile&) noexcept;
         bool read(Profile&, uint64_t& sequence) const noexcept;
-        std::atomic<uint64_t> sequence{0}, generation{0}, cancelLearnThrough{0};
+        std::atomic<uint64_t> sequence{0}, generation{0};
         std::atomic<double> rate{0};
         std::atomic<int> fftSize{0}, bins{0};
         std::array<std::array<std::atomic<float>, kMaxBins>, 2> spectra;
@@ -99,8 +124,7 @@ private:
     bool compatible(const Profile&) const noexcept;
     Profile snapshotProfile() const;
     void loadManualIntoCores() noexcept;
-    void cancelLearning() noexcept;
-    void processSegment(juce::AudioBuffer<float>&, int offset, int count, bool learn) noexcept;
+    void processChannels(juce::AudioBuffer<float>&) noexcept;
     void completeLearning() noexcept;
 
     std::array<StreamingStftDenoiser, 2> cores_;
@@ -108,17 +132,26 @@ private:
     ProfileMailbox pendingRestore_, completed_;
     mutable std::mutex stateMutex_; // Never used by processBlock.
     uint64_t nextRestoreGeneration_ = 0; // Protected by stateMutex_.
-    uint64_t seenRestoreSequence_ = 0, lastLearnRequest_ = 0;
+    uint64_t seenRestoreSequence_ = 0, captured_ = 0;
     double preparedRate_ = 0;
-    int preparedFft_ = 0, captureTarget_ = 0, captured_ = 0;
+    int preparedFft_ = 0;
     float appliedReduction_ = 12;
     bool capturing_ = false;
     Mode renderMode_ = Mode::Learn;
     std::atomic<Mode> requestedMode_{Mode::Learn};
-    std::atomic<float> reduction_{12}, progress_{0};
-    std::atomic<bool> active_{false}, unsupported_{false}, learning_{false}, compatibleProfile_{false};
+    std::atomic<float> reduction_{12};
+    std::atomic<float> sensitivityDb_{0}, voice_{0}, transient_{0}, speed_{50};
+    std::atomic<FrequencyRange> band_{FrequencyRange{}};
+    enum class Preview { None, Renew, Stop };
+    std::atomic<Preview> preview_{Preview::None};
+    static_assert(std::atomic<FrequencyRange>::is_always_lock_free && std::atomic<Preview>::is_always_lock_free,
+                  "DSP controls require lock-free atomics");
+    std::atomic<bool> active_{false}, unsupported_{false}, compatibleProfile_{false};
     std::atomic<double> statusRate_{0};
     std::atomic<int> statusLatency_{0};
-    std::atomic<uint64_t> learnRequest_{0}, handledLearnRequest_{0};
+    enum class LearnState { Idle, Starting, Capturing, Finishing, Rejected };
+    std::atomic<LearnState> learnState_{LearnState::Idle};
+    static_assert(std::atomic<LearnState>::is_always_lock_free);
+    std::atomic<double> seconds_{0};
 };
 }

@@ -73,7 +73,12 @@ while ($form.Visible -and $clock.Elapsed.TotalMinutes -lt 5) {
     if (!(Get-Process -Id $installer -ErrorAction SilentlyContinue)) { break }
     $status = 'Installing the update. DirectPipe will restart automatically.'
     try {
-        $r = [IO.File]::ReadAllText($receipt) | ConvertFrom-Json -ErrorAction Stop
+        $stream = )PS" << directpipe::update_detail::kOpenProgressReceipt << R"PS(
+        try {
+            $reader = [IO.StreamReader]::new($stream)
+            try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        } finally { $stream.Dispose() }
+        $r = $text | ConvertFrom-Json -ErrorAction Stop
         if ($r.startupAttemptId -ceq $attempt) {
             if (!$r.inProgress) { break }
             if ($r.filesCommitted) { $status = 'Restarting DirectPipe and checking startup...' }

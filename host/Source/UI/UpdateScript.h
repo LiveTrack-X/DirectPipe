@@ -10,6 +10,12 @@
 
 namespace directpipe::update_detail {
 
+// The progress window must let the installer both rewrite and atomically replace
+// the receipt, even while the window is reading the previous status.
+inline constexpr auto kOpenProgressReceipt =
+    "[IO.File]::Open($receipt,[IO.FileMode]::Open,[IO.FileAccess]::Read,"
+    "([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))";
+
 struct WindowsUpdateInstallSpec {
     juce::String currentExePath;
     juce::String downloadedFilePath;

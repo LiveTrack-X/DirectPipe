@@ -4,7 +4,7 @@
 >
 > A reverse-engineered specification documenting the detailed behavior of all currently implemented features. For usage see [User Guide](USER_GUIDE.md), for architecture overview see [Architecture](ARCHITECTURE.md).
 
-> **미출시 / Unreleased** · DirectPipe 4.5.5 · [개발 현황 / Development status](RELEASE_4_5_5.md)
+> DirectPipe 4.5.5 · [검증 기록 / Release checks](RELEASE_4_5_5.md)
 >
 > See the [4.5.4 release checks](RELEASE_4_5_4.md) for tested behavior and compatibility limits.
 
@@ -21,7 +21,7 @@ DAW 없이, 설치 없이, 마이크에 VST 이펙트를 거는 가장 가벼운
 The lightest way to apply VST effects to a microphone — no DAW, no installation (Windows / macOS / Linux)
 
 ### 버전 / Version
-4.5.5 · [미출시 / Unreleased](RELEASE_4_5_5.md)
+4.5.5 · [검증 기록 / Release checks](RELEASE_4_5_5.md)
 
 ### 개발 배경 / Background
 - DAW(Reaper, Ableton 등)를 마이크 이펙트 용도로 구동하는 것은 자원 낭비 / Running a DAW (Reaper, Ableton, etc.) just for mic effects is a waste of resources
@@ -227,7 +227,7 @@ All 3 output paths can be **independently toggled**. Main and Monitor have separ
 
 #### 4.1.10 Built-in Processors
 
-4.5.2: [NoiseRemover (DSP)](DSP_NOISE_REMOVAL.md) adds manual Learn/frozen and Realtime/adaptive modes, native 8-192 kHz processing and exact N-sample latency. Its editor plots actual input/estimated noise and applied gain, using bounded coherent telemetry with no extra audio delay. Existing RNNoise/AUTO behavior is retained. Publication and acceptance evidence remain in the release verification record.
+4.5.5: [NoiseRemover (DSP)](DSP_NOISE_REMOVAL.md) opens in Simple with Auto and Learn, native 8-192 kHz processing and exact N-sample latency. Its editor plots actual input/estimated noise and applied gain, using bounded coherent telemetry with no extra audio delay. Existing RNNoise/AUTO behavior is retained. Publication and acceptance evidence remain in the release verification record.
 
 공통 내장 프로세서 4종 중 Auto 기본 구성은 기존 3종입니다. NoiseRemover (DSP)는 수동 추가 전용입니다. DPWIM은 Windows용 별도 VST이며 Auto에 포함되지 않습니다.
 
@@ -235,7 +235,7 @@ Four cross-platform built-ins: Filter, Noise Removal, Auto Gain and manual-only 
 
 | 프로세서 / Processor | 클래스 / Class | 상세 / Details |
 |---------|--------|------|
-| **NoiseRemover (DSP)** | `BuiltinNoiseRemovalDSP` | 수동 전용 / Manual-only, excluded from AUTO. Native STFT/Wiener, Learn/frozen (default) or Realtime/adaptive. Reduction 0–24 dB (default 12 dB); exact N-sample delay and completed-profile persistence described below. |
+| **NoiseRemover (DSP)** | `BuiltinNoiseRemovalDSP` | 수동 전용 / Manual-only, excluded from AUTO. Native STFT/Wiener, Auto (adaptive by default on Add) or Learn (fixed). Reduction 0–24 dB (default 12 dB); exact N-sample delay and completed-profile persistence described below. |
 | **Filter** | `BuiltinFilter` | HPF (기본 ON, 60Hz / default ON, 60Hz) + LPF (기본 OFF, 16kHz / default OFF, 16kHz). 범위 / Range: HPF 20-300Hz, LPF 4k-20kHz. IIR 필터 / IIR filters, atomic 파라미터 / atomic parameters. `isBusesLayoutSupported`: mono + stereo. `getLatencySamples()` = 0 |
 | **Noise Removal** | `BuiltinNoiseRemoval` | RNNoise AI 기반 노이즈 제거 / RNNoise AI-based noise removal. 480-sample FIFO priming + 960-sample RNNoise intrinsic delay = 1440 samples (30 ms at 48 kHz). 8-192 kHz via internal low-pass conversion; native 48 kHz retains the original path. 듀얼 모노 / Dual mono (2 RNNoise 인스턴스 / instances). x32767 스케일링 전처리, /32767 후처리 / x32767 scaling before, /32767 after. 2-pass FIFO (in-place 버퍼 안전 / in-place buffer safety). 링 버퍼 출력 FIFO (modulo wrapping). 게이트 초기 / Gate starts CLOSED (0.0), 5프레임 워밍업 / 5-frame warmup. VAD 게이트 홀드 타임 / VAD gate hold time 300ms (`holdSamples_`, 내부 48 kHz 기준 / internal 48 kHz timing). 게이트 스무딩 / Gate smoothing 20ms (`gateSmooth_`, 내부 48 kHz 기준 / internal 48 kHz timing). `getLatencySamples()` = 1440 at native 48 kHz; other rates include host-rate FIFO and conversion latency. VAD 임계값 / VAD thresholds: Light 0.50, Standard 0.70 (기본값 / default), Aggressive 0.90 |
 | **Auto Gain** | `BuiltinAutoGain` | LUFS 기반 AGC / LUFS-based AGC (WebRTC-inspired dual-envelope). Target LUFS -15.0 기본 / default (범위 / range -24~-6, 내부적으로 -6dB 오프셋 적용하여 오픈루프 오버슈트 보정 / internal -6dB offset for open-loop overshoot compensation). Low Correct 0.50 기본 / default (hold↔full correction 블렌드, 부스트 / blend, boost). High Correct 0.90 기본 / default (hold↔full correction 블렌드, 컷 / blend, cut). Max Gain 22 dB 기본 / default. ITU-R BS.1770 K-weighting 사이드체인 / sidechain (copy, 실제 오디오 미적용 / not applied to actual audio). Dual-envelope level detection: fast envelope (~10ms attack, ~200ms release) + slow LUFS window (0.4s EBU Momentary), effective = max(fast, slow). Direct gain computation (IIR gain envelope 없음 / none), per-block linear ramp으로 click-free 전환 / for click-free transitions. Freeze Level -45 dBFS (per-block RMS, NOT LUFS): freeze 시 현재 게인 유지 / holds current gain on freeze (0dB 리셋 아님 / NOT reset to 0dB), -65 dBFS 미만 시 바이패스 / bypassed below -65 dBFS. Incremental `runningSquareSum_` (O(blockSize)). lowCorr/hiCorr = hold↔full correction 블렌드 비율 (엔벨로프 속도 아님) / blend ratio between hold and full correction (NOT envelope speed). Fixed post limiter: limiter ceiling only user-facing (default -1.0 dBTP), fixed internal lookahead 1ms + release 50ms, constant latency path, final hard clamp. |
@@ -245,13 +245,15 @@ Four cross-platform built-ins: Filter, Noise Removal, Auto Gain and manual-only 
 Special preset slot next to input gain slider (separate from A-E bar, index 5 `PresetSlotBar::kAutoSlotIndex`). Green when active. First click creates default chain (Filter + Noise Removal + Auto Gain), subsequent clicks load last saved state. Right-click → Reset to Defaults. Auto Gain includes a fixed post limiter internally.
 
 **NoiseRemover (DSP), manual only:** `builtin_noise_removal_dsp` is a separate
-processor/preset/API type. Learn is the default; Learn/Relearn captures two seconds
-of noise-only processed input and freezes a completed per-channel profile.
-Realtime initializes/tracks a statistical estimate without overwriting the saved
-manual profile. Mode, Reduction (0–24 dB, default 12 dB), and the last completed
-manual profile persist; partial captures and changing Realtime estimates do not.
-The saved profile must match the current sample rate and FFT geometry. Missing or
-incompatible profiles display Learn required and use delayed unity reconstruction.
+processor/preset/API type. Fresh additions start in Auto. The editor always
+opens in Simple. Learn captures background noise from Start Learning to
+Finish Learning with no time limit. Switching to Auto or closing before
+Finish cancels a capture. Missing or incompatible saved estimates require
+relearning at the current rate and FFT size. Advanced exposes reduction,
+sensitivity, Auto tracking speed, voice and transient protection, frequency
+limits, per-channel metering and a momentary Noise Only audition. The mode,
+sliders and last completed manual estimate persist. Auto estimates, audition
+and incomplete captures do not. Earlier presets retain their saved mode.
 
 Native rates are finite 8–192 kHz, with no resampling. FFT size N is the smallest
 power of two at least rate/187.5, bounded to 64–1024; actual/reported delay is N
@@ -260,7 +262,7 @@ At 48 kHz this is 256 samples / 5.333 ms; at 44.1 kHz, 256 / 5.805 ms.
 Unsupported/unprepared/released states pass through with inactive status and zero
 DSP delay. Other processors, devices and Receiver buffering add separate delay.
 
-The editor selects L/Mono or R and plots input power (blue, including voice),
+The Advanced view selects L/Mono or R and plots input power (blue, including voice),
 estimated noise (orange, frozen after Learn) and applied reduction (purple).
 It uses actual cached FFT/profile/gain snapshots, labels Hz/bin and omits DC from
 the log-frequency display; low-frequency space below the first resolved bin is

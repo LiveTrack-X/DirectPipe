@@ -833,6 +833,42 @@ TEST_F(SettingsAutosaverTest, MissingPluginDoesNotAdoptOrOverwriteHealthySlot) {
     EXPECT_FALSE(settings.loadFileAsString().contains("Missing A"));
 }
 
+TEST_F(SettingsAutosaverTest, LastGoodSnapshotIncludesInheritedSlotWhenRestoredIndependently) {
+    const auto file = getAutoSaveFile();
+    const auto slot = PresetManager::getSlotFile(0);
+    const auto good = file.getSiblingFile("settings.last-good.dppreset");
+    ASSERT_TRUE(file.replaceWithText(R"({"version":4,"activeSlot":0,"outputMuted":true,"plugins":[]})"));
+    ASSERT_TRUE(slot.replaceWithText(R"({"version":4,"name":"Voice","plugins":[
+        {"type":"builtin_filter","name":"Filter","bypassed":true}]})"));
+    const auto original = file.loadFileAsString();
+    const auto slotText = slot.loadFileAsString();
+    presetMgr_->refreshSlotOccupancy();
+    autosaver_->loadFromFile();
+    ASSERT_FALSE(partialLoad_);
+    ASSERT_EQ(1, engine_->getVSTChain().getPluginCount());
+    EXPECT_EQ(original, file.loadFileAsString());
+    EXPECT_EQ(slotText, slot.loadFileAsString());
+    const auto snapshot = juce::JSON::parse(good.loadFileAsString());
+    ASSERT_TRUE(snapshot["plugins"].isArray());
+    ASSERT_EQ(1, snapshot["plugins"].size());
+    EXPECT_TRUE(static_cast<bool>(snapshot["plugins"][0]["bypassed"]));
+    EXPECT_TRUE(static_cast<bool>(snapshot["outputMuted"]));
+    EXPECT_FALSE(snapshot.hasProperty("name"));
+
+    // Emulate Recovery after the user has saved a different chain to the same slot.
+    ASSERT_TRUE(slot.replaceWithText(R"({"version":4,"plugins":[]})"));
+    const auto changedSlot = slot.loadFileAsString();
+    ASSERT_TRUE(file.replaceWithText(good.loadFileAsString()));
+    ASSERT_TRUE(file.getSiblingFile("settings.restored.sha256").replaceWithText(juce::SHA256(file).toHexString()));
+    autosaver_->loadFromFile();
+    EXPECT_FALSE(partialLoad_);
+    EXPECT_EQ(-1, presetMgr_->getActiveSlot());
+    ASSERT_EQ(1, engine_->getVSTChain().getPluginCount());
+    EXPECT_TRUE(engine_->getVSTChain().getPluginSlot(0)->bypassed);
+    ASSERT_TRUE(autosaver_->flushForShutdown());
+    EXPECT_EQ(changedSlot, slot.loadFileAsString());
+}
+
 TEST_F(SettingsAutosaverTest, RestoredSettingsDoNotOverwriteReferencedSlot) {
     const auto file = getAutoSaveFile();
     const auto slot = PresetManager::getSlotFile(0);

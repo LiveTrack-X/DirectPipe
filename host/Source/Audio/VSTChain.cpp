@@ -556,10 +556,15 @@ ActionResult VSTChain::addBuiltinProcessor(PluginSlot::Type type, int insertInde
             processor = std::make_unique<BuiltinNoiseRemoval>();
             name = "Noise Removal";
             break;
-        case PluginSlot::Type::BuiltinNoiseRemovalDSP:
-            processor = std::make_unique<BuiltinNoiseRemovalDSP>();
+        case PluginSlot::Type::BuiltinNoiseRemovalDSP: {
+            // A fresh Add starts working immediately. Preset restoration still
+            // uses its stored mode, including legacy Learn selections.
+            auto dsp = std::make_unique<BuiltinNoiseRemovalDSP>();
+            dsp->setMode(BuiltinNoiseRemovalDSP::Mode::Realtime);
+            processor = std::move(dsp);
             name = "NoiseRemover (DSP)";
             break;
+        }
         case PluginSlot::Type::BuiltinAutoGain:
             processor = std::make_unique<BuiltinAutoGain>();
             name = "Auto Gain";
@@ -1338,7 +1343,7 @@ void VSTChain::prepareChainAsync(
         if (previousLoadThread && previousLoadThread->joinable())
             previousLoadThread->join();
 
-        if (!isAsyncGenerationCurrent(generation)) {
+        if (!aliveFlag->load(std::memory_order_acquire) || !isAsyncGenerationCurrent(generation)) {
             loadWorkerActive_.fetch_sub(1, std::memory_order_acq_rel);
             return;
         }

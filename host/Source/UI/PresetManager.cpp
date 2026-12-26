@@ -1165,10 +1165,7 @@ void PresetManager::importFromJSONTransactionalAsync(
 
             finish(true);
         },
-        [this]() {
-            preloadCache_.requestCancel();
-            preloadCache_.joinPreloadThread();
-        });
+        preloadCache_.makeJoinTask());
 }
 
 void PresetManager::loadPresetAsync(const juce::File& file,
@@ -1354,7 +1351,7 @@ void PresetManager::loadTemporaryChain(RecoveryPlan plan, std::function<void(boo
             suppressPreload_ = false;
             if (onComplete) onComplete(swapped);
         },
-        [this] { preloadCache_.joinPreloadThread(); });
+        preloadCache_.makeJoinTask());
 }
 
 bool PresetManager::resolveTargets(std::vector<TargetPlugin>& targets, VSTChain& chain,
@@ -1807,7 +1804,8 @@ bool PresetManager::saveSlot(int slotIndex)
     return ok;
 }
 
-bool PresetManager::loadSlot(int slotIndex, VSTChain::RecoveryPlan* recovery)
+bool PresetManager::loadSlot(int slotIndex, VSTChain::RecoveryPlan* recovery,
+                             juce::var* loadedPlugins)
 {
     if (slotIndex < 0 || slotIndex >= kNumSlots) return false;
     juce::Logger::writeToLog("[PRESET] Loading slot " + juce::String::charToString(slotLabel(slotIndex)));
@@ -1819,9 +1817,11 @@ bool PresetManager::loadSlot(int slotIndex, VSTChain::RecoveryPlan* recovery)
     bool ok = importChainFromJSON(json, recovery);
     if (ok) {
         setActiveSlotInternal(slotIndex, "loadSlot");
-        // Read slot name from file
+        // Reuse the imported JSON so a subsequent disk change cannot alter the snapshot.
         auto parsed = juce::JSON::parse(json);
         if (auto* root = parsed.getDynamicObject()) {
+            if (loadedPlugins != nullptr)
+                *loadedPlugins = root->getProperty("plugins");
             if (root->hasProperty("name"))
                 slotNames_[static_cast<size_t>(slotIndex)] = root->getProperty("name").toString();
             else
@@ -1983,7 +1983,7 @@ void PresetManager::loadSlotAsync(int slotIndex, std::function<void(bool)> onCom
     Log::audit("PRESET", "Cache miss for slot " + juce::String(slotIndex) + " - using async load path");
     // Suppress deferred triggerPreloads from earlier cache-hit switches.
     // Without this, those deferred callAsyncs start new preload threads
-    // that block the loadThread's preWork (joinPreloadThread).
+    // that block the load worker's preload join.
     suppressPreload_ = true;
     // Signal cancellation now. The loader handles the bounded wait for the
     // previous preload in its preWork callback.
@@ -2014,10 +2014,7 @@ void PresetManager::loadSlotAsync(int slotIndex, std::function<void(bool)> onCom
             triggerPreload();
         },
         // preWork: cancel + join preload thread on background thread (avoids blocking message thread)
-        [this]() {
-            preloadCache_.requestCancel();
-            preloadCache_.joinPreloadThread();
-        });
+        preloadCache_.makeJoinTask());
 }
 
 bool PresetManager::copySlot(int fromSlot, int toSlot)
@@ -2502,10 +2499,7 @@ void PresetManager::applyActiveSlotTransactionAsync(
                 + formatSlotForLog(slotIndex));
             finish(true);
         },
-        [this]() {
-            preloadCache_.requestCancel();
-            preloadCache_.joinPreloadThread();
-        });
+        preloadCache_.makeJoinTask());
 }
 
 } // namespace directpipe

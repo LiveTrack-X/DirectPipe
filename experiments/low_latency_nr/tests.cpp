@@ -274,6 +274,146 @@ int main() {
         }
         require(std::abs(normalizedPower - 0.5) < 1e-5, "single-sided power normalization does not conserve sine RMS");
     });
+    test("audition is the aligned residual, metered before crossfade and self-releasing", [] {
+        for (const int rate : {8000, 44100, 48000, 96000, 192000}) {
+            int n = 64;
+            while (n < rate / 187.5) n *= 2;
+            StftDenoiser clean, audition;
+            clean.prepare(rate, n);
+            audition.prepare(rate, n);
+            std::vector<float> input(rate / 2);
+            std::mt19937 rng(933);
+            std::normal_distribution<float> random(0.0f, 0.032f);
+            for (auto& x : input) x = random(rng);
+            auto a = input, b = input;
+            clean.process(a.data(), a.size(), true);
+            audition.process(b.data(), b.size(), true);
+            clean.takeMeter().powerRatio();
+            audition.takeMeter().powerRatio();
+            a = b = input;
+            audition.setNoiseOnly(true);
+            clean.process(a.data(), a.size(), false, false);
+            audition.process(b.data(), b.size(), false, false);
+            for (int i = n; i < rate / 4; ++i)
+                require(std::abs(input[i - n] - (a[i] + b[i])) < 1e-6f, "misaligned residual");
+            for (int i = rate / 3; i < rate / 2; ++i)
+                require(a[i] == b[i], "unrenewed audition stayed enabled");
+            const float powerRatio = audition.takeMeter().powerRatio();
+            require(powerRatio == clean.takeMeter().powerRatio(), "audition altered metering");
+            const double measured = rms(a, 0, a.size()) / rms(input, 0, input.size());
+            require(std::abs(powerRatio - measured * measured) < 1e-6, "meter is not aligned to input");
+            require(powerRatio < 0.5f, "fixture had no useful attenuation");
+            require(audition.takeMeter().powerRatio() == 1, "empty meter interval must reset");
+        }
+    });
+    test("band-limited mask is unity outside the selected bins and changes without resetting delay", [] {
+        StftDenoiser dsp;
+        dsp.prepare(48000, 256, 18);
+        dsp.setFrequencyRange(750, 1500);
+        std::array<float, 129> powers{}, noise{}, gains{};
+        noise.fill(0.5f);
+        require(dsp.setNoiseProfile(noise.data(), 129), "profile rejected");
+        std::vector<float> samples(24000, 0.0f);
+        dsp.process(samples.data(), samples.size(), false, false);
+        require(dsp.copyAnalysis(powers.data(), noise.data(), gains.data(), 129) == 129, "analysis missing");
+        for (int i = 0; i < 129; ++i)
+            require(i >= 4 && i <= 8 ? gains[i] < 0.14f : gains[i] == 1, "inclusive band mismatch");
+        dsp.setFrequencyRange(0, 96000);
+        dsp.process(samples.data(), samples.size(), false, false);
+        dsp.copyAnalysis(powers.data(), noise.data(), gains.data(), 129);
+        require(*std::max_element(gains.begin(), gains.end()) < 0.14f, "full band did not restore");
+        dsp.setReductionDb(0);
+        samples[500] = 0.25f;
+        dsp.process(samples.data(), 545);
+        dsp.setFrequencyRange(6000, 12000);
+        dsp.process(samples.data() + 545, samples.size() - 545);
+        require(std::abs(samples[756] - 0.25f) < 1e-5f, "live range change lost the delayed impulse");
+    });
+    test("sensitivity changes suppression but preserves manual spectrum", [] {
+        StftDenoiser dsp;
+        dsp.prepare(48000, 256);
+        std::vector<float> noise(48000);
+        std::mt19937 rng(64);
+        std::normal_distribution<float> random(0.0f, 0.02f);
+        for (auto& x : noise) x = random(rng);
+        auto capture = noise;
+        dsp.process(capture.data(), capture.size(), true);
+        std::array<float, 129> before{}, after{};
+        dsp.copyNoiseProfile(before.data(), 129);
+        const auto level = [&](float sensitivity) {
+            dsp.setSensitivityDb(sensitivity);
+            auto output = noise;
+            dsp.process(output.data(), output.size(), false, false);
+            return rms(output, 24000, 48000);
+        };
+        const double low = level(-9), normal = level(0), high = level(9);
+        std::cout << "MEASURE sensitivity -9/0/+9 dB, output RMS " << low << " / " << normal << " / " << high << '\n';
+        require(low > normal * 1.4 && normal > high * 1.02, "threshold offset had no ordered effect");
+        require(dsp.copyNoiseProfile(after.data(), 129) == 129 && before == after, "sensitivity changed learned noise");
+    });
+    test("protection preserves vocal-band tails and short high-frequency bursts independently", [] {
+        const auto compare = [](bool burst, float voice, float transient) {
+            StftDenoiser dsp;
+            dsp.prepare(48000, 256, 18);
+            dsp.setProtection(voice, transient);
+            std::array<float, 129> profile{};
+            profile.fill(1.0f);
+            dsp.setNoiseProfile(profile.data(), 129);
+            std::vector<float> data(36000);
+            const int start = 24000;
+            const int duration = burst ? 144 : 4800;
+            for (int i = start; i < start + duration; ++i) {
+                const double amplitude = burst ? 0.06 : (i < start + 2400 ? 0.027 : 0.014);
+                data[i] = static_cast<float>(amplitude * std::sin((burst ? 6000 : 1125) * 6.283185307179586 * i / 48000));
+            }
+            dsp.process(data.data(), data.size(), false, false);
+            return rms(data, start + 256 + (burst ? 0 : 2400), start + duration + 256);
+        };
+        const double voice = compare(false, 100, 0) / compare(false, 0, 0);
+        const double onset = compare(true, 0, 100) / compare(true, 0, 0);
+        std::cout << "MEASURE synthetic tail / onset level change (dB) "
+                  << 20 * std::log10(voice) << " / " << 20 * std::log10(onset) << '\n';
+        require(voice > 1.25, "no increased preservation on synthetic voice tail");
+        require(onset > 1.15, "no increased preservation on burst");
+        require(compare(true, 100, 0) == compare(true, 0, 0), "voice protection leaked into 6 kHz tone");
+    });
+    test("adaptive speed changes tracking rate, not the frozen profile or audio latency", [] {
+        const auto estimate = [](float speed, bool adaptive) {
+            StftDenoiser dsp;
+            dsp.prepare(48000, 256, 0);
+            dsp.setAdaptiveSpeed(speed);
+            std::vector<float> capture(12000, 0.03f), quieter(48000, 0.023f);
+            dsp.process(capture.data(), capture.size(), true);
+            dsp.process(quieter.data(), quieter.size(), false, adaptive);
+            std::array<float, 129> noise{};
+            require(dsp.copyNoiseProfile(noise.data(), 129) == 129, "missing tracked spectrum");
+            require(dsp.latencySamples() == 256 && std::abs(quieter[256] - 0.023f) < 1e-6f, "tracking added delay");
+            return noise[0];
+        };
+        const float slow = estimate(0, true), normal = estimate(50, true), fast = estimate(100, true);
+        require(slow > normal && normal > fast, "tracking speed did not change estimate");
+        require(estimate(0, false) == estimate(100, false), "speed affected a frozen profile");
+    });
+    test("all tuning changes, metering and audition are allocation-free in rendering", [] {
+        StftDenoiser dsp;
+        dsp.prepare(192000, 1024);
+        std::array<float, 8192> input{};
+        input.fill(0.01f);
+        allocations = 0;
+        trackAllocations = true;
+        dsp.setAdaptiveSpeed(80);
+        dsp.setSensitivityDb(6);
+        dsp.setFrequencyRange(200, 30000);
+        dsp.setProtection(90, 50);
+        dsp.setNoiseOnly(true);
+        dsp.process(input.data(), input.size(), false, true, true);
+        const float ratio = dsp.takeMeter().powerRatio();
+        dsp.setNoiseOnly(false);
+        dsp.process(input.data(), input.size(), false, true, true);
+        trackAllocations = false;
+        require(allocations == 0, "allocation during tuned processing");
+        require(std::isfinite(ratio), "invalid meter value");
+    });
     std::cout << passed << " passed, " << failed << " failed\n";
     return failed == 0 ? 0 : 1;
 }

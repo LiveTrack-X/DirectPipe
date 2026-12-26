@@ -1,6 +1,6 @@
 # DirectPipe Stream Deck Plugin / 스트림 덱 플러그인
 
-> **미출시 / Unreleased** · **DirectPipe 4.5.5 · Stream Deck 4.5.5.0** · [개발 현황 / Development status](RELEASE_4_5_5.md)
+> **DirectPipe 4.5.5 · Stream Deck 4.5.5.0** · [검증 기록 / Release checks](RELEASE_4_5_5.md)
 
 > **4.4.0.0** — Action IDs, saved settings and the control protocol are unchanged. Receiver upkeep is available through the Windows host **Settings > Update Receiver...**, separately from Stream Deck installation. The 4.3.0 host updater replaces only the host; update Receivers after launching 4.4.0. / 액션·설정·프로토콜은 유지합니다. 4.3.0 자동 갱신은 본체만 교체하므로 4.4.0 실행 후 Windows Settings에서 Receiver도 갱신하세요.
 
@@ -28,7 +28,7 @@ DirectPipe Stream Deck 플러그인은 WebSocket으로 호스트에 연결하여
 ## Prerequisites / 요구 사항
 
 - **DirectPipe** running with WebSocket server enabled (port 8765) / DirectPipe 실행 중 (WebSocket 서버 활성화)
-- **Elgato Stream Deck** software v7.1+ for source builds from main / main에서 빌드한 플러그인은 Stream Deck 소프트웨어 v7.1+ 필요
+- **Elgato Stream Deck** software v7.1+ for the 4.5.5.0 plug-in / 4.5.5.0 플러그인은 Stream Deck 소프트웨어 v7.1+ 필요
 - **Node.js** v24 (runtime provided by Stream Deck) / Node.js v24 (Stream Deck이 런타임 제공)
 
 ---

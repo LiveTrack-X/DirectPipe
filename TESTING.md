@@ -126,25 +126,38 @@ ctest --test-dir build -C Release --output-on-failure --no-tests=error -R 'Devic
 - **WAV** — 출력 스트림의 쓰기·헤더·동기화 실패를 주입합니다. / Inject write, header and flush failures. Keep physical disk exhaustion separate.
 - **Receiver** — 누락·손상 상태와 연결별 진단을 검사합니다. 4.5.2에서 저장한 VST2·VST3 상태는 [4.5.4 Windows 패키지로 별도 복원](docs/RELEASE_4_5_4.md)했습니다. / The tests cover partial and corrupt state and per-connection counters. The [packaged 4.5.4 Windows Receiver](docs/RELEASE_4_5_4.md) also restored ten 4.5.2 states in each format.
 
-## NoiseRemover (DSP) and Receiver defaults — 4.5.2
+## NoiseRemover (DSP) in 4.5.5 and Receiver defaults
 
 Reproduce the standalone production-core checks without JUCE or proprietary SDKs
 using the [native DSP build commands](docs/BUILDING.md#native-dsp-core-and-host-integration-452).
 The JUCE host suite covers `BuiltinNoiseRemovalDSPTest`, `DspNoiseSpectrumViewTest`
-and graph/preset integration; the actual Receiver suite covers fresh defaults and
-saved-choice restoration. Source/test inventories are not execution results;
-fresh pass/skip/fail counts belong in the [current release evidence](docs/RELEASE_4_5_4.md).
+and graph/preset integration. The separate Receiver suite covers fresh defaults and
+saved-choice restoration. See [4.5.5 local results](docs/RELEASE_4_5_5.md).
+To inspect the editor, run the host tests with
+`--gtest_filter=BuiltinNoiseRemovalDSPTest.EditorControlsSelectModesAndShowExactLatency`.
+Set `DIRECTPIPE_DSP_EVIDENCE_DIR` to an absolute output directory for PNGs and
+`DIRECTPIPE_DSP_DESKTOP=1` to show the JUCE test window with generated audio.
+The desktop audition check needs the window in the foreground. Use a separate
+test desktop if another program has focus.
 
 Manual follow-up checklist (unchecked until explicitly observed):
 
-- [ ] Manually add **Built-in → NoiseRemover (DSP)**; AUTO creation/reset and
-  `auto_processors_add` still add only Filter + RNNoise + Auto Gain.
-- [ ] Learn captures two seconds of background-only input; orange freezes while
-  blue input continues moving. Relearn replaces the profile only when complete.
-- [ ] Realtime adapts, retains the previous manual profile, and switching back to
-  Learn restores it. Interrupting Relearn does not save a partial profile.
-- [ ] Save/load a slot or preset with mode/reduction/completed profile; incompatible
-  sample rates require Learn again. Existing RNNoise and ordinary VST states restore.
+- [ ] Manually add **Built-in → NoiseRemover (DSP)**. Check that Simple opens
+  in Auto. AUTO creation/reset and `auto_processors_add` still add only Filter,
+  RNNoise and Auto Gain.
+- [ ] Select **Learn → Start Learning** with only background noise. Check that
+  elapsed audio time continues past two seconds. Expand and collapse without
+  interrupting capture. Select **Finish Learning** when ready. In Advanced,
+  orange freezes while blue continues moving.
+- [ ] Begin **Relearn**, then switch to Auto or close the window. Returning to
+  Learn should restore the last completed capture. Also try immediately finishing
+  and capturing digital silence. Neither should replace a working result.
+- [ ] Check the reduction meter, sensitivity, band limits, Auto tracking speed,
+  voice and transient protection. Off air, hold **Noise Only** and verify normal
+  output returns on release, collapse or close. Audition affects live outputs.
+- [ ] Save and load a slot or preset with the mode, controls and finished capture.
+  An incompatible sample rate requires learning again. Check old DSP presets,
+  RNNoise and ordinary VST states too.
 - [ ] At 48 kHz both modes show 256 samples / 5.333 ms, including Learn required,
   capture and 0 dB. Other native rates follow the DSP guide, with graph PDC included.
 - [ ] L/Mono and R show their own input/noise/mask data; purple is applied reduction,

@@ -5,10 +5,15 @@ DirectPipe의 주요 변경 사항을 기록합니다. 이 저장소에서 관�
 
 ---
 
-## [4.5.5] - Unreleased / 미출시
+## [4.5.5] - 2026-12-26
+
+- NoiseRemover (DSP)는 간단한 Auto와 Learn 화면으로 열립니다. 학습 시작과 종료를 직접 정할 수 있고, Advanced에서 음성 보호와 주파수 범위 등을 조절합니다.
+- NoiseRemover (DSP) opens in Simple with Auto and manual Start/Finish learning. Advanced adds sensitivity, tracking speed, voice and transient protection, band limits, live reduction and a hold-to-audition Noise Only control.
 
 - Windows 복구 도구에서 플러그인 없이 음소거로 시작하거나 시작 설정과 프로그램을 각각 복구할 수 있습니다.
 - Windows Recovery offers a muted session without plug-ins, startup settings restore and separate host repair.
+- The last successful startup snapshot includes the chain inherited from a slot. Delayed recovery loads can finish safely during shutdown.
+- 마지막 정상 시작 사본에 슬롯에서 불러온 플러그인도 저장합니다. 임시 복구 직후 종료할 때 백그라운드 작업이 정리된 캐시에 접근하는 문제를 수정했습니다.
 
 - Windows updates handle fast host exit and show progress through restart. Startup confirmation allows up to three minutes.
 - Windows 업데이트 중 앱이 빠르게 종료돼도 설치를 이어갑니다. 재시작까지 진행 상황을 표시하고 시작 완료를 최대 3분간 기다립니다.

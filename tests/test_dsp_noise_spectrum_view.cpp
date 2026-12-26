@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <gtest/gtest.h>
+#include "../host/Source/UI/DirectPipeLookAndFeel.h"
 #include "../host/Source/UI/DspNoiseSpectrumView.h"
 #include <chrono>
 #include <cmath>
@@ -83,6 +84,22 @@ TEST(DspNoiseSpectrumViewTest, ChannelSelectionAndCaptureCaptionsDescribeActualP
     EXPECT_TRUE(view.getProfileCaption().contains("Adaptive"));
 }
 
+TEST(DspNoiseSpectrumViewTest, LiveReductionReadsChannelPowerAndExpiresWithCurves)
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    DspNoiseSpectrumView view;
+    auto snapshot = exampleSnapshot();
+    snapshot.powerRatio = {0.25f, 0.01f, 0.1f};
+    view.updateSnapshot(&snapshot, 100.0);
+    EXPECT_NEAR(view.getReductionDb(), 6.0206f, 0.001f);
+    view.setSelectedChannel(1);
+    EXPECT_NEAR(view.getReductionDb(), 20.0f, 0.001f);
+    EXPECT_NEAR(view.getReductionDb(true), 10.0f, 0.001f);
+    view.updateSnapshot(nullptr, 900.0);
+    EXPECT_FALSE(view.hasVisibleData());
+    EXPECT_EQ(view.getReductionDb(), 0.0f);
+}
+
 TEST(DspNoiseSpectrumViewTest, InvalidGeometryClearsDataInsteadOfReusingPriorRate)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -151,14 +168,20 @@ TEST(DspNoiseSpectrumViewTest, ActualProcessorDrivenEditorFixtures)
     juce::ScopedJuceInitialiser_GUI gui;
     BuiltinNoiseRemovalDSP processor;
     processor.prepareToPlay(48000, 256);
+    directpipe::DirectPipeLookAndFeel theme;
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+    editor->setLookAndFeel(&theme);
+    for (auto* child : editor->getChildren())
+        if (auto* button = dynamic_cast<juce::TextButton*>(child))
+            if (button->getName() == "Advanced") button->onClick();
     DspNoiseSpectrumView* spectrum = nullptr;
     juce::Slider* reduction = nullptr;
     for (auto* child : editor->getChildren()) {
         if (auto* view = dynamic_cast<DspNoiseSpectrumView*>(child)) spectrum = view;
-        if (auto* slider = dynamic_cast<juce::Slider*>(child)) reduction = slider;
+        if (child->getName() == "Reduction") reduction = dynamic_cast<juce::Slider*>(child);
     }
     ASSERT_NE(spectrum, nullptr);
+    ASSERT_TRUE(spectrum->isVisible());
     ASSERT_NE(reduction, nullptr);
     int64_t sample = 0;
     const auto render = [&](int count, bool voice) {
@@ -215,12 +238,18 @@ TEST(DspNoiseSpectrumViewTest, ActualProcessorDrivenEditorFixtures)
     capture("spectrum-capturing", "Capturing");
     EXPECT_TRUE(spectrum->getProfileCaption().contains("Capturing"));
     render(80000, false);
+    processor.finishLearning();
     render(12000, true);
     capture("spectrum-frozen-left", "Frozen");
     EXPECT_TRUE(spectrum->getProfileCaption().contains("Frozen"));
     spectrum->setSelectedChannel(1);
     capture("spectrum-frozen-right", "Frozen");
     processor.setMode(BuiltinNoiseRemovalDSP::Mode::Realtime);
+    processor.setAdaptiveSpeed(70);
+    processor.setSensitivityDb(3);
+    processor.setVoiceProtection(60);
+    processor.setTransientProtection(30);
+    processor.setFrequencyRange(375, 8500);
     render(48000, true);
     capture("spectrum-realtime", "Adaptive");
     EXPECT_TRUE(spectrum->getProfileCaption().contains("Adaptive"));

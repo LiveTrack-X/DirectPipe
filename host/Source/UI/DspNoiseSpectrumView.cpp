@@ -83,9 +83,16 @@ juce::String DspNoiseSpectrumView::getProfileCaption() const
     return snapshot_.realtime ? "Adaptive noise estimate" : "Frozen noise estimate";
 }
 
+float DspNoiseSpectrumView::getReductionDb(bool combined) const noexcept
+{
+    if (!visible_) return 0.0f;
+    const auto ratio = snapshot_.powerRatio[combined ? 2 : static_cast<size_t>(getSelectedChannel())];
+    return std::isfinite(ratio) ? -10.0f * std::log10(juce::jlimit(1.0e-12f, 1.0f, ratio)) : 0.0f;
+}
+
 void DspNoiseSpectrumView::resized()
 {
-    channelCombo_.setBounds(getWidth() - 112, 0, 108, 25);
+    channelCombo_.setBounds(getWidth() - 105, 8, 94, 26);
 }
 
 void DspNoiseSpectrumView::paint(juce::Graphics& g)
@@ -95,20 +102,32 @@ void DspNoiseSpectrumView::paint(juce::Graphics& g)
     g.fillRoundedRectangle(getLocalBounds().toFloat(), 6.0f);
     g.setColour(textColour);
     g.setFont(juce::Font(13.0f, juce::Font::bold));
-    g.drawText("SPECTRUM / NOISE ESTIMATE", 10, 0, getWidth() - 132, 25, juce::Justification::centredLeft);
+    g.drawText("Live reduction", 14, 8, 100, 26, juce::Justification::centredLeft);
+    const float reduction = getReductionDb();
+    auto meter = juce::Rectangle<float>(118, 18, static_cast<float>(getWidth() - 307), 6);
+    g.setColour(gridColour);
+    g.fillRoundedRectangle(meter, 3);
+    if (visible_ && reduction > 0) {
+        g.setColour(maskColour);
+        g.fillRoundedRectangle(meter.withWidth(meter.getWidth() * juce::jmin(1.0f, reduction / 24.0f)), 3);
+    }
+    g.setColour(visible_ ? maskColour : mutedColour);
+    g.setFont(juce::Font(15.0f, juce::Font::bold));
+    g.drawText(visible_ ? juce::String(reduction < 0.05f ? 0.0f : reduction, 1) + " dB" : "-- dB",
+               getWidth() - 186, 7, 70, 27, juce::Justification::centredRight);
     g.setFont(juce::Font(12.0f));
     const auto legend = [&](juce::Colour colour, const juce::String& text, int x, int y, int width) {
         g.setColour(colour);
         g.fillRoundedRectangle(static_cast<float>(x), static_cast<float>(y + 7), 14.0f, 3.0f, 1.0f);
         g.drawText(text, x + 21, y, width - 21, 19, juce::Justification::centredLeft);
     };
-    legend(inputColour, "Input (includes voice)", 12, 29, 210);
-    legend(noiseColour, getProfileCaption(), 228, 29, getWidth() - 238);
+    legend(inputColour, "Input", 14, 42, 72);
+    legend(noiseColour, getProfileCaption(), 90, 42, getWidth() - 192);
     g.setColour(mutedColour);
-    g.setFont(juce::Font(11.0f));
-    g.drawText("Power / FFT bin (dBFS)", 64, 50, 240, 18, juce::Justification::centredLeft);
+    g.setFont(juce::Font(11.5f));
+    g.drawText("dBFS / bin", getWidth() - 99, 42, 84, 19, juce::Justification::centredRight);
     const int maskTitleY = static_cast<int>(plots.upper.getBottom()) + 12;
-    legend(maskColour, "Applied reduction (dB) - actual DSP gain", 64, maskTitleY, getWidth() - 78);
+    legend(maskColour, "Reduction by frequency (dB)", 14, maskTitleY, getWidth() - 28);
 
     for (const auto plot : {plots.upper, plots.lower}) {
         g.setColour(juce::Colour(0xff12121c));
@@ -134,6 +153,20 @@ void DspNoiseSpectrumView::paint(juce::Graphics& g)
     const auto frequencyX = [&](double hz) {
         return plots.upper.getX() + plots.upper.getWidth() * static_cast<float>(std::log(hz / 20.0) / logRange);
     };
+    // Darken frequencies outside the selected processing band. Keep the input
+    // and noise curves visible for comparing the suppressed and untreated bins.
+    if (geometryAvailable) {
+        const float low = frequencyX(juce::jlimit(20.0, maximumHz, static_cast<double>(band_.lowHz)));
+        const float high = frequencyX(juce::jlimit(20.0, maximumHz, static_cast<double>(band_.highHz)));
+        for (const auto plot : {plots.upper, plots.lower}) {
+            g.setColour(juce::Colour(0xff080812));
+            g.fillRect(plot.withRight(low));
+            g.fillRect(plot.withLeft(high));
+            g.setColour(maskColour.withAlpha(0.7f));
+            if (low > plot.getX()) g.drawVerticalLine(juce::roundToInt(low), plot.getY(), plot.getBottom());
+            if (high < plot.getRight()) g.drawVerticalLine(juce::roundToInt(high), plot.getY(), plot.getBottom());
+        }
+    }
     float previousTick = plots.upper.getX() - 100;
     for (const double hz : {20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0,
                             10000.0, 20000.0, 50000.0}) {
@@ -191,14 +224,14 @@ void DspNoiseSpectrumView::paint(juce::Graphics& g)
         curve(snapshot_.gains[channel], plots.lower, maskColour, true);
         g.setFont(juce::Font(11.0f));
         g.setColour(mutedColour);
-        g.drawText("Frequency (Hz, log)  |  " + juce::String(binHz, 1) + " Hz/bin  |  FFT "
-            + juce::String(snapshot_.fftSize) + "  |  " + juce::String(snapshot_.sampleRate / 1000, 1)
-            + " kHz  |  DC omitted", 8, getHeight() - 20, getWidth() - 16, 18, juce::Justification::centred);
+        g.drawText("Hz (log)   /   " + juce::String(binHz, 1) + " Hz/bin   /   FFT "
+            + juce::String(snapshot_.fftSize) + "   /   " + juce::String(snapshot_.sampleRate / 1000, 1)
+            + " kHz   /   No DC", 8, getHeight() - 20, getWidth() - 16, 18, juce::Justification::centred);
     } else {
         g.setFont(juce::Font(13.0f));
         g.setColour(textColour);
         const auto message = stale_ ? "Waiting for audio - spectrum expired"
-            : snapshot_.active ? "Waiting for a complete DSP analysis frame" : "DSP inactive - no current spectrum";
+            : snapshot_.sampleRate > 0 ? "Waiting for audio" : "DSP inactive - no current spectrum";
         g.drawText(message, plots.upper.reduced(8).toNearestInt(), juce::Justification::centred);
         g.setFont(juce::Font(11.0f));
         g.setColour(mutedColour);

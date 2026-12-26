@@ -769,10 +769,11 @@ TEST_F(VSTChainTest, DspNoiseRemovalIsManualBuiltinWithAccurateGraphDelay) {
     const auto snapshots = chain_->getPluginStatusSnapshot();
     ASSERT_EQ(snapshots.size(), 1u);
     EXPECT_EQ(snapshots[0].latencySamples, 256);
-    EXPECT_TRUE(snapshots[0].processingStatus.contains("Learn"));
+    EXPECT_TRUE(snapshots[0].processingStatus.contains("Auto"));
     auto* dsp = dynamic_cast<BuiltinNoiseRemovalDSP*>(chain_->getPluginSlot(0)->getProcessor());
     ASSERT_NE(dsp, nullptr);
-    dsp->setMode(BuiltinNoiseRemovalDSP::Mode::Realtime);
+    EXPECT_EQ(dsp->getMode(), BuiltinNoiseRemovalDSP::Mode::Realtime);
+    dsp->setMode(BuiltinNoiseRemovalDSP::Mode::Learn);
     EXPECT_EQ(dsp->getLatencySamples(), 256);
     EXPECT_EQ(chain_->getTotalChainPDC(), 256);
     chain_->prepareToPlay(96000.0, 64);

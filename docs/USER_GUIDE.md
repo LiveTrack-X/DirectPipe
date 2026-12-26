@@ -1,6 +1,6 @@
 # DirectPipe User Guide / 사용자 가이드
 
-> **미출시 / Unreleased** · **Guide Version 4.5.5 / 4.5.5 사용 가이드** · [4.5.5 status / 개발 현황](RELEASE_4_5_5.md) · [Releases / 릴리스](https://github.com/LiveTrack-X/DirectPipe/releases)
+> **Guide Version 4.5.5 / 4.5.5 사용 가이드** · [4.5.5 checks / 검증 기록](RELEASE_4_5_5.md) · [Releases / 릴리스](https://github.com/LiveTrack-X/DirectPipe/releases)
 > [업데이트 방법 / Update instructions](#인앱-업데이트--in-app-update) · [플랫폼 가이드 / Platform guide](PLATFORM_GUIDE.md)
 
 ## 시작하기 / Getting Started
@@ -635,7 +635,7 @@ Auto chain order: Filter -> Noise Removal -> Auto Gain -> Post Limiter -> Global
 |---------|------|----------|
 | **Filter** | HPF (하이패스) + LPF (로우패스) | HPF ON 60Hz, LPF OFF |
 | **Noise Removal** | RNNoise AI 노이즈 제거 + VAD 게이팅 | Standard (VAD 0.70), Hold 300ms |
-| **NoiseRemover (DSP)** | 수동 Learn/frozen 또는 Realtime/adaptive 추정 / Manual Learn/frozen or Realtime/adaptive estimation; excluded from AUTO | Learn, Reduction 12 dB; Learn required until captured |
+| **NoiseRemover (DSP)** | 수동 추가, 자동 추적 또는 직접 학습 / Add manually, then choose Auto or Learn | Auto, Reduction 12 dB |
 | **Auto Gain** | LUFS 기반 자동 볼륨 레벨러 + 고정 Post Limiter | Target -15 LUFS, Max Gain 22 dB, Limiter Ceiling -1.0 dBTP |
 
 ### DPWIM 설치·업데이트 (Windows 전용)
@@ -691,28 +691,29 @@ AI 기반 노이즈 억제. 배경 소음(키보드, 팬, 환경 소음)을 실�
 - **동작 상태 / Status**: 체인과 편집창에서 `Active: native 48 kHz`, `Active: 44.1 -> 48 -> 44.1 kHz` 또는 비활성 이유를 표시합니다. 오디오 설정 변경 시 갱신됩니다 / The chain and editor show native/converted activity or the inactive reason and refresh after audio changes.
 - **입출력 L/R 미터 / Input/output L/R meters**: 기존 양쪽 미터 영역에서 L/R을 따로 표시합니다. 입력은 Mono 혼합·복제 전의 선택된 캡처 채널에 게인·입력 뮤트를 반영한 값, 출력은 최종 보호 후 / 목적지별 볼륨·뮤트 전의 처리 신호입니다. 입력이 한쪽뿐이면 다른 입력 막대는 0이며, Mono 출력의 두 막대는 같을 수 있습니다 / Input shows selected capture channels before Mono mixing/duplication, with gain/mute applied; output is post final protection, pre destination volume/mute. Only the Mono output copies may display equal channels.
 
-#### NoiseRemover (DSP) — 4.5.2
+#### NoiseRemover (DSP) — 4.5.5
 
-`Add Plugin -> Built-in -> NoiseRemover (DSP)`에서 수동 추가합니다. AUTO에는 포함하지 않습니다.
-Learn은 소음만 있는 상태로 2초 학습 후 프로필을 고정하고, Realtime은 추정치를 계속 갱신합니다.
-모드·감쇠량·완료된 수동 프로필은 프리셋에 저장됩니다. 학습/프로필 없음/감쇠 0에서도
-FFT 버퍼 지연은 남습니다: 48 kHz에서 256 samples = 5.333 ms, 44.1 kHz에서 5.805 ms.
-장치/Receiver 지연은 별도입니다. 편집창 위 그래프는 현재 입력(파랑, 음성 포함)과 노이즈 추정치(주황), 아래 그래프는 실제 적용 감쇠량(보라)을 표시합니다. Learn 완료 후 주황 프로필은 고정됩니다. 다른 주파수와 제한은 [DSP 가이드](DSP_NOISE_REMOVAL.md)를 참조하세요.
+**Add Plugin → Built-in → NoiseRemover (DSP)**에서 추가하세요. 처음에는 간단한 화면으로 열립니다.
+기존 프리셋은 저장한 모드를 유지합니다. 이 플러그인의 Auto와 기존 AUTO 프리셋은 별개입니다.
 
-Manual-only DSP noise suppression with frozen Learn or adaptive Realtime modes. Capture two seconds
-of background noise in Learn; a completed profile is retained across mode changes and saved in
-presets. Both modes report the actual native FFT delay, including zero attenuation or no profile.
-Reduction ranges from 0 to 24 dB (default 12 dB). With no compatible profile, Learn required
-passes delayed audio until Learn completes. Realtime's changing estimate and partial captures
-do not replace the completed manual profile. Profiles must match the sample rate/FFT geometry;
-relearn after an incompatible rate change. Statistical tracking can affect weak or sustained
-voice; real vocal/singing and hardware acceptance remain unverified unless recorded in the
-[current release evidence](RELEASE_4_5_2.md).
+- **Auto**는 새로 추가할 때의 기본값입니다. 배경 소음 변화를 자동으로 추적합니다.
+- **Learn**은 선풍기처럼 일정한 소음에 적합합니다. 배경음만 들릴 때 **Start Learning**을 누르고, 말하지 않은 채 원하는 만큼 기다렸다가 **Finish Learning**을 누르세요. 시간제한은 없습니다.
+- **Relearn**으로 다시 학습할 수 있습니다. 완료 전에 Auto로 전환하거나 창을 닫으면 이전 결과가 유지됩니다. 입력이 없거나 너무 짧아 분석하지 못해도 기존 결과는 바뀌지 않습니다.
+- **Advanced**에서 감쇠량, 민감도, 자동 추적 속도, 음성과 순간음 보호, 주파수 범위를 조절합니다. **Simple**로 접어도 설정과 진행 중인 학습은 유지됩니다.
+- **Hold: Noise Only**를 누르는 동안 제거된 소리가 방송과 녹음을 포함한 출력으로 전달됩니다. 방송 전에 확인하고 버튼을 놓으세요.
 
-Select **L / Mono** or **R** to inspect each channel. Blue includes all current input, including
-speech; orange is the noise estimate (frozen after Learn); purple is the actual applied gain
-reduction, not isolated removed-noise audio. The view labels Hz/bin and shades unresolved low
-frequencies. Curves expire after 750 ms without fresh audio; viewing them adds no audio delay.
+Add the processor manually. New instances open in **Auto**. Existing presets
+retain their mode. For steady noise, select **Learn → Start Learning**, keep
+quiet, then choose **Finish Learning** whenever ready. Closing the window or
+switching to Auto before Finish preserves the last completed result.
+
+Open **Advanced** to tune suppression, protection and frequency limits. Hold
+**Noise Only** off air because it changes the chain output, including live feeds.
+Select **Simple** to collapse the controls without changing the sound.
+
+48 kHz에서 DSP 지연은 256샘플(5.333 ms)입니다. 장치 지연은 별도입니다. / DSP delay
+at 48 kHz is 256 samples (5.333 ms), plus device latency. See the
+[DSP guide](DSP_NOISE_REMOVAL.md) for settings, graphs and limits.
 
 #### Auto Gain (자동 게인 / LUFS AGC)
 
@@ -1334,7 +1335,7 @@ View all app events (audio engine, plugins, WebSocket, HTTP, etc.) in real-time.
 | **Update Receiver...** (Windows) | 기존 설치 경로·버전 확인 후 공개판으로 갱신. 사용자 폴더 선택, 사용 중이면 Retry/Later / Review installed paths/versions and update from a public release; custom folder selection and Retry/Later for files in use |
 | **Factory Reset** | 설정, 컨트롤, 프리셋(A–E와 Auto 포함), 플러그인 캐시, 검색 폴더 변경 사항(4.5.4), 녹음 설정과 관련 백업을 지웁니다. 기본 녹음 폴더의 WAV 파일은 유지합니다. / Remove settings, controls, presets (including A–E and Auto), plugin cache, scan folder overrides (4.5.4), recording configuration and associated backups. WAV files in the default recording folder are kept. |
 
-**Windows 시작 복구 / Windows startup recovery (4.5.5 개발 빌드 / development build)**
+**Windows 시작 복구 / Windows startup recovery (4.5.5)**
 
 AppData를 삭제하지 마세요. **Settings → Recovery...** 또는 본체 옆의 **DirectPipe Recovery.exe**를 열어 누락된 플러그인과 설정 사본을 확인하세요. **Start Without Plug-ins (Muted)**는 기존 설정을 유지하고 별도 폴더에서 음소거 상태로 시작합니다.
 
@@ -1342,7 +1343,7 @@ AppData를 삭제하지 마세요. **Settings → Recovery...** 또는 본체 �
 
 Keep AppData intact. Open **Settings → Recovery...** or run **DirectPipe Recovery.exe** beside the host. Try a muted, isolated session first. Quit the host before restoring settings or repairing the executable. Choose **Start DirectPipe** when prompted. See [Windows recovery](WINDOWS_UPDATE_RECOVERY.md) for backup locations and version checks.
 
-**임시 플러그인 복구 / Temporary plug-in recovery (개발 빌드 / development build)**
+**임시 플러그인 복구 / Temporary plug-in recovery**
 
 프리셋이나 활성 슬롯을 불러오거나 전체 백업을 복원할 때 **Plug-ins unavailable** 창에서 문제가 생긴 플러그인과 원인을 확인하세요. 로그에 기록된 경로를 확인하고 설치 폴더를 다시 스캔할 수 있습니다. **Load temporarily**를 누르면 현재 오디오·제어 설정으로 나머지 플러그인만 실행합니다. 방송 전에 음량을 확인하세요. **Save Temp As**로 별도 프리셋을 저장할 수 있습니다. 정상 슬롯을 선택하면 자동 저장이 재개되고, 임시 상태에서 재시작하면 기존 설정으로 돌아갑니다.
 

@@ -14,10 +14,13 @@ public:
     int getSelectedChannel() const noexcept { return channelCombo_.getSelectedId() == 2 ? 1 : 0; }
     bool hasVisibleData() const noexcept { return visible_; }
     juce::String getProfileCaption() const;
+    float getReductionDb(bool combined = false) const noexcept;
+    void setFrequencyRange(BuiltinNoiseRemovalDSP::FrequencyRange band) { band_ = band; }
     void paint(juce::Graphics&) override;
     void resized() override;
 private:
     BuiltinNoiseRemovalDSP::SpectrumSnapshot snapshot_;
+    BuiltinNoiseRemovalDSP::FrequencyRange band_;
     juce::ComboBox channelCombo_;
     bool visible_ = false, stale_ = false, haveGeneration_ = false;
     double lastFreshMs_ = 0;

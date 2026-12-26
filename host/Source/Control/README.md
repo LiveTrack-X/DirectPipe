@@ -70,7 +70,7 @@ HttpApiServer reads StateBroadcaster.toJSON() on GET /api/status.
 | `ActionDispatcher.h/cpp` | 통합 액션 인터페이스. 모든 제어 소스 -> 메시지 스레드 리스너 전달. `Action` enum 및 `ActionEvent` 정의 |
 | `ActionHandler.h/cpp` | ActionEvent 라우팅. Panic mute 로직 통합 (`doPanicMute`) + 레거시 토글/명시 set 모드 지원. AudioEngine/PresetManager/UI 콜백 연결 |
 | `ControlMapping.h/cpp` | 단축키/MIDI/서버 매핑의 JSON 직렬화/역직렬화. `ControlConfig` 구조체. Portable 모드 지원 |
-| `SettingsAutosaver.h/cpp` | Dirty-flag 패턴 + 1초 디바운스 자동 저장. `saveNow()`은 성공 여부를 반환하며 실패 시 dirty를 유지해 재시도 |
+| `SettingsAutosaver.h/cpp` | Dirty-flag 패턴 + 1초 디바운스 자동 저장. 시작할 때 정상 슬롯으로 채운 플러그인도 `settings.last-good.dppreset`에 기록한다. `saveNow()`은 성공 여부를 반환하며 실패 시 dirty를 유지해 재시도 |
 | `HotkeyHandler.h/cpp` | 글로벌 키보드 단축키. Windows: `RegisterHotKey` + 메시지 창. macOS: `CGEventTap`. Linux: stub |
 | `MidiHandler.h/cpp` | MIDI CC/Note 매핑 및 Learn 모드. 핫플러그 감지. LED 피드백. `bindingsMutex_`로 바인딩 보호 |
 | `WebSocketServer.h/cpp` | RFC 6455 WebSocket 서버 (port 8765). 초기 상태 완료 후 broadcast-ready, 최신 상태 재조회, strict JSON 파라미터 검증, 유휴 중 client thread 회수. 실제 포트를 시작 즉시/2초 주기로 알리는 Stream Deck UDP 디스커버리 (port 8767) |

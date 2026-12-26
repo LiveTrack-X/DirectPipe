@@ -3,7 +3,7 @@
 Date: 2026-11-12
 The 4.5.0 investigation below describes earlier updater behavior. See the [4.5.2 verification record](RELEASE_4_5_2.md) and the [4.5.4 verification record](RELEASE_4_5_4.md).
 
-## DirectPipe 4.5.5 (unreleased)
+## DirectPipe 4.5.5
 
 Open **Settings → Recovery...** or run **DirectPipe Recovery.exe** beside the host.
 Keep the original configuration folder. Check the displayed profile (Portable or

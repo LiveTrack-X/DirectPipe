@@ -133,9 +133,11 @@ public:
     /**
      * @brief Load state from a quick slot (chain only, preserves audio/output settings).
      * @param slotIndex 0..4 (A..E), or 5 (Auto).
+     * @param loadedPlugins Optional copy of the exact slot entries used for a startup snapshot.
      * @return true if slot existed and loaded successfully.
      */
-    bool loadSlot(int slotIndex, VSTChain::RecoveryPlan* recovery = nullptr);
+    bool loadSlot(int slotIndex, VSTChain::RecoveryPlan* recovery = nullptr,
+                  juce::var* loadedPlugins = nullptr);
 
     /** @brief Export only the VST chain as JSON. */
     juce::String exportChainToJSON();

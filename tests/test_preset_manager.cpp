@@ -1499,6 +1499,37 @@ TEST_F(PresetManagerPortableTest, TransactionalPresetLoadFailureKeepsSettingsAnd
 #endif
 }
 
+TEST_F(PresetManagerPortableTest, DelayedRecoveryWorkerMayOutlivePresetManager) {
+    juce::MessageManager::getInstance();
+    juce::WaitableEvent entered, release;
+    std::atomic<bool> called{false};
+    AudioEngine engine;
+    auto& chain = engine.getVSTChain();
+    chain.prepareToPlay(48000.0, 512);
+    auto manager = std::make_unique<PresetManager>(engine);
+    chain.replaceChainAsync({}, [](bool) {}, [&] {
+        entered.signal();
+        release.wait(5000);
+    });
+    ASSERT_TRUE(entered.wait(3000));
+    chain.cancelPendingAsyncLoad();
+    PresetManager::RecoveryPlan plan;
+    plan.problems.add("Missing");
+    auto& available = plan.available.emplace_back();
+    available.builtinType = PluginSlot::Type::BuiltinFilter;
+    available.name = "Filter";
+    manager->loadTemporaryChain(std::move(plan), [&](bool) { called.store(true); });
+    EXPECT_TRUE(chain.isLoading());
+    manager.reset();
+    release.signal();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (chain.isLoadWorkerActiveForTest() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    EXPECT_FALSE(chain.isLoadWorkerActiveForTest());
+    chain.cancelPendingAsyncLoad();
+    EXPECT_FALSE(called.load());
+}
+
 TEST_F(PresetManagerPortableTest, TemporaryRecoveryPreservesSlotsAndStartupChain) {
 #if ! JUCE_WINDOWS
     GTEST_SKIP() << "Deterministic JUCE message-queue pumping is Windows-only";
@@ -1617,6 +1648,7 @@ TEST_F(PresetManagerPortableTest, DspNoiseRemoverRoundTripsThroughAsyncPresetFac
     ASSERT_TRUE(source.getVSTChain().addBuiltinProcessor(PluginSlot::Type::BuiltinNoiseRemovalDSP).success);
     auto* dsp = dynamic_cast<BuiltinNoiseRemovalDSP*>(source.getVSTChain().getPluginSlot(0)->getProcessor());
     ASSERT_NE(dsp, nullptr);
+    dsp->setMode(BuiltinNoiseRemovalDSP::Mode::Learn);
     dsp->startLearning();
     juce::AudioBuffer<float> noise(2, 96000);
     for (int i = 0; i < noise.getNumSamples(); ++i) {
@@ -1625,6 +1657,8 @@ TEST_F(PresetManagerPortableTest, DspNoiseRemoverRoundTripsThroughAsyncPresetFac
     }
     juce::MidiBuffer midi;
     dsp->processBlock(noise, midi);
+    dsp->finishLearning();
+    dsp->processBlock(noise, midi);
     ASSERT_TRUE(dsp->hasLearnedProfile());
     juce::MemoryBlock learnedState;
     dsp->getStateInformation(learnedState);
@@ -1632,6 +1666,12 @@ TEST_F(PresetManagerPortableTest, DspNoiseRemoverRoundTripsThroughAsyncPresetFac
         static_cast<const char*>(learnedState.getData()), static_cast<int>(learnedState.getSize())))["profile"];
     dsp->setMode(BuiltinNoiseRemovalDSP::Mode::Realtime);
     dsp->setReductionDb(7.0f);
+    dsp->setSensitivityDb(2.5f);
+    dsp->setVoiceProtection(45);
+    dsp->setTransientProtection(30);
+    dsp->setAdaptiveSpeed(65);
+    dsp->setFrequencyRange(250, 8400);
+    dsp->setNoiseOnly(true);
     PresetManager saved(source);
     const auto json = saved.exportToJSON();
     const auto parsed = juce::JSON::parse(json);
@@ -1656,6 +1696,12 @@ TEST_F(PresetManagerPortableTest, DspNoiseRemoverRoundTripsThroughAsyncPresetFac
     ASSERT_NE(dsp, nullptr);
     EXPECT_EQ(dsp->getMode(), BuiltinNoiseRemovalDSP::Mode::Realtime);
     EXPECT_FLOAT_EQ(dsp->getReductionDb(), 7.0f);
+    EXPECT_FLOAT_EQ(dsp->getSensitivityDb(), 2.5f);
+    EXPECT_FLOAT_EQ(dsp->getVoiceProtection(), 45);
+    EXPECT_FLOAT_EQ(dsp->getTransientProtection(), 30);
+    EXPECT_FLOAT_EQ(dsp->getAdaptiveSpeed(), 65);
+    EXPECT_EQ(dsp->getFrequencyRange().lowHz, 250);
+    EXPECT_EQ(dsp->getFrequencyRange().highHz, 8400);
     EXPECT_EQ(dsp->getLatencySamples(), 256);
     EXPECT_EQ(target.getVSTChain().getTotalChainPDC(), 256);
     EXPECT_TRUE(dsp->hasLearnedProfile());

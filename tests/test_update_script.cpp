@@ -628,6 +628,28 @@ protected:
     juce::String lastInstallerOutput;
 };
 
+TEST_F(UpdateScriptTest, ProgressReaderAllowsReceiptRewriteAndAtomicReplacement)
+{
+    const auto receipt = testDir_.getChildFile("progress.json");
+    ASSERT_TRUE(receipt.replaceWithText("initial"));
+    juce::String ps;
+    ps << "$ErrorActionPreference='Stop';$receipt='" << receipt.getFullPathName().replace("'", "''")
+       << "';$stream=" << directpipe::update_detail::kOpenProgressReceipt << ";"
+          "try {"
+          "[IO.File]::WriteAllText($receipt,'waiting');"
+          "[IO.File]::WriteAllText($receipt+'.tmp','committed');"
+          "[IO.File]::Replace($receipt+'.tmp',$receipt,[System.Management.Automation.Language.NullString]::Value)"
+          "} finally { $stream.Dispose() }";
+    const auto utf16 = ps.toUTF16();
+    const auto script = "powershell.exe -NoProfile -NonInteractive -EncodedCommand "
+        + juce::Base64::toBase64(utf16.getAddress(), utf16.sizeInBytes() - sizeof(juce::CharPointer_UTF16::CharType))
+        + "\r\nif errorlevel 1 exit /b 1\r\n";
+    const auto result = runInstallScript(script, testDir_.getChildFile("progress.bat"));
+    ASSERT_TRUE(result.started && result.finished);
+    EXPECT_EQ(0, result.exitCode) << result.output;
+    EXPECT_EQ(juce::String("committed"), receipt.loadFileAsString());
+}
+
 TEST_F(UpdateScriptTest, AlreadyExitedHostDoesNotFailTheWaitStage)
 {
     // Windows process IDs are multiples of four. This PID cannot be live.

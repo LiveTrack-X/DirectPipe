@@ -1,36 +1,60 @@
-# NoiseRemover (DSP): Learn and Realtime modes
+# NoiseRemover (DSP) in 4.5.5
 
-NoiseRemover (DSP) first shipped in [4.5.2](RELEASE_4_5_2.md).
-For current builds and test coverage, see [4.5.4 verification](RELEASE_4_5_4.md).
-NoiseRemover (DSP)는 4.5.2에서 처음 제공했습니다. 현재 빌드와 검사 범위는
-[4.5.4 검증 기록](RELEASE_4_5_4.md)을 참조하세요.
+Choose **Add Plugin → Built-in → NoiseRemover (DSP)**. New instances start in
+**Auto**. Previously saved processors keep their mode, noise estimate from Learn
+and reduction setting. The separate AUTO preset still adds Filter, RNNoise and
+Auto Gain. The DSP processor first shipped in [4.5.2](RELEASE_4_5_2.md).
+Earlier builds through 4.5.4 used the name Realtime and a fixed two-second Learn.
 
-Original DSP checks: 2026-11-16
-Implementation intent: `../SPEC/DP-DSP-NR-0001.md`; release scope: `../SPEC/DP-452-RELEASE-0001.md` (local protocol).
+## Simple
 
-Add this processor manually through **Add Plugin -> Built-in -> NoiseRemover
-(DSP)**. It is separate from RNNoise and is not included in AUTO defaults/reset
-or automatically inserted into existing chains/presets.
+- **Auto** tracks changing background noise without a training step. Allow
+  time for it to settle. The meter compares the normal output with the
+  delay-aligned input across both channels. The display expires if audio stops.
+- **Learn** uses a fixed estimate for a steady fan, air conditioner or similar
+  sound. When only that sound is audible, choose **Start Learning**. Stay
+  quiet, then choose **Finish Learning** once you have captured a representative
+  interval. The elapsed time counts processed audio, with no preset time limit.
+  If it does not advance, check the input, audio engine and bypass state.
+- **Relearn** starts a replacement capture. Switching to Auto or closing the
+  window before Finish discards the unfinished capture. The previous completed
+  result survives. Switching back to Learn uses it again. You can expand or
+  collapse the controls during capture.
+- The next audio callback applies Finish before analyzing new samples. Digital
+  silence, invalid input or an interval without a complete FFT frame cannot
+  replace a usable result. Start again after checking the input. A compatible
+  result requires the same sample rate and FFT size. During learning or without
+  a matching result, Learn passes delayed audio.
+- **Advanced** opens the detailed controls. **Simple** collapses them without
+  changing the sound. The editor opens compact again after closing.
 
-## Mode selection
+## Advanced
 
-- **Learn (default):** with only background noise present, press Learn/Relearn.
-  Capture runs for exactly two seconds of processed input, then freezes the
-  completed profile. Changing noise conditions requires another Learn.
-  Without a compatible completed profile, the editor says Learn required and
-  the processor passes audio through its delayed reconstruction path.
-- **Realtime:** automatically initializes and updates the noise estimate. This
-  is a conventional statistical DSP estimator, not an AI speech classifier.
-  Allow settling time; weak sustained voice can be mistaken for background.
-  Its changing estimate does not overwrite the saved manual Learn profile.
-- Switching back to Learn restores the completed manual profile. Interrupting
-  a new Learn by switching mode does not overwrite the previous completed one.
-- Reduction controls attenuation strength (0..24 dB, default 12 dB).
-  At 0 dB, reconstruction still has its actual buffering delay and Realtime
-  estimation continues. Zero attenuation is not zero latency.
-- Mode, reduction and completed manual profile are saved in processor/preset
-  state. Profile geometry must match the current rate/FFT size; otherwise Learn
-  again. Partial capture is never persisted as a completed profile.
+| Control | Use | Default |
+| --- | --- | --- |
+| Reduction | Maximum attenuation per bin. At 0 dB tracking continues with the same delay. | 12 dB (0–24) |
+| Sensitivity | Raise for more suppression or lower to preserve quiet sounds. The offset changes the threshold without rewriting learned noise. | 0 dB (−12 to +12) |
+| Adaptive speed | Auto only. Increase to follow changes faster. The nominal time constant for eligible bins ranges from 8 s to 0.5 s. | 50% (2 s) |
+| Voice protection | Eases attenuation around sustained, prominent voice-band peaks and their tails. Can let through tonal noise. | 0% |
+| Transient protection | Eases attenuation at rapid onsets such as consonants. Can also let through clicks. | 0% |
+| Low edge / High edge | Apply attenuation only to FFT bins whose centre is inside the range. Estimates still cover the full spectrum. **Full band** restores all bins. | 0 Hz to Nyquist |
+
+The protection controls are statistical cues. They cannot reliably distinguish
+a voice from other sounds. Listen to soft syllables and short consonants,
+increase one control at a time and check whether more background noise returns.
+The band edges are limited by bin spacing. A **No FFT bins** warning means
+the range misses all available bin centres. Widen it or choose **Full band**.
+
+**Hold: Noise Only** auditions the difference between the delay-aligned input
+and the processed signal. It replaces the processor output in the chain,
+**including live sends and recordings**. Check it off air. Release to return
+to normal audio. A short crossfade smooths changes. If the editor stops
+renewing a press, the processor returns to normal after about 250 ms of audio.
+
+Double-click a slider to reset it. **Reset controls** resets all sliders
+without clearing the manual estimate or changing the mode. Presets store the
+mode, controls, and last completed manual estimate. Auto's temporary estimate,
+unfinished learning, the window layout and Noise Only are never saved.
 
 ## Exact reported DSP latency
 
@@ -63,7 +87,9 @@ report, not measured microphone-to-headphone round-trip time.
 The editor shows actual DSP analysis, with independent **L / Mono** and **R**
 display selection. The upper plot overlays **blue input** (including any voice)
 and the **orange estimated noise profile**. In Learn it accumulates during the
-two-second capture, then remains frozen; Realtime shows its adaptive estimate.
+user-selected capture, then remains frozen. Auto shows its adaptive estimate.
+Live reduction uses the ratio of aligned wet and dry energy before audition.
+Advanced displays the selected channel. Simple combines both channels.
 The lower purple plot shows **applied reduction in dB**, calculated from the
 actual per-bin amplitude gains. It is not a measurement of isolated removed noise.
 
@@ -89,10 +115,11 @@ keep control serialization separate from mutable rendering state.
 
 The original isolated 256/512 comparison remains a historical prototype checkpoint
 in `../experiments/low_latency_nr/README.md`; its waveform/timing figures do not
-prove the extended processor's product or live readiness. Current processor,
-editor, graph/preset and exact-delay checks are recorded below after validation.
+prove the extended processor's product or live readiness. See the
+[4.5.5 local results](RELEASE_4_5_5.md) for current processor, editor, graph,
+preset and exact-delay checks.
 
-## Prior implementation evidence and limits
+## Prior 4.5.2 implementation evidence and limits
 
 Windows Release candidate app and host tests built successfully. Candidate:
 `../build/dsp-nr-spectrum-candidate/bin/DirectPipe.exe` (not launched/installed).

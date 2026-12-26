@@ -30,6 +30,7 @@
 
 #include <JuceHeader.h>
 #include <array>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <memory>
@@ -108,11 +109,8 @@ public:
     /** @brief Request cancel (non-blocking). Thread will stop at next check. */
     void requestCancel() { state_->cancelPreload.store(true); }
 
-    /**
-     * @brief Cancel pending preload work with the same bounded wait as cancelAndWait().
-     * Call from background thread only to avoid blocking message thread.
-     */
-    void joinPreloadThread();
+    /** A queued load may outlive PresetManager. Never capture the cache object in its worker. */
+    std::function<void()> makeJoinTask() const;
 
     static constexpr int kNumSlots = 6;  // A-E (0-4) + Auto (5)
 
@@ -133,6 +131,7 @@ private:
     // Thread Ownership — 변경 시 Audio/README.md "Thread Model" 테이블도 업데이트할 것
     // ═══════════════════════════════════════════════════════════════════
 
+    static void cancelAndWaitImpl(std::shared_ptr<SharedState> state);
     std::shared_ptr<SharedState> state_ = std::make_shared<SharedState>();
 };
 

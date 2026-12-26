@@ -81,7 +81,7 @@ LatencyMonitor.markCallbackEnd()
 | `BuiltinFilter.h/cpp` | 내장 HPF + LPF 필터 (AudioProcessor 상속). IIR 2차 버터워스. RT-safe. PDC 0 |
 | `BuiltinNoiseRemoval.h/cpp` | 내장 RNNoise, 독립 L/R, 8-192 kHz 내부 변환. 48 kHz에서 FIFO 480 + RNNoise 내부 960 = PDC 1440 samples. 지원 밖/미준비는 패스스루. power-of-two 출력 FIFO로 카운터 wrap 순서 보존 |
 | `StreamingStftDenoiser.h` | 사전 할당 STFT/Wiener mono core; native 8-192kHz, N-sample WOLA delay, frozen/adaptive noise profiles |
-| `BuiltinNoiseRemovalDSP.h/cpp` | Manually added DSP noise remover with Learn and Realtime modes. Both report 256 samples at 48 kHz. The completed Learn profile persists across mode changes and preset saves |
+| `BuiltinNoiseRemovalDSP.h/cpp` | Manually added DSP noise remover with Auto tracking and user-timed Learn. Both report 256 samples at 48 kHz. Presets retain tuning and the last successful capture. Unfinished learning and momentary Noise Only are temporary |
 | `StreamingSincResampler.h` | 사전 할당된 128-tap low-pass sinc 변환기. 비48 kHz RNNoise 경로 전용; Receiver 리샘플링과 독립 |
 | `BuiltinAutoGain.h/cpp` | 내장 LUFS AGC (AudioProcessor 상속). ITU-R BS.1770 K-weighting, 비대칭 보정 (Luveler Mode 2) + 고정 post limiter(ceiling 노출, 내부 lookahead/release 고정). 고정 지연 경로 사용 (PDC = lookahead samples) |
 
@@ -120,6 +120,7 @@ LatencyMonitor.markCallbackEnd()
 | LatencyMonitor | `get*Ms`, `getCpuUsagePercent` | `[Message thread]` | atomic read |
 | PluginPreloadCache | `preloadAllSlots` | `[Message thread]` -> `[BG thread]` | 메시지 스레드에서 슬롯 파일과 플러그인 목록을 복사한다. 작업자는 다른 슬롯을 먼저, 활성 슬롯을 마지막에 준비한다. macOS에서는 메시지 스레드에서 플러그인을 생성한다 |
 | PluginPreloadCache | `take`, `isCached` | `[Message thread]` | `SharedState::cacheMutex` 보호 |
+| PluginPreloadCache | `makeJoinTask` | [Message thread] → [load worker] | 지연된 콜백은 공유 상태에 대한 약한 참조만 보관한다. 종료된 프리셋 관리자에 접근하지 않는다. |
 | PluginPreloadCache | `invalidateAll` | `[Message thread]` | 슬롯 버전을 증가시키고 취소를 요청한다. 작업자 종료를 기다리지 않는다 |
 | SafetyLimiter | `process()` | `[RT audio]` | Atomics only, no alloc/mutex/logging |
 | SafetyLimiter | `set*/get*` | `[Any thread]` | Atomic reads/writes |

@@ -1,9 +1,9 @@
 # Building DirectPipe / 빌드 가이드
 
-> **미출시 / Unreleased** · **DirectPipe 4.5.5** · [개발 현황 / Development status](RELEASE_4_5_5.md)
+> **DirectPipe 4.5.5** · [검증 기록 / Release checks](RELEASE_4_5_5.md)
 > Historical v4.3.0 release results below are separate from [4.4.0 validation](MULTI_RECEIVER_4_4_0.md). / 아래 v4.3.0 검증 수치는 당시 기록이며 현재 소스의 검증과 구분합니다.
 
-> [4.5.4 릴리스 빌드](https://github.com/LiveTrack-X/DirectPipe/actions/runs/49120908388)는 Windows·macOS·Linux와 Stream Deck 패키지를 생성했습니다. 정확한 배포 소스를 빌드하려면 `v4.5.4` 태그를 사용하세요. 이후 `main`에는 문서와 주석 변경이 포함됩니다.
+> 지난 정식판의 [4.5.4 릴리스 빌드](https://github.com/LiveTrack-X/DirectPipe/actions/runs/49120908388)는 Windows·macOS·Linux와 Stream Deck 패키지를 생성했습니다. 정확한 배포 소스를 빌드하려면 `v4.5.4` 태그를 사용하세요. 이후 `main`에는 문서와 주석 변경이 포함됩니다.
 > The [4.5.4 release workflow](https://github.com/LiveTrack-X/DirectPipe/actions/runs/49120908388) built Windows, macOS, Linux and Stream Deck packages. Use tag `v4.5.4` for the exact release source. Later commits on `main` include documentation and comment updates.
 
 ## Support Status / 지원 상태

@@ -484,7 +484,17 @@ void SettingsAutosaver::loadFromFile()
         // chain must never be silently replaced with a different working slot.
         if (loaded && activeSlot >= 0 && presetMgr_.isSlotOccupied(activeSlot)
             && engine_.getVSTChain().getPluginCount() == 0) {
-            loaded = presetMgr_.loadSlot(activeSlot, &recovery);
+            juce::var slotPlugins;
+            loaded = presetMgr_.loadSlot(activeSlot, &recovery, &slotPlugins);
+            if (loaded && slotPlugins.isArray()) {
+                // Recovery detaches the slot. Keep its actual chain in the last-good
+                // snapshot without changing the original settings or slot on disk.
+                auto snapshot = juce::JSON::parse(recoveredPresetJSON);
+                if (auto* root = snapshot.getDynamicObject()) {
+                    root->setProperty("plugins", slotPlugins);
+                    recoveredPresetJSON = juce::JSON::toString(snapshot);
+                }
+            }
         }
         partialLoad_ = startupProtected_ = !loaded;
         loadingSlot_ = false;
