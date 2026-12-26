@@ -34,6 +34,7 @@ static juce::String quoteForRunKey(const juce::String& path)
 
 bool isAutoStartEnabled()
 {
+    if (ControlMappingStore::isRecoverySession()) return false;
     HKEY hKey = nullptr;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKeyPath, 0, KEY_READ, &hKey) != ERROR_SUCCESS)
         return false;
@@ -47,6 +48,7 @@ bool isAutoStartEnabled()
 
 bool setAutoStartEnabled(bool enable)
 {
+    if (ControlMappingStore::isRecoverySession()) return false;
     HKEY hKey = nullptr;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKeyPath, 0, KEY_SET_VALUE, &hKey) != ERROR_SUCCESS)
         return false;
@@ -76,7 +78,7 @@ bool setAutoStartEnabled(bool enable)
     }
 }
 
-bool isAutoStartSupported() { return true; }
+bool isAutoStartSupported() { return !ControlMappingStore::isRecoverySession(); }
 
 } // namespace Platform
 } // namespace directpipe

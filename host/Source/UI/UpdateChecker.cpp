@@ -25,6 +25,7 @@
 #include "UpdateScript.h"
 #include "UpdateStartupSupport.h"
 
+#include <cstring>
 #include <exception>
 
 #if JUCE_WINDOWS
@@ -132,6 +133,55 @@ $form.Dispose()
 
 namespace directpipe {
 
+namespace {
+constexpr int maxReleaseInfoBytes = 2 * 1024 * 1024;
+constexpr int maxChecksumBytes = 128 * 1024;
+constexpr juce::int64 maxPackageBytes = 256 * 1024 * 1024;
+
+juce::String readReleaseText(juce::InputStream& stream, int limit)
+{
+    if (stream.getTotalLength() > limit) return {};
+    juce::MemoryBlock bytes;
+    stream.readIntoMemoryBlock(bytes, static_cast<size_t>(limit) + 1);
+    if (bytes.getSize() == 0 || bytes.getSize() > static_cast<size_t>(limit)
+        || std::memchr(bytes.getData(), 0, bytes.getSize()) != nullptr)
+        return {};
+    return juce::String::fromUTF8(static_cast<const char*>(bytes.getData()),
+                                  static_cast<int>(bytes.getSize()));
+}
+} // namespace
+
+juce::String update_detail::releasePackageUrl(const juce::var& assets, const juce::String& version)
+{
+    std::array<int, 3> parts{};
+    juce::String canonical;
+    if (!parseStrictReleaseVersion(version, parts, canonical) || canonical != version)
+        return {};
+#if JUCE_WINDOWS
+    constexpr auto suffix = "-Windows.zip";
+#elif JUCE_MAC
+    constexpr auto suffix = "-macOS.dmg";
+#else
+    constexpr auto suffix = "-Linux.tar.gz";
+#endif
+    const auto name = "DirectPipe-v" + canonical + suffix;
+    const auto url = "https://github.com/LiveTrack-X/DirectPipe/releases/download/v"
+        + canonical + "/" + name;
+    // Recovery and Receiver downloads must never be selected as a host update.
+    bool found = false;
+    if (const auto* list = assets.getArray()) {
+        for (const auto& asset : *list) {
+            const auto* object = asset.getDynamicObject();
+            if (object == nullptr || object->getProperty("name").toString() != name)
+                continue;
+            if (found || object->getProperty("browser_download_url").toString() != url)
+                return {};
+            found = true;
+        }
+    }
+    return found ? url : juce::String{};
+}
+
 bool update_detail::releaseRequiresChecksum(const juce::String& version)
 {
     std::array<int, 3> components{};
@@ -145,6 +195,7 @@ bool update_detail::parseExpectedSha256(const juce::String& checksumContent,
                                         juce::String& expectedHash)
 {
     expectedHash.clear();
+    juce::String matched;
     for (auto line : juce::StringArray::fromLines(checksumContent)) {
         line = line.trim();
         const int separator = line.indexOfAnyOf(" \t");
@@ -158,13 +209,13 @@ bool update_detail::parseExpectedSha256(const juce::String& checksumContent,
         if (filename != assetName)
             continue;
 
-        if (hash.length() != 64
+        if (matched.isNotEmpty() || hash.length() != 64
             || !hash.containsOnly("0123456789abcdef"))
             return false;
-        expectedHash = hash;
-        return true;
+        matched = hash;
     }
-    return false;
+    expectedHash = matched;
+    return matched.isNotEmpty();
 }
 
 #if JUCE_WINDOWS
@@ -599,7 +650,7 @@ void UpdateChecker::checkForUpdateImpl(bool receiverOnly)
             return;
         }
 
-        const auto response = stream->readEntireStreamAsString();
+        const auto response = readReleaseText(*stream, maxReleaseInfoBytes);
         if (statusCode != 200) {
             setCheckFailure(UpdateCheckStatus::ApiError,
                             "GitHub release API returned HTTP " + juce::String(statusCode));
@@ -607,7 +658,7 @@ void UpdateChecker::checkForUpdateImpl(bool receiverOnly)
         }
         if (response.isEmpty()) {
             setCheckFailure(UpdateCheckStatus::InvalidResponse,
-                            "GitHub release API returned an empty response");
+                            "GitHub release information is empty, invalid or too large");
             return;
         }
 
@@ -644,46 +695,13 @@ void UpdateChecker::checkForUpdateImpl(bool receiverOnly)
             return;
         }
 
-#if JUCE_WINDOWS
-        constexpr const char* platformTag = "Windows";
-        constexpr const char* packageExtension = ".zip";
-#elif JUCE_MAC
-        constexpr const char* platformTag = "macOS";
-        constexpr const char* packageExtension = ".dmg";
-#else
-        constexpr const char* platformTag = "Linux";
-        constexpr const char* packageExtension = ".tar.gz";
-#endif
-        juce::String downloadUrl;
-        juce::String fallbackArchiveUrl;
-        juce::String fallbackExecutableUrl;
-        if (auto* assets = object->getProperty("assets").getArray()) {
-            for (auto& asset : *assets) {
-                auto* assetObject = asset.getDynamicObject();
-                if (assetObject == nullptr)
-                    continue;
-                const auto name = assetObject->getProperty("name").toString();
-                const auto assetUrl = assetObject->getProperty("browser_download_url").toString();
-                if (name.containsIgnoreCase(platformTag)
-                    && name.containsIgnoreCase("DirectPipe")
-                    && name.endsWithIgnoreCase(packageExtension)) {
-                    downloadUrl = assetUrl;
-                    break;
-                }
-                if (fallbackArchiveUrl.isEmpty()
-                    && name.containsIgnoreCase("DirectPipe")
-                    && name.endsWithIgnoreCase(".zip"))
-                    fallbackArchiveUrl = assetUrl;
-                if (fallbackExecutableUrl.isEmpty()
-                    && name.containsIgnoreCase("DirectPipe")
-                    && name.endsWithIgnoreCase(".exe"))
-                    fallbackExecutableUrl = assetUrl;
-            }
+        const auto downloadUrl = update_detail::releasePackageUrl(
+            object->getProperty("assets"), canonicalReleaseVersion);
+        if (downloadUrl.isEmpty()) {
+            setCheckFailure(UpdateCheckStatus::InvalidResponse,
+                            "Expected a single official package for this platform and version");
+            return;
         }
-        if (downloadUrl.isEmpty())
-            downloadUrl = fallbackArchiveUrl;
-        if (downloadUrl.isEmpty())
-            downloadUrl = fallbackExecutableUrl;
 
 #if JUCE_WINDOWS
         if (receiverOnly) {
@@ -1124,6 +1142,7 @@ void UpdateChecker::performUpdate(bool receiverOnly,
         const auto expectedBytes = stream->getTotalLength();
         juce::int64 received = 0;
         bool writeFailed = false;
+        bool tooLarge = expectedBytes > maxPackageBytes;
         {
             juce::FileOutputStream output(downloadFile);
             if (!output.openedOk()) {
@@ -1144,9 +1163,13 @@ void UpdateChecker::performUpdate(bool receiverOnly,
             writeFailed = !output.setPosition(0) || output.truncate().failed();
             char buffer[32768];
             double nextRefresh = 0.0;
-            while (!writeFailed && !stream->isExhausted()) {
+            while (!writeFailed && !tooLarge && !stream->isExhausted()) {
                 const auto bytesRead = stream->read(buffer, sizeof(buffer));
                 if (bytesRead <= 0) break;
+                if (received > maxPackageBytes - bytesRead) {
+                    tooLarge = true;
+                    break;
+                }
                 writeFailed = !output.write(buffer, static_cast<size_t>(bytesRead));
                 received += bytesRead;
                 const auto now = juce::Time::getMillisecondCounterHiRes();
@@ -1164,9 +1187,9 @@ void UpdateChecker::performUpdate(bool receiverOnly,
         }
 
         // Verify downloaded file — size check
-        if (writeFailed || (expectedBytes > 0 && received != expectedBytes)
+        if (tooLarge || writeFailed || (expectedBytes > 0 && received != expectedBytes)
             || received < 100 * 1024 || downloadFile.getSize() != received) {
-            const juce::String reason = writeFailed
+            const juce::String reason = tooLarge ? "The update exceeds the 256 MiB download limit." : writeFailed
                 ? "Could not save the update. Check disk space and write permissions."
                 : "Download incomplete. Check the connection and retry.";
             reportHostFailure(writeFailed ? "download-write" : "download", reason);
@@ -1202,7 +1225,7 @@ void UpdateChecker::performUpdate(bool receiverOnly,
             bool checksumEntryValid = false;
             if (checksumStream && checksumStatus == 200) {
                 checksumEntryValid = update_detail::parseExpectedSha256(
-                    checksumStream->readEntireStreamAsString(), remoteAssetName, expectedHash);
+                    readReleaseText(*checksumStream, maxChecksumBytes), remoteAssetName, expectedHash);
             }
 
             auto failIntegrityCheck =

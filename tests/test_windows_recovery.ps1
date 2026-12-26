@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$Candidate,
-    [switch]$Desktop
+    [switch]$Desktop,
+    [string[]]$LegacyCandidate = @()
 )
 $ErrorActionPreference = 'Stop'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -12,6 +13,7 @@ try {
     if ($LASTEXITCODE) { throw "Could not compile the recovery tests" }
     $params = @((Resolve-Path -LiteralPath $Candidate).Path)
     if ($Desktop) { $params += '--desktop' }
+    foreach ($old in $LegacyCandidate) { $params += (Resolve-Path -LiteralPath $old).Path }
     & $runner @params
     if ($LASTEXITCODE) { throw "Recovery tests failed" }
 } finally {

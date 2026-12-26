@@ -28,6 +28,10 @@
 
 #include <cmath>
 #include <limits>
+#if JUCE_WINDOWS
+#include <windows.h>
+#include <shlobj.h>
+#endif
 
 namespace directpipe {
 
@@ -76,13 +80,58 @@ static juce::File getAppRootDirectory()
 #endif
 }
 
+static juce::File& recoveryConfig()
+{
+    static juce::File folder;
+    return folder;
+}
+
+bool ControlMappingStore::isRecoverySession()
+{
+    return recoveryConfig() != juce::File{};
+}
+
+#if JUCE_WINDOWS
+bool ControlMappingStore::beginRecoverySession()
+{
+    if (isRecoverySession()) return false;
+    PWSTR location = nullptr;
+    const auto status = SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &location);
+    const auto local = SUCCEEDED(status) && location ? juce::String(location) : juce::String();
+    CoTaskMemFree(location);
+    if (local.isEmpty()) return false;
+
+    const auto parent = juce::File(local).getChildFile("DirectPipe-Recovery");
+    if (parent.createDirectory().failed()) return false;
+    const auto attrs = GetFileAttributesW(parent.getFullPathName().toWideCharPointer());
+    if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+        return false;
+
+    // Never accept a path from the command line, reuse a previous configuration,
+    // or fall back to the real profile when the isolated one cannot be created.
+    const auto session = parent.getChildFile(juce::String(GetCurrentProcessId())
+                                             + "-" + juce::Uuid().toString());
+    if (!CreateDirectoryW(session.getFullPathName().toWideCharPointer(), nullptr))
+        return false;
+    const auto config = session.getChildFile("config");
+    if (!CreateDirectoryW(config.getFullPathName().toWideCharPointer(), nullptr))
+        return false;
+    const auto settings = config.getChildFile("settings.dppreset");
+    if (!settings.replaceWithText(R"({"version":4,"plugins":[],"activeSlot":-1,"outputMuted":true,"ipcEnabled":false,"outputs":{"monitorEnabled":false},"startMinimizedToTray":false})"))
+        return false;
+    recoveryConfig() = config;
+    return true;
+}
+#endif
+
 bool ControlMappingStore::isPortableMode()
 {
-    return getAppRootDirectory().getChildFile("portable.flag").existsAsFile();
+    return isRecoverySession() || getAppRootDirectory().getChildFile("portable.flag").existsAsFile();
 }
 
 juce::File ControlMappingStore::getConfigDirectory()
 {
+    if (isRecoverySession()) return recoveryConfig();
     if (isPortableMode())
         return getAppRootDirectory().getChildFile("config");
 

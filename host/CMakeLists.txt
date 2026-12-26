@@ -147,6 +147,8 @@ if(WIN32)
         Source/Platform/Windows/WindowsAutoStart.cpp
         Source/Platform/Windows/WindowsProcessPriority.cpp
         Source/Platform/Windows/WindowsMultiInstanceLock.cpp
+        Source/Platform/Windows/WindowsRecovery.cpp
+        Recovery/ProfileSupport.rc
     )
 elseif(APPLE)
     target_sources(DirectPipe PRIVATE
@@ -177,9 +179,11 @@ if(WIN32)
         WORKING_DIRECTORY "${recovery_dir}"
         DEPENDS Recovery/Recovery.cs "${recovery_dir}/Version.cs"
         VERBATIM)
+    add_custom_target(DirectPipeRecoveryTool DEPENDS "${recovery_exe}")
     # Host-only updaters do not install companion files.
     juce_add_binary_data(RecoveryData HEADER_NAME RecoveryData.h NAMESPACE RecoveryData
         SOURCES "${recovery_exe}")
+    add_dependencies(RecoveryData DirectPipeRecoveryTool)
     target_link_libraries(DirectPipe PRIVATE RecoveryData)
     add_custom_command(TARGET DirectPipe POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${recovery_exe}" "$<TARGET_FILE_DIR:DirectPipe>"

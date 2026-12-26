@@ -16,6 +16,7 @@
 #include "UI/UpdateScript.h"
 
 #if JUCE_WINDOWS
+#include "Platform/Windows/WindowsRecovery.h"
 #include <Windows.h>
 #endif
 
@@ -202,6 +203,97 @@ TEST(UpdateChecksumValidationTest, MatchesExactAssetAndRejectsMalformedHash)
 }
 
 #if defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
+#if JUCE_WINDOWS
+TEST(WindowsRecoveryTest, NeverRunsOrOverwritesAnUnverifiedFile)
+{
+    using HelperResult = directpipe::recovery::Result;
+    juce::TemporaryFile temporary;
+    const auto folder = temporary.getFile();
+    ASSERT_TRUE(folder.createDirectory().wasOk());
+    const auto target = folder.getChildFile("DirectPipe Recovery.exe");
+    const std::string expected(20000, 'A');
+    int actions = 0;
+    auto use = [&](bool allowInstall) {
+        return directpipe::recovery::withVerifiedHelper(folder, expected.data(), static_cast<int>(expected.size()),
+            allowInstall, [&](const juce::File& file) {
+                ++actions;
+                EXPECT_EQ(file, target);
+                // The file stays locked against replacement until the action returns.
+                EXPECT_FALSE(file.deleteFile());
+                return true;
+            });
+    };
+    EXPECT_EQ(use(false), HelperResult::missing);
+    EXPECT_FALSE(target.exists());
+    EXPECT_EQ(actions, 0);
+    EXPECT_EQ(use(true), HelperResult::ok);
+    EXPECT_EQ(use(false), HelperResult::ok);
+    EXPECT_EQ(actions, 2);
+    auto modified = expected;
+    modified.back() = 'Z';
+    ASSERT_TRUE(target.replaceWithData(modified.data(), modified.size()));
+    EXPECT_EQ(use(false), HelperResult::mismatch);
+    EXPECT_EQ(use(true), HelperResult::failed);
+    EXPECT_EQ(target.loadFileAsString().toStdString(), modified);
+    ASSERT_TRUE(target.appendText("X"));
+    EXPECT_EQ(use(false), HelperResult::mismatch);
+    EXPECT_EQ(actions, 2);
+    EXPECT_TRUE(target.deleteFile());
+    EXPECT_TRUE(folder.deleteFile());
+}
+#endif
+
+TEST(UpdatePackageTest, AcceptsOnlyOneOfficialPackageForThisPlatform)
+{
+    using directpipe::update_detail::releasePackageUrl;
+    const juce::String base = "https://github.com/LiveTrack-X/DirectPipe/releases/download/v4.5.5/";
+#if JUCE_WINDOWS
+    const juce::String name = "DirectPipe-v4.5.5-Windows.zip";
+    const juce::String other = "DirectPipe-v4.5.5-macOS.dmg";
+#elif JUCE_MAC
+    const juce::String name = "DirectPipe-v4.5.5-macOS.dmg";
+    const juce::String other = "DirectPipe-v4.5.5-Windows.zip";
+#else
+    const juce::String name = "DirectPipe-v4.5.5-Linux.tar.gz";
+    const juce::String other = "DirectPipe-v4.5.5-Windows.zip";
+#endif
+    const auto asset = [](const juce::String& filename, const juce::String& url) {
+        auto* item = new juce::DynamicObject();
+        item->setProperty("name", filename);
+        item->setProperty("browser_download_url", url);
+        return juce::var(item);
+    };
+    juce::Array<juce::var> assets;
+    assets.add(asset("DirectPipe-Recovery.exe", base + "DirectPipe-Recovery.exe"));
+    assets.add(asset(other, base + other));
+    assets.add(asset("DirectPipe-other-Windows.zip", base + "DirectPipe-other-Windows.zip"));
+    EXPECT_TRUE(releasePackageUrl(assets, "4.5.5").isEmpty());
+    for (auto url : {base + name + "?download=1", base + other,
+                     "https://example.invalid/" + name, base.replace("4.5.5", "4.5.4") + name}) {
+        auto invalid = assets;
+        invalid.add(asset(name, url));
+        EXPECT_TRUE(releasePackageUrl(invalid, "4.5.5").isEmpty());
+    }
+    assets.add(asset(name, base + name));
+    EXPECT_EQ(releasePackageUrl(assets, "4.5.5"), base + name);
+    EXPECT_TRUE(releasePackageUrl(assets, "4.5.4").isEmpty());
+    EXPECT_TRUE(releasePackageUrl(assets, "../4.5.5").isEmpty());
+    assets.add(asset(name, base + name));
+    EXPECT_TRUE(releasePackageUrl(assets, "4.5.5").isEmpty());
+}
+
+TEST(UpdateChecksumValidationTest, RejectsDuplicateOrAmbiguousChecksumEntries)
+{
+    const auto hash = juce::String::repeatedString("ab", 32);
+    const auto line = hash + "  DirectPipe-v4.5.5-Windows.zip\r\n";
+    juce::String expected;
+    for (const auto& other : { line, juce::String("bad *DirectPipe-v4.5.5-Windows.zip\n") }) {
+        EXPECT_FALSE(directpipe::update_detail::parseExpectedSha256(
+            line + other, "DirectPipe-v4.5.5-Windows.zip", expected));
+        EXPECT_TRUE(expected.isEmpty());
+    }
+}
+
 TEST(UpdateCheckerLifecycleTest, RepeatedChecksDoNotReplaceJoinableThread)
 {
     directpipe::UpdateChecker checker;
@@ -606,18 +698,32 @@ protected:
     void expectStartupFailure(const juce::String& mode)
     {
         OwnedStartupProbeObservation observation(juce::File(spec.currentExePath));
-        const auto began = std::chrono::steady_clock::now();
         const auto execution = run(mode);
         ASSERT_TRUE(execution.started && execution.finished) << execution.output;
         EXPECT_NE(0, execution.exitCode) << execution.output;
-        EXPECT_LT(std::chrono::steady_clock::now() - began, std::chrono::seconds(15));
-        const auto receipt = juce::JSON::parse(juce::File(spec.resultFilePath));
+        // The installer has its own 60 s bound. Measure acknowledgement handling
+        // from actual candidate startup, excluding PowerShell startup and staging.
+        const auto pidFile = juce::File(spec.currentExePath).getSiblingFile("startup-probe.pid");
+        const juce::File resultFile(spec.resultFilePath);
+        ASSERT_TRUE(pidFile.existsAsFile() && resultFile.existsAsFile());
+        const auto elapsed = (resultFile.getLastModificationTime() - pidFile.getLastModificationTime()).inMilliseconds();
+        EXPECT_GE(elapsed, 0);
+        EXPECT_LT(elapsed, 15000);
+        const auto receipt = juce::JSON::parse(resultFile);
         ASSERT_TRUE(receipt.isObject()) << execution.output;
         EXPECT_FALSE(static_cast<bool>(receipt["success"]));
         EXPECT_TRUE(static_cast<bool>(receipt["filesCommitted"]));
         EXPECT_FALSE(static_cast<bool>(receipt["startupReady"]));
         EXPECT_EQ(juce::String("startup-wait"), receipt["stage"].toString());
-        EXPECT_TRUE(receipt["error"].toString().isNotEmpty());
+        const auto error = receipt["error"].toString();
+        EXPECT_TRUE(error.isNotEmpty());
+        if (mode == "no-ack") EXPECT_TRUE(error.contains("Timed out waiting for verified DirectPipe startup"));
+        if (mode == "stale-ack") EXPECT_TRUE(error.contains("another update attempt"));
+        if (mode == "wrong-path") EXPECT_TRUE(error.contains("executable path does not match"));
+        if (mode == "wrong-version") EXPECT_TRUE(error.contains("version does not match"));
+        if (mode == "wrong-pid") EXPECT_TRUE(error.contains("PID is not the running installed candidate"));
+        if (mode == "failed") EXPECT_TRUE(error.contains("Stand-in startup failed"));
+        if (mode == "dead-ack") EXPECT_FALSE(error.contains("Timed out"));
         EXPECT_EQ(candidateHash, juce::SHA256(juce::File(spec.currentExePath)).toHexString());
         EXPECT_EQ(juce::String("current known-good executable"), juce::File(spec.backupExePath).loadFileAsString());
         EXPECT_EQ(juce::String("previous known-good backup"), juce::File(spec.previousBackupExePath).loadFileAsString());

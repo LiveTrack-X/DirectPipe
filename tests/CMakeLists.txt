@@ -172,6 +172,7 @@ if(DIRECTPIPE_BUILD_HOST)
             ${CMAKE_SOURCE_DIR}/host/Source/Platform/Windows/WindowsAutoStart.cpp
             ${CMAKE_SOURCE_DIR}/host/Source/Platform/Windows/WindowsProcessPriority.cpp
             ${CMAKE_SOURCE_DIR}/host/Source/Platform/Windows/WindowsMultiInstanceLock.cpp
+            ${CMAKE_SOURCE_DIR}/host/Source/Platform/Windows/WindowsRecovery.cpp
         )
     elseif(APPLE)
         target_sources(directpipe-host-tests PRIVATE

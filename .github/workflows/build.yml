@@ -129,6 +129,34 @@ jobs:
       - name: Configure CMake
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
+      - name: Build the Windows Recovery companion before the host
+        run: cmake --build build --config Release --target DirectPipeRecoveryTool
+
+      - name: Sign the exact Recovery copy embedded in signed Windows releases
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag != ''
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_PFX_B64: ${{ secrets.WINDOWS_SIGNING_PFX_B64 }}
+          WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_PFX_B64)) {
+            if ($env:WINDOWS_SIGNING_PFX_PASSWORD) { throw "Partial signing configuration" }
+            exit 0
+          }
+          $certificate = Join-Path $env:RUNNER_TEMP "directpipe-recovery-signing.pfx"
+          try {
+            [IO.File]::WriteAllBytes($certificate, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_B64))
+            $options = @{}
+            if ($env:WINDOWS_TIMESTAMP_URL) { $options.TimestampUrl = $env:WINDOWS_TIMESTAMP_URL }
+            ./tools/sign-windows-release.ps1 -StagingDirectory "build/host/recovery" `
+              -CertificatePath $certificate -RecoveryOnly @options
+            $hash = (Get-FileHash -LiteralPath "build/host/recovery/DirectPipe Recovery.exe").Hash
+            "WINDOWS_RECOVERY_SHA256=$hash" >> $env:GITHUB_ENV
+          } finally {
+            if (Test-Path -LiteralPath $certificate) { Remove-Item -LiteralPath $certificate -Force }
+          }
+
       - name: Build
         run: cmake --build build --config Release
 
@@ -252,6 +280,7 @@ jobs:
               ./tools/sign-windows-release.ps1 `
                 -StagingDirectory "staging" `
                 -CertificatePath $env:WINDOWS_SIGNING_PFX_PATH `
+                -SignedRecoverySha256 $env:WINDOWS_RECOVERY_SHA256 `
                 -TimestampUrl $timestampUrl
               "WINDOWS_RELEASE_SIGNATURE_MODE=signed" >> $env:GITHUB_ENV
             } else {
@@ -296,6 +325,18 @@ jobs:
               Remove-Item -LiteralPath $env:WINDOWS_SIGNING_PFX_PATH -Force
             }
           }
+
+      - name: Verify the staged Windows helper matches the host's reference copy
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          app = Path('staging/DirectPipe.exe').read_bytes()
+          helper = Path('staging/DirectPipe Recovery.exe').read_bytes()
+          if not helper or app.count(helper) != 1:
+              raise SystemExit('Recovery does not match the embedded helper')
+          print('Verified identical embedded and staged Recovery executables')
+          PY
 
       - name: Verify Windows release binary versions
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag != ''

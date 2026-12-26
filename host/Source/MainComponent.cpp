@@ -36,6 +36,12 @@ MainComponent::MainComponent(bool enableExternalControls)
     juce::LookAndFeel::setDefaultLookAndFeel(&lookAndFeel_);
     setLookAndFeel(&lookAndFeel_);
 
+    // Apply isolation before the first audio callback can run.
+    if (!enableExternalControls)
+        audioEngine_.setIpcAllowed(false);
+    if (ControlMappingStore::isRecoverySession())
+        audioEngine_.setOutputMuted(true);
+
     // Initialize audio engine
     if (!audioEngine_.initialize()) {
         auto safeThis = juce::Component::SafePointer<MainComponent>(this);
@@ -64,11 +70,6 @@ MainComponent::MainComponent(bool enableExternalControls)
                 safeThis->refreshUI();
         });
     };
-
-    // Extra host instances remain audio-only: both transport names belong to
-    // the primary writer. Multiple Receivers do not permit multiple producers.
-    if (!enableExternalControls)
-        audioEngine_.setIpcAllowed(false);
 
     // Initialize external control system
     controlManager_ = std::make_unique<ControlManager>(dispatcher_, broadcaster_, audioEngine_);
@@ -271,6 +272,8 @@ MainComponent::MainComponent(bool enableExternalControls)
     // Control Settings Panel
     controlSettingsPanel_ = std::make_unique<ControlSettingsPanel>(
         *controlManager_, &audioEngine_.getVSTChain());
+    if (ControlMappingStore::isRecoverySession())
+        controlSettingsPanel_->setEnabled(false);
 
     outputPanel_->onIpcToggle = [this](bool enabled) {
         audioEngine_.setIpcEnabled(enabled);
@@ -785,7 +788,8 @@ MainComponent::MainComponent(bool enableExternalControls)
             safeThis->micLevelStartupBoundaryApplied_ = policyApplied;
             safeThis->syncWindowsMicLevelKeeper();
             juce::Logger::writeToLog("[APP] " + reason);
-            safeThis->updateChecker_.cleanupPreviousUpdate(ready, reason);
+            if (!ControlMappingStore::isRecoverySession())
+                safeThis->updateChecker_.cleanupPreviousUpdate(ready, reason);
         }
     };
 
@@ -847,7 +851,8 @@ MainComponent::MainComponent(bool enableExternalControls)
 
     // Show portable mode indicator
     if (ControlMappingStore::isPortableMode()) {
-        portableLabel_.setText("Portable", juce::dontSendNotification);
+        portableLabel_.setText(ControlMappingStore::isRecoverySession() ? "Recovery" : "Portable",
+                               juce::dontSendNotification);
         portableLabel_.setColour(juce::Label::textColourId,
             enableExternalControls ? juce::Colour(0xFF6C63FF) : juce::Colour(0xFFFF9800));
 
@@ -858,7 +863,8 @@ MainComponent::MainComponent(bool enableExternalControls)
                 if (!safeThis) return;
                 if (auto* w = safeThis->getTopLevelComponent())
                     if (auto* dw = dynamic_cast<juce::DocumentWindow*>(w))
-                        dw->setName(dw->getName() + " (Audio Only)");
+                        dw->setName(dw->getName() + (ControlMappingStore::isRecoverySession()
+                            ? " (Recovery)" : " (Audio Only)"));
             });
         }
     }
@@ -917,15 +923,17 @@ MainComponent::MainComponent(bool enableExternalControls)
         safeThis->showNotification("Updated to v" + version + " successfully!",
                                    NotificationLevel::Info);
     };
-    updateChecker_.checkForUpdate();
+    if (!ControlMappingStore::isRecoverySession())
+        updateChecker_.checkForUpdate();
 
     // Notify if running in audio-only mode (external controls disabled)
     if (!controlManager_->isExternalControlsActive()) {
         auto safeThis = juce::Component::SafePointer<MainComponent>(this);
         juce::MessageManager::callAsync([safeThis] {
             if (safeThis)
-                safeThis->showNotification(
-                    "Audio only mode (another DirectPipe controls hotkeys/MIDI/API)",
+                safeThis->showNotification(ControlMappingStore::isRecoverySession()
+                        ? "Recovery mode: separate settings, external controls disabled"
+                        : "Audio only mode (another DirectPipe controls hotkeys/MIDI/API)",
                     NotificationLevel::Info);
         });
     }

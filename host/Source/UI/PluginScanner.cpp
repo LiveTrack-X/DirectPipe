@@ -558,7 +558,8 @@ juce::Result PluginScannerComponent::runSingleScan(const juce::File& exe, const 
             if (alive->load() && !cancelling_) progressLabel_.setText("Scanning (attempt " + juce::String(attempt)
                 + ", skipped " + juce::String(count) + ")...", juce::dontSendNotification);
         });
-        juce::StringArray args{exe.getFullPathName(), "--scan", roots, output.getFullPathName(),
+        const auto command = ControlMappingStore::isRecoverySession() ? "--scan-recovery" : "--scan";
+        juce::StringArray args{exe.getFullPathName(), command, roots, output.getFullPathName(),
                                marker.getFile().getFullPathName(), blacklist.getFile().getFullPathName()};
         if (retryFile_.isNotEmpty()) args.addArray(juce::StringArray{"file", retryFile_});
         else if (targetedScan_) args.add("directory");

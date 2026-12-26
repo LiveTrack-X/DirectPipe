@@ -5,7 +5,9 @@ param(
     [Parameter(Mandatory = $true)]
     [string] $CertificatePath,
 
-    [string] $TimestampUrl = "https://timestamp.digicert.com"
+    [string] $TimestampUrl = "https://timestamp.digicert.com",
+    [switch] $RecoveryOnly,
+    [string] $SignedRecoverySha256
 )
 
 $ErrorActionPreference = "Stop"
@@ -41,6 +43,11 @@ $expectedRelativePaths = @(
     "DirectPipe Receiver.dll",
     "DirectPipe Receiver.vst3\Contents\x86_64-win\DirectPipe Receiver.vst3"
 )
+if ($RecoveryOnly) {
+    $expectedRelativePaths = @("DirectPipe Recovery.exe")
+} elseif ($SignedRecoverySha256 -notmatch '^[0-9a-fA-F]{64}$') {
+    throw "Sign Recovery before the host build and supply its SHA-256"
+}
 $releaseBinaries = @(
     foreach ($relativePath in $expectedRelativePaths) {
         $binaryPath = Join-Path $staging $relativePath
@@ -58,7 +65,7 @@ $allReleaseBinaries = @(
 )
 
 if ($allReleaseBinaries.Count -ne $releaseBinaries.Count) {
-    throw "Expected exactly DirectPipe.exe, DirectPipe Recovery.exe and Receiver VST2/VST3 binaries; found $($allReleaseBinaries.Count)"
+    throw "Expected $($releaseBinaries.Count) Windows binaries but found $($allReleaseBinaries.Count)"
 }
 
 foreach ($binary in $releaseBinaries) {
@@ -72,6 +79,14 @@ foreach ($binary in $releaseBinaries) {
 }
 
 foreach ($binary in $releaseBinaries) {
+    if (-not $RecoveryOnly -and $binary.Name -eq "DirectPipe Recovery.exe") {
+        # Re-signing here would invalidate the exact copy embedded in the host.
+        if ((Get-FileHash -LiteralPath $binary.FullName).Hash -ne $SignedRecoverySha256 -or
+            (Get-AuthenticodeSignature -LiteralPath $binary.FullName).Status -ne 'Valid') {
+            throw "The embedded Recovery signature or hash changed"
+        }
+        continue
+    }
     Write-Host "Signing $($binary.FullName.Substring($staging.Length + 1))"
     & $signTool sign `
         /fd SHA256 `
@@ -97,4 +112,10 @@ foreach ($binary in $releaseBinaries) {
     Write-Host "Verified $($binary.Name): $($signature.SignerCertificate.Subject)"
 }
 
+$publishers = @(
+    $releaseBinaries | ForEach-Object {
+        (Get-AuthenticodeSignature -LiteralPath $_.FullName).SignerCertificate.Thumbprint
+    } | Sort-Object -Unique
+)
+if ($publishers.Count -ne 1 -or -not $publishers[0]) { throw "Expected one Windows release signer" }
 Write-Host "All $($releaseBinaries.Count) Windows release binaries are Authenticode signed and valid."

@@ -52,7 +52,10 @@ public:
         // Allow scanner child processes to run alongside the main instance
         auto args = juce::StringArray::fromTokens(
             juce::JUCEApplication::getCommandLineParameters(), true);
-        if (args.contains("--scan")) return true;
+        if (args.contains("--scan") || args.contains("--scan-recovery")) return true;
+#if JUCE_WINDOWS
+        if (args.contains("--recovery-safe-mode")) return true;
+#endif
 
         // Portable mode: allow multiple instances (each portable copy is independent)
         return directpipe::ControlMappingStore::isPortableMode();
@@ -64,8 +67,19 @@ public:
 
         sessionStartMs_ = juce::Time::getMillisecondCounter();
 
+#if JUCE_WINDOWS
+        if (args.contains("--recovery-safe-mode")) {
+            if (args.size() != 1 || !directpipe::ControlMappingStore::beginRecoverySession()) {
+                startupAborted_ = true;
+                setApplicationReturnValue(1);
+                quit();
+                return;
+            }
+        }
+#endif
+
         // Handle --scan before normal startup, including full-scan inventory and worker processes.
-        if (args.size() >= 1 && args[0] == "--scan") {
+        if (args.size() >= 1 && (args[0] == "--scan" || args[0] == "--scan-recovery")) {
             scannerMode_ = true;
             int result = directpipe::plugin_scan::runScanCommand(args);
             setApplicationReturnValue(result);
@@ -107,8 +121,9 @@ public:
         }
 
         // Multi-instance external control priority
-        int controlResult = directpipe::Platform::acquireExternalControlPriority(
-            directpipe::ControlMappingStore::isPortableMode());
+        const int controlResult = directpipe::ControlMappingStore::isRecoverySession() ? 0
+            : directpipe::Platform::acquireExternalControlPriority(
+                directpipe::ControlMappingStore::isPortableMode());
         if (controlResult < 0) {
             // A portable instance already owns external controls block normal mode
             juce::AlertWindow::showMessageBoxAsync(
@@ -160,7 +175,7 @@ public:
 
     void shutdown() override
     {
-        if (scannerMode_) return;
+        if (scannerMode_ || startupAborted_) return;
         directpipe::Log::sessionEnd(sessionStartMs_);
         trayIcon_.reset();
         mainWindow_.reset();
@@ -247,6 +262,7 @@ public:
 
 private:
     bool scannerMode_ = false;
+    bool startupAborted_ = false;
     bool enableExternalControls_ = true;
     juce::int64 sessionStartMs_ = 0;
 
@@ -268,7 +284,9 @@ private:
             setIconImage(normalSmallIcon_, normalLargeIcon_);
             {
                 juce::String initTooltip = "DirectPipe";
-                if (directpipe::ControlMappingStore::isPortableMode())
+                if (directpipe::ControlMappingStore::isRecoverySession())
+                    initTooltip += " (Recovery)";
+                else if (directpipe::ControlMappingStore::isPortableMode())
                     initTooltip += app_.enableExternalControls_ ? " (Portable)" : " (Portable/Audio Only)";
                 initTooltip += " - Running";
                 setIconTooltip(initTooltip);
@@ -323,7 +341,9 @@ private:
             }
 
             juce::String tooltip = "DirectPipe";
-            if (directpipe::ControlMappingStore::isPortableMode()) {
+            if (directpipe::ControlMappingStore::isRecoverySession()) {
+                tooltip += " (Recovery)";
+            } else if (directpipe::ControlMappingStore::isPortableMode()) {
                 tooltip += app_.enableExternalControls_ ? " (Portable)" : " (Portable/Audio Only)";
             }
 
@@ -453,7 +473,11 @@ private:
 
         void closeButtonPressed() override
         {
-            app_.hideWindowToTray();
+            // Hiding a temporary session would leave the host locked for repair.
+            if (directpipe::ControlMappingStore::isRecoverySession())
+                app_.systemRequestedQuit();
+            else
+                app_.hideWindowToTray();
         }
 
     private:

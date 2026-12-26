@@ -107,7 +107,11 @@ int runScanCommand(const juce::StringArray& args)
     const auto argument = args.size() > 6 ? args[6].unquoted() : juce::String();
     const bool partition = mode == "plan" || mode == "shard0" || mode == "shard1";
     const bool singleFile = mode == "file" || mode == "preset";
-    const bool writeLog = !partition && mode != "preset";
+    // A child does not inherit the parent process's isolated configuration.
+    // Never rotate the user's normal scanner log from a recovery session.
+    const bool recovery = args[0] == "--scan-recovery";
+    if (recovery && mode != "directory" && mode != "incremental" && mode != "file") return 1;
+    const bool writeLog = !recovery && !partition && mode != "preset";
     if (mode != "directory" && mode != "full"
         && ((!singleFile && mode != "incremental" && !partition) || argument.isEmpty())) return 1;
 

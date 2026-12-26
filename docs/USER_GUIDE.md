@@ -1341,7 +1341,9 @@ AppData를 삭제하지 마세요. **Settings → Recovery...** 또는 본체 �
 
 설정이나 프로그램을 복구하려면 먼저 트레이에서 본체를 종료하세요. **Restore Selected Settings**는 시작 설정만 복원합니다. 기존 설정은 표시된 `.previous` 파일에 남으며 일반 `.bak`는 자동 저장으로 바뀔 수 있습니다. **Repair DirectPipe Only**는 최신 공개 버전으로 본체만 교체합니다. 버전을 확인한 뒤 진행하세요. 복구 후 **Start DirectPipe**를 누르면 앱이 실행됩니다. 저장된 슬롯을 덮어쓰지 않도록 복원한 체인은 슬롯 선택 없이 시작합니다.
 
-Keep AppData intact. Open **Settings → Recovery...** or run **DirectPipe Recovery.exe** beside the host. Try a muted, isolated session first. Quit the host before restoring settings or repairing the executable. Choose **Start DirectPipe** when prompted. See [Windows recovery](WINDOWS_UPDATE_RECOVERY.md) for backup locations and version checks.
+본체 4.5.5 이상에서는 **Recovery** 창의 변경 사항이 별도 설정 폴더에만 저장됩니다. 본체만 업데이트해서 복구 도구가 없다면 **Install and Open**을 누르세요. 파일이 일치하지 않는다는 메시지가 나오면 같은 버전의 공식 Windows ZIP을 확인하세요.
+
+Keep AppData intact. Open **Settings → Recovery...** or run **DirectPipe Recovery.exe** beside the host. If the tool is missing, choose **Install and Open**. On 4.5.5 or later, a muted session starts with a new settings folder and a window labeled **Recovery**. Quit the host before restoring settings or repairing the executable. Choose **Start DirectPipe** when prompted. See [Windows recovery](WINDOWS_UPDATE_RECOVERY.md) for backup locations and version checks.
 
 **임시 플러그인 복구 / Temporary plug-in recovery**
 

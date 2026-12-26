@@ -423,6 +423,15 @@ Release staging extracts `DirectPipe-Recovery.exe` from the finished Windows ZIP
 candidate verification expects the standalone file beside the ZIP and compares
 their recovery binaries byte for byte.
 
+Build `DirectPipeRecoveryTool` before the host. On signed releases, the
+Windows job signs Recovery first, links those exact bytes into the host and
+checks the companion again after staging. Signing it again during packaging
+would cause the host to refuse it. Both signed and unsigned workflows verify
+that the host contains exactly one byte-identical copy of the staged helper.
+Run `tests/test_windows_recovery.ps1 -Candidate <path-to-DirectPipe.exe>`
+with the companion beside the host. Add `-Desktop` for isolated startup,
+muting, restore, restart and autosave checks on a Windows desktop.
+
 | 플랫폼 / Platform | Runner | 결과물 / Output | 포함 내용 / Includes |
 |---|---|---|---|
 | Windows | `windows-latest` | `DirectPipe-{tag}-Windows.zip` | DirectPipe.exe + DirectPipe Recovery.exe + Receiver VST2(.dll) + VST3(.vst3) |

@@ -8,6 +8,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Security.Cryptography;
@@ -38,6 +39,10 @@ namespace DirectPipeRecovery
     {
         public readonly string Root, Host, Config, Settings;
         readonly bool portable;
+        const int MaxHostBytes = 128 * 1024 * 1024;
+        const int MaxZipBytes = 256 * 1024 * 1024;
+        const int MaxManifestBytes = 128 * 1024;
+        string installedHostHash;
         public Recovery(string folder)
         {
             Root = Path.GetFullPath(folder);
@@ -76,8 +81,20 @@ namespace DirectPipeRecovery
         public string Diagnose()
         {
             var info = new StringBuilder();
-            info.AppendLine(File.Exists(Host) ? "DirectPipe " + FileVersionInfo.GetVersionInfo(Host).FileVersion :
-                "DirectPipe.exe missing. Choose Repair DirectPipe Only.");
+            if (!File.Exists(Host))
+                info.AppendLine("DirectPipe.exe missing. Choose Repair DirectPipe Only.");
+            else try
+            {
+                using (var image = OpenHost(Host))
+                {
+                    var version = ValidateHost(image, null);
+                    info.AppendLine("DirectPipe " + version);
+                    if (!SupportsRecovery(image, version))
+                        info.AppendLine("Repair DirectPipe before muted startup or settings restore.");
+                }
+            }
+            catch (IOException) { info.AppendLine("Cannot read DirectPipe.exe. Check the folder and permissions."); }
+            catch (InvalidDataException) { info.AppendLine("Invalid DirectPipe.exe. Choose Repair DirectPipe Only."); }
             info.AppendLine(portable ? "Portable" : "AppData");
             if (!File.Exists(Settings))
                 info.AppendLine("Startup settings missing");
@@ -134,27 +151,93 @@ namespace DirectPipeRecovery
             }
         }
 
-        // Never execute or extract a path supplied by the settings file.
-        public static Process Start(string exe)
+        static FileStream OpenHost(string path)
         {
-            return Process.Start(new ProcessStartInfo(exe) {
-                UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)
-            });
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("DirectPipe.exe must be a regular file.");
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         }
 
-        public Process StartSafe()
+        // Reject an unrelated executable or Receiver even if it has the same version.
+        // Version resources identify the product. The release digest checks the package.
+        static Version ValidateHost(FileStream image, string expectedVersion)
         {
-            if (!File.Exists(Host)) throw new FileNotFoundException("DirectPipe.exe");
-            var temp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "DirectPipe-Recovery", Guid.NewGuid().ToString("N"));
-            var config = Directory.CreateDirectory(Path.Combine(temp, "config")).FullName;
-            File.WriteAllText(Path.Combine(temp, "portable.flag"), "");
-            File.WriteAllText(Path.Combine(config, "settings.dppreset"),
-                "{\"version\":4,\"plugins\":[],\"activeSlot\":0,\"outputMuted\":true,\"ipcEnabled\":false," +
-                "\"outputs\":{\"monitorEnabled\":false},\"startMinimizedToTray\":false}");
-            var exe = Path.Combine(temp, "DirectPipe.exe");
-            File.Copy(Host, exe);
-            return Start(exe);
+            using (var reader = new BinaryReader(image, Encoding.UTF8, true))
+            {
+                if (image.Length < 64 || image.Length > MaxHostBytes || reader.ReadUInt16() != 0x5a4d)
+                    throw new InvalidDataException("Not a Windows executable.");
+                image.Position = 60;
+                var header = reader.ReadInt32();
+                if (header < 64 || header > image.Length - 26)
+                    throw new InvalidDataException("Invalid Windows header.");
+                image.Position = header;
+                if (reader.ReadUInt32() != 0x4550 || reader.ReadUInt16() != 0x8664)
+                    throw new InvalidDataException("Expected a Windows x64 application.");
+                image.Position = header + 22;
+                if ((reader.ReadUInt16() & 0x2002) != 2 || reader.ReadUInt16() != 0x20b)
+                    throw new InvalidDataException("Expected a 64-bit application, not a DLL.");
+            }
+            var info = FileVersionInfo.GetVersionInfo(image.Name);
+            Version version;
+            if (info.ProductName != "DirectPipe" || info.FileDescription != "DirectPipe" ||
+                info.CompanyName != "DirectPipe" || info.FileVersion != info.ProductVersion ||
+                !Version.TryParse(info.FileVersion, out version) || version.Build < 0 ||
+                version.Revision >= 0 || version.ToString() != info.FileVersion ||
+                (expectedVersion != null && expectedVersion != info.FileVersion))
+                throw new InvalidDataException("Unexpected DirectPipe product or version.");
+            return version;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        static extern IntPtr LoadLibraryExW(string file, IntPtr reserved, uint flags);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        static extern IntPtr FindResourceW(IntPtr module, string name, IntPtr type);
+        [DllImport("kernel32.dll")]
+        static extern bool FreeLibrary(IntPtr module);
+
+        static bool SupportsRecovery(FileStream image, Version version)
+        {
+            if (version < new Version(4, 5, 5)) return false;
+            // Map resources only. Never execute the file to probe for feature support.
+            const uint AsDataFileExclusive = 0x40, AsImageResource = 0x20;
+            var module = LoadLibraryExW(image.Name, IntPtr.Zero, AsDataFileExclusive | AsImageResource);
+            if (module == IntPtr.Zero) return false;
+            try { return FindResourceW(module, "DIRECTPIPE_RECOVERY_PROFILE_V1", new IntPtr(10)) != IntPtr.Zero; }
+            finally { FreeLibrary(module); }
+        }
+
+        static void RequireRecoverySupport(FileStream image, Version version)
+        {
+            if (!SupportsRecovery(image, version))
+                throw new NotSupportedException("This app does not support isolated recovery or slot protection. Choose Repair DirectPipe Only first.");
+        }
+
+        static string Digest(Stream stream)
+        {
+            stream.Position = 0;
+            using (var sha = SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
+        }
+
+        public Process Start() { return Launch(false); }
+        public Process StartSafe() { return Launch(true); }
+
+        Process Launch(bool safe)
+        {
+            // Hold a read-only share through process creation. A settings value can
+            // never choose the program, working directory, arguments or profile.
+            using (var image = OpenHost(Host))
+            {
+                var version = ValidateHost(image, null);
+                if (installedHostHash != null && installedHostHash != Digest(image))
+                    throw new InvalidDataException("DirectPipe changed after the repair.");
+                if (safe || File.Exists(Path.Combine(Config, "settings.restored.sha256")))
+                    RequireRecoverySupport(image, version);
+                return Process.Start(new ProcessStartInfo(Host) {
+                    Arguments = safe ? "--recovery-safe-mode" : "",
+                    UseShellExecute = false, WorkingDirectory = Root
+                });
+            }
         }
 
         static string Unique(string file)
@@ -175,6 +258,19 @@ namespace DirectPipeRecovery
         public string Restore(string source)
         {
             RequireClosed();
+            // Opening an older app on a restored snapshot could overwrite the
+            // saved slot on first autosave. Check support before changing any file.
+            using (var image = OpenHost(Host))
+            {
+                RequireRecoverySupport(image, ValidateHost(image, null));
+                if (installedHostHash != null && Digest(image) != installedHostHash)
+                    throw new InvalidDataException("DirectPipe changed after the repair.");
+                return RestoreSettings(source);
+            }
+        }
+
+        string RestoreSettings(string source)
+        {
             if (!Copies().Contains(source)) throw new IOException("Settings copy unavailable");
             Preset preset;
             var bytes = ReadPreset(source, out preset);
@@ -230,55 +326,172 @@ namespace DirectPipeRecovery
         }
 
         const string Releases = "https://github.com/LiveTrack-X/DirectPipe/releases/";
-        public static async Task<string> Latest()
+        internal sealed class ReleasePackage
         {
-            using (var client = new WebClient())
+            public readonly string Version, Sha256;
+            ReleasePackage(string version, string digest) { Version = version; Sha256 = digest; }
+
+            public static ReleasePackage Parse(string text)
             {
-                var list = await client.DownloadStringTaskAsync(new Uri(Releases + "latest/download/checksums.sha256"));
-                var match = Regex.Matches(list, @"(?m)^[\da-fA-F]{64} +\*?DirectPipe-v([0-9]+\.[0-9]+\.[0-9]+)-Windows\.zip\r?$");
-                if (match.Count != 1) throw new InvalidDataException("Windows release unavailable");
-                return match[0].Groups[1].Value;
+                ReleasePackage release = null;
+                using (var lines = new StringReader(text))
+                {
+                    string line;
+                    while ((line = lines.ReadLine()) != null)
+                    {
+                        var match = Regex.Match(line.Trim(),
+                            @"\A(\S+)[ \t]+\*?DirectPipe-v(\S+)-Windows\.zip\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                        if (!match.Success) continue;
+                        var version = match.Groups[2].Value;
+                        var hash = match.Groups[1].Value;
+                        System.Version number;
+                        if (release != null || !Regex.IsMatch(hash, @"\A[0-9a-fA-F]{64}\z") ||
+                            !System.Version.TryParse(version, out number) || number.Build < 0 ||
+                            number.Revision >= 0 || number.ToString() != version ||
+                            !line.Trim().EndsWith("DirectPipe-v" + version + "-Windows.zip", StringComparison.Ordinal))
+                            throw new InvalidDataException("Invalid or ambiguous Windows release.");
+                        release = new ReleasePackage(version, hash.ToUpperInvariant());
+                    }
+                }
+                if (release == null) throw new InvalidDataException("Windows release unavailable.");
+                return release;
             }
         }
 
-        public async Task<string> Repair(string version)
+        internal static void CopyLimited(Stream input, Stream output, long expected, int limit)
+        {
+            if (expected > limit || expected < -1) throw new InvalidDataException("Invalid file size.");
+            var buffer = new byte[65536];
+            long total = 0;
+            int count;
+            while ((count = input.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                total += count;
+                if (total > limit || (expected >= 0 && total > expected))
+                    throw new InvalidDataException("File too large.");
+                output.Write(buffer, 0, count);
+            }
+            if (total == 0 || (expected >= 0 && total != expected))
+                throw new InvalidDataException("Incomplete file.");
+        }
+
+        // GitHub redirects 'latest' to a specific tag, then to its asset store.
+        // Never forward credentials or accept a different repository on a redirect.
+        internal static bool IsReleaseUrl(Uri uri)
+        {
+            if (!uri.IsAbsoluteUri || uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort ||
+                uri.UserInfo.Length != 0 || uri.Fragment.Length != 0) return false;
+            if (uri.Host == "release-assets.githubusercontent.com")
+                return Regex.IsMatch(uri.AbsolutePath, @"\A/github-production-release-asset/1165581822/[a-fA-F0-9-]+\z");
+            if (uri.Host != "github.com" || uri.Query.Length != 0) return false;
+            return Regex.IsMatch(uri.AbsolutePath, @"\A/LiveTrack-X/DirectPipe/releases/(?:latest/download/checksums\.sha256|" +
+                @"download/v([0-9]+\.[0-9]+\.[0-9]+)/(?:checksums\.sha256|DirectPipe-v\1-Windows\.zip))\z");
+        }
+
+        static byte[] Download(string relativePath, int limit)
+        {
+            var address = new Uri(Releases + relativePath);
+            for (int hop = 0; hop <= 3; hop++)
+            {
+                if (!IsReleaseUrl(address))
+                    throw new InvalidDataException("Unexpected GitHub download location.");
+                var request = (HttpWebRequest)WebRequest.Create(address);
+                request.AllowAutoRedirect = false;
+                request.Timeout = 20000;
+                request.ReadWriteTimeout = 20000;
+                request.UserAgent = "DirectPipe-Recovery";
+                using (var response = (HttpWebResponse)request.GetResponse())
+                {
+                    var code = (int)response.StatusCode;
+                    if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308)
+                    {
+                        var location = response.Headers["Location"];
+                        Uri target;
+                        if (String.IsNullOrWhiteSpace(location) || !Uri.TryCreate(address, location, out target))
+                            throw new InvalidDataException("Missing redirect.");
+                        address = target;
+                        continue;
+                    }
+                    if (response.StatusCode != HttpStatusCode.OK)
+                        throw new InvalidDataException("Incomplete GitHub response.");
+                    using (var input = response.GetResponseStream())
+                    using (var output = new MemoryStream())
+                    {
+                        CopyLimited(input, output, response.ContentLength, limit);
+                        return output.ToArray();
+                    }
+                }
+            }
+            throw new InvalidDataException("Too many download redirects.");
+        }
+
+        static ReleasePackage Manifest(string directory)
+        {
+            var bytes = Download(directory + "checksums.sha256", MaxManifestBytes);
+            return ReleasePackage.Parse(new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF'));
+        }
+
+        public static Task<ReleasePackage> Latest()
+        {
+            return Task.Run(() => Manifest("latest/download/"));
+        }
+
+        public Task<string> Repair(ReleasePackage approved)
         {
             RequireClosed();
-            if (!Regex.IsMatch(version, @"\A[0-9]+\.[0-9]+\.[0-9]+\z")) throw new InvalidDataException();
-            var url = Releases + "download/v" + version + "/";
-            var name = "DirectPipe-v" + version + "-Windows.zip";
-            using (var client = new WebClient())
-            {
-                var list = await client.DownloadStringTaskAsync(new Uri(url + "checksums.sha256"));
-                var hashes = Regex.Matches(list, @"(?m)^([0-9a-fA-F]{64}) +\*?" + Regex.Escape(name) + @"\r?$");
-                if (hashes.Count != 1) throw new InvalidDataException("Missing or ambiguous SHA-256");
-                var expected = hashes[0].Groups[1].Value;
-                var bytes = await client.DownloadDataTaskAsync(new Uri(url + name));
-                return await Task.Run(() => Install(bytes, expected, version));
-            }
+            return Task.Run(() => {
+                var directory = "download/v" + approved.Version + "/";
+                var pinned = Manifest(directory);
+                if (pinned.Version != approved.Version || pinned.Sha256 != approved.Sha256)
+                    throw new InvalidDataException("Release changed after confirmation.");
+                var bytes = Download(directory + "DirectPipe-v" + approved.Version + "-Windows.zip", MaxZipBytes);
+                return Install(bytes, approved.Sha256, approved.Version);
+            });
         }
 
         internal string Install(byte[] bytes, string expected, string version)
         {
-            using (var sha = SHA256.Create())
-                if (!String.Equals(BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", ""),
-                                   expected, StringComparison.OrdinalIgnoreCase))
+            if (bytes == null || bytes.Length == 0 || bytes.Length > MaxZipBytes || version == null)
+                throw new InvalidDataException("Invalid package size or version.");
+            using (var package = new MemoryStream(bytes, false))
+                if (!String.Equals(Digest(package), expected, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("SHA-256 mismatch");
+            RequireClosed();
             var stage = Unique(Host) + ".exe";
             try
             {
                 using (var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read))
                 {
-                    var entry = zip.Entries.Single(e => e.FullName == "DirectPipe.exe");
+                    var hosts = zip.Entries.Where(e => String.Equals(
+                        Path.GetFileName(e.FullName).TrimEnd(' ', '.'), "DirectPipe.exe",
+                        StringComparison.OrdinalIgnoreCase)).ToArray();
+                    if (hosts.Length != 1 || hosts[0].FullName != "DirectPipe.exe")
+                        throw new InvalidDataException("Missing or ambiguous DirectPipe.exe.");
+                    var entry = hosts[0];
+                    if (entry.Length <= 0 || entry.Length > MaxHostBytes)
+                        throw new InvalidDataException("Invalid application size.");
                     using (var input = entry.Open())
                     using (var output = new FileStream(stage, FileMode.CreateNew, FileAccess.Write))
-                    { input.CopyTo(output); output.Flush(true); }
+                    {
+                        CopyLimited(input, output, entry.Length, MaxHostBytes);
+                        output.Flush(true);
+                    }
                 }
-                var info = FileVersionInfo.GetVersionInfo(stage);
-                if (info.FileVersion != version || info.ProductVersion != version)
-                    throw new InvalidDataException("Wrong DirectPipe version");
+                string installed;
+                using (var image = OpenHost(stage))
+                {
+                    var installedVersion = ValidateHost(image, version);
+                    if (installedVersion >= new Version(4, 5, 5) ||
+                        File.Exists(Path.Combine(Config, "settings.restored.sha256")))
+                        RequireRecoverySupport(image, installedVersion);
+                    installed = Digest(image);
+                }
                 RequireClosed();
-                return Commit(stage, Host);
+                if (File.Exists(Host) && (File.GetAttributes(Host) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("Cannot replace a linked program.");
+                var previous = Commit(stage, Host);
+                installedHostHash = installed;
+                return previous;
             }
             finally { if (File.Exists(stage)) File.Delete(stage); }
         }
@@ -354,10 +567,13 @@ namespace DirectPipeRecovery
         static string ErrorText(Exception ex)
         {
             if (ex is WebException) return "Could not reach the official release. Check your connection and retry.";
+            if (ex is NotSupportedException) return ex.Message;
             if (ex is UnauthorizedAccessException) return "Access denied. Check the folder permissions and retry.";
             if (ex is FileNotFoundException) return "File missing. Refresh the list or repair DirectPipe.";
-            if (ex is SerializationException || ex is InvalidDataException)
-                return "Invalid settings or update package. Check the selected copy and retry.";
+            if (ex is SerializationException)
+                return "Invalid settings. Choose another copy.";
+            if (ex is InvalidDataException)
+                return "Validation failed. " + ex.Message + "\r\nCheck the selected file or retry the official download.";
             if (ex is IOException && ex.Message.StartsWith("Quit DirectPipe", StringComparison.Ordinal))
                 return ex.Message;
             return "Could not complete the operation. Check the selected file, quit DirectPipe and retry.\r\n"
@@ -395,7 +611,7 @@ namespace DirectPipeRecovery
         async Task Launch(bool safe)
         {
             status.Text = "Starting...";
-            using (var process = safe ? recovery.StartSafe() : Recovery.Start(recovery.Host))
+            using (var process = safe ? recovery.StartSafe() : recovery.Start())
             {
                 for (int i = 0; i < 60; i++)
                 {
@@ -457,13 +673,13 @@ namespace DirectPipeRecovery
             });
             AddAction("Repair DirectPipe Only", 354, async delegate {
                 status.Text = "Checking GitHub...";
-                var version = await Recovery.Latest();
+                var release = await Recovery.Latest();
                 var old = File.Exists(recovery.Host) ? FileVersionInfo.GetVersionInfo(recovery.Host).FileVersion : "-";
                 status.Text = "";
                 if (!Confirm("Verify the official ZIP and replace only the app? Settings and Receivers stay unchanged." +
-                             "\n\n" + old + " → " + version + "\n" + recovery.Host, "Repair DirectPipe")) return;
+                             "\n\n" + old + " → " + release.Version + "\n" + recovery.Host, "Repair DirectPipe")) return;
                 status.Text = "Downloading and checking SHA-256...";
-                var previous = await recovery.Repair(version);
+                var previous = await recovery.Repair(release);
                 status.Text = "";
                 await Finish(previous);
             });

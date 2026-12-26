@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The standalone tool may be paired with a different build of the same version.
+// Advertise both --recovery-safe-mode and restored-slot detachment.
+DIRECTPIPE_RECOVERY_PROFILE_V1 RCDATA { 1 }

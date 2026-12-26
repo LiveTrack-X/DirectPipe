@@ -3,9 +3,10 @@
 Status: Release verification in progress / 배포 검증 중
 
 The source version is 4.5.5. The Stream Deck manifest uses 4.5.5.0.
-Windows updater tests used a local build configured to detect the published
-[4.5.4 release](RELEASE_4_5_4.md). Installation of a packaged 4.5.5 build
-remains unverified.
+The public release is still [4.5.4](RELEASE_4_5_4.md). The revised Windows
+Recovery tool downloaded that version from GitHub Latest, repaired a damaged
+test host and preserved the original program and settings. Verification of
+the revised 4.5.5 release assets is pending.
 
 ## NoiseRemover (DSP) on Windows
 
@@ -30,20 +31,27 @@ The Windows tests held the progress reader open during both a receipt write
 and an atomic replacement. They also covered a recovery request delayed until
 after preset-manager destruction and a startup chain loaded from a slot.
 Restoring the last good snapshot preserved the plug-ins and left the changed
-slot intact. The desktop recovery test passed all 18 checks with the rebuilt
-executable in a temporary portable folder.
+slot intact. The updater also rejected an acknowledgement from another
+attempt and one for the wrong executable, with a specific reason for each.
 
 ## Windows package (local staging)
 
 The local Windows ZIP contained the host, DirectPipe Recovery.exe, both
 Receiver binaries and VST3 module metadata. The staging step extracted
 DirectPipe-Recovery.exe byte for byte and both local assets passed checksum
-verification. GitHub release staging and public downloads remain untested.
+verification. The host contains exactly one matching copy of the helper.
+The local Receiver loaded ten saved 4.5.2 states in each of VST2 and VST3.
 
 ## Windows recovery (local Release build)
 
-The portable desktop test passed 18 checks including locked settings rollback,
+The portable desktop test passed 61 checks including locked settings rollback,
 local ZIP repair, restart, first autosave and preservation of a different slot.
+Two older hosts, the public 4.5.4 app and a previous 4.5.5 test build, lacked
+the recovery capability marker. Both were identified before a restore could
+change the active settings, last good copy or slot. A muted session ran the
+installed program with an isolated profile, disabled external controls and
+IPC, and left the original scan log and update receipt intact. Closing the
+temporary window exited the process.
 The English recovery UI was also exercised with a missing test plug-in.
 After Restore Selected Settings and Start DirectPipe, the built-in Filter
 loaded with no active slot. After Quit, the original settings in the

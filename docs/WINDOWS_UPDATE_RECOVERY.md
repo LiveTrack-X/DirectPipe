@@ -10,14 +10,23 @@ Keep the original configuration folder. Check the displayed profile (Portable or
 AppData) and missing plug-ins before choosing an action. Quit the main app from
 the tray before restoring or repairing.
 
-- **Start Without Plug-ins (Muted)** uses a separate portable copy under
-  `%LOCALAPPDATA%\DirectPipe-Recovery`. Changes there stay in that copy.
+- **Start Without Plug-ins (Muted)** requires DirectPipe 4.5.5 or later. It starts
+  the installed program with an empty chain and a fresh settings folder under
+  `%LOCALAPPDATA%\DirectPipe-Recovery`. The window title includes **Recovery**.
+  It starts muted, with external controls and IPC disabled. This session does
+  not process a pending update or change the normal autostart setting. Changes
+  stay in this session. Close the Recovery session with **X** to exit it.
+  Repair an older or damaged host before starting this mode or restoring settings.
 - **Restore Selected Settings** restores startup settings from a local copy.
   Keep the displayed `.previous` file to undo this change. Normal autosave may
   rotate `.bak`. The restored chain starts independently of saved slots.
 - **Repair DirectPipe Only** downloads the latest published Windows ZIP and
-  checks its SHA-256 and host version. Review the version before accepting,
-  especially on a development build. Receivers and settings stay in place.
+  checks the checksum shown by the release manifest against the versioned
+  manifest and the downloaded ZIP. It requires one unambiguous root-level
+  Windows x64 DirectPipe app with the expected product and version. Review the
+  version before accepting, especially on a development build. Receivers and
+  settings stay in place. If the repaired file changes before restart, Recovery
+  stops and asks you to check it.
 
 After either restore or repair, choose **Start DirectPipe** to launch the host.
 Check audio devices, mute state and plug-ins before going live. If the host
@@ -26,6 +35,22 @@ from the same release. Verify the download against `checksums.sha256`.
 Move it to the original DirectPipe folder before opening it. Running from
 Downloads targets that folder and may select AppData instead of your portable
 profile. For Settings integration use the bundled name `DirectPipe Recovery.exe`.
+
+If a host-only update left Recovery missing, **Install and Open** saves the
+bundled tool beside the app after confirmation. Before opening it, the app
+compares the entire file against its bundled copy. If the copies differ,
+the app leaves the file alone. Get the matching Windows ZIP and check its
+SHA-256 before replacing an old or damaged helper.
+
+**한국어** — **Start Without Plug-ins (Muted)**는 본체 4.5.5 이상에서
+설치된 프로그램을 그대로 실행합니다. 실행 파일을 복사하지 않으며 매번 새 설정
+폴더를 사용합니다. 창 제목에 **Recovery**가 표시됩니다. 시작 시 음소거되고
+플러그인과 외부 제어를 불러오지 않습니다. 기존 설정과 업데이트 기록은 유지됩니다.
+복구 세션 창에서 **X**를 누르면 해당 세션이 종료됩니다.
+본체가 손상됐거나 이전 버전이라면 트레이에서 종료하고 **Repair DirectPipe Only**로
+표시된 버전을 확인한 후 복구하세요. 본체만 업데이트했다면 **Settings → Recovery... →
+Install and Open**으로 도구를 설치할 수 있습니다. 도구가 본체와 일치하지 않으면
+실행하지 않습니다. 같은 버전의 공식 Windows ZIP과 체크섬을 확인하세요.
 
 ## DirectPipe 4.5.4
 

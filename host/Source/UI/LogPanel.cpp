@@ -24,6 +24,7 @@
 #include "LogPanel.h"
 #if JUCE_WINDOWS
 #include <RecoveryData.h>
+#include "../Platform/Windows/WindowsRecovery.h"
 #endif
 #include "../Control/ControlMapping.h"
 #include "../Control/Log.h"
@@ -32,6 +33,35 @@
 
 namespace directpipe {
 namespace {
+#if JUCE_WINDOWS
+void openRecovery(bool installIfMissing)
+{
+    const auto app = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
+    const auto result = recovery::withVerifiedHelper(
+        app.getParentDirectory(), RecoveryData::DirectPipe_Recovery_exe,
+        RecoveryData::DirectPipe_Recovery_exeSize, installIfMissing, recovery::startHelper);
+    if (result == recovery::Result::ok) return;
+    if (result == recovery::Result::missing && !installIfMissing) {
+        const auto options = juce::MessageBoxOptions()
+            .withIconType(juce::MessageBoxIconType::QuestionIcon)
+            .withTitle("Install DirectPipe Recovery?")
+            .withMessage("Save the bundled Recovery tool beside DirectPipe and open it?\n\n"
+                         + app.getSiblingFile("DirectPipe Recovery.exe").getFullPathName())
+            .withButton("Install and Open").withButton("Cancel");
+        juce::AlertWindow::showAsync(options, [](int choice) {
+            if (choice == 1) openRecovery(true);
+        });
+        return;
+    }
+    const auto reason = result == recovery::Result::mismatch
+        ? "This copy of Recovery does not match the installed app. It was not opened or replaced."
+        : "Could not install, verify or start Recovery. Check the folder permissions.";
+    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+        "Recovery unavailable", juce::String(reason)
+            + "\n\nUse DirectPipe Recovery.exe from the same official Windows ZIP as DirectPipe.exe.");
+}
+#endif
+
 juce::File backupFileFor(const juce::File& file)
 {
     return file.getSiblingFile(file.getFileName() + ".bak");
@@ -290,23 +320,10 @@ LogPanel::LogPanel()
     setupBtn(resetSettingsBtn_);
 #if JUCE_WINDOWS
     setupBtn(recoveryBtn_);
-    recoveryBtn_.onClick = [] {
-        auto tool = juce::File::getSpecialLocation(juce::File::currentExecutableFile)
-            .getSiblingFile("DirectPipe Recovery.exe");
-        // Keep existing helpers, including signed copies distributed in the ZIP.
-        if (!tool.exists()) {
-            juce::TemporaryFile stage(tool);
-            if (stage.getFile().replaceWithData(RecoveryData::DirectPipe_Recovery_exe,
-                                                RecoveryData::DirectPipe_Recovery_exeSize)
-                && !tool.exists())
-                stage.overwriteTargetFileWithTemporary();
-        }
-        if (!tool.existsAsFile() || !tool.startAsProcess())
-            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
-                "Recovery unavailable", "Extract DirectPipe Recovery.exe from the official Windows ZIP "
-                "to the folder containing DirectPipe.exe and open it there.");
-    };
+    recoveryBtn_.setEnabled(!ControlMappingStore::isRecoverySession());
+    recoveryBtn_.onClick = [] { openRecovery(false); };
     setupBtn(updateReceiverBtn_);
+    updateReceiverBtn_.setEnabled(!ControlMappingStore::isRecoverySession());
     updateReceiverBtn_.setTooltip("Find installed DirectPipe Receivers and check for an update.");
     updateReceiverBtn_.onClick = [this] { if (onReceiverMaintenance) onReceiverMaintenance(); };
 #endif

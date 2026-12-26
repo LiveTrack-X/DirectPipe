@@ -100,9 +100,16 @@ public:
 
     /**
      * @brief Check if running in portable mode.
-     * Portable mode is active when `portable.flag` exists next to the exe.
+     * Portable mode includes isolated recovery sessions and portable.flag installations.
      */
     static bool isPortableMode();
+
+    /** Recovery owns a fresh settings directory for this process only. */
+    static bool isRecoverySession();
+#if JUCE_WINDOWS
+    /** Called once at startup, before logging, audio or any settings access. */
+    static bool beginRecoverySession();
+#endif
 
     /**
      * @brief Get the config directory path.

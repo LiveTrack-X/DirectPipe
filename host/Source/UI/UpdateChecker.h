@@ -42,6 +42,9 @@ namespace update_detail {
 /** Current release line: checksum metadata is mandatory from v4.2.0 onward. */
 bool releaseRequiresChecksum(const juce::String& version);
 
+/** Accept one official package for this platform and canonical release version. */
+juce::String releasePackageUrl(const juce::var& assets, const juce::String& version);
+
 /** Find one exact asset entry and validate its 64-character SHA-256 value. */
 bool parseExpectedSha256(const juce::String& checksumContent,
                          const juce::String& assetName,
