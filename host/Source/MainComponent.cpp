@@ -1320,8 +1320,8 @@ void MainComponent::offerTemporaryChain(PresetManager::RecoveryPlan plan)
         juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
             "Startup settings unavailable",
             "Could not restore settings.dppreset. Check the device and plug-in log.\n"
-            "Output is muted. Autosave is paused. Select a working slot or close DirectPipe "
-            "and open DirectPipe Recovery on Windows.");
+            "Output is muted. Autosave is paused. Select a working slot or load a known-good "
+            "preset. Keep a copy of the current settings folder before making changes.");
         return;
     }
     recoveryPromptOpen_ = true;

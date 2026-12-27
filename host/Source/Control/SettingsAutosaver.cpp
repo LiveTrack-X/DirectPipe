@@ -428,7 +428,7 @@ void SettingsAutosaver::loadFromFile()
     // a locked/corrupt primary must not hide explicit safety fields in backup.
     auto recoveredPresetJSON =
         PresetManager::loadPresetJSONWithBackupFallback(file);
-    // The recovery tool restores a startup chain, not the contents of its
+    // A restore marker from an earlier build covers the startup chain, not its
     // historical slot. Leave that slot untouched even on the next autosave.
     const auto restored = file.getSiblingFile("settings.restored.sha256");
     const bool detached = restored.existsAsFile() && file.existsAsFile()

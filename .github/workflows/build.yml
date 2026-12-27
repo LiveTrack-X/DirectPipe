@@ -129,34 +129,6 @@ jobs:
       - name: Configure CMake
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
-      - name: Build the Windows Recovery companion before the host
-        run: cmake --build build --config Release --target DirectPipeRecoveryTool
-
-      - name: Sign the exact Recovery copy embedded in signed Windows releases
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag != ''
-        shell: pwsh
-        env:
-          WINDOWS_SIGNING_PFX_B64: ${{ secrets.WINDOWS_SIGNING_PFX_B64 }}
-          WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
-          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_PFX_B64)) {
-            if ($env:WINDOWS_SIGNING_PFX_PASSWORD) { throw "Partial signing configuration" }
-            exit 0
-          }
-          $certificate = Join-Path $env:RUNNER_TEMP "directpipe-recovery-signing.pfx"
-          try {
-            [IO.File]::WriteAllBytes($certificate, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_B64))
-            $options = @{}
-            if ($env:WINDOWS_TIMESTAMP_URL) { $options.TimestampUrl = $env:WINDOWS_TIMESTAMP_URL }
-            ./tools/sign-windows-release.ps1 -StagingDirectory "build/host/recovery" `
-              -CertificatePath $certificate -RecoveryOnly @options
-            $hash = (Get-FileHash -LiteralPath "build/host/recovery/DirectPipe Recovery.exe").Hash
-            "WINDOWS_RECOVERY_SHA256=$hash" >> $env:GITHUB_ENV
-          } finally {
-            if (Test-Path -LiteralPath $certificate) { Remove-Item -LiteralPath $certificate -Force }
-          }
-
       - name: Build
         run: cmake --build build --config Release
 
@@ -200,9 +172,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Test Windows recovery in a disposable portable profile
-        shell: powershell
-        run: ./tests/test_windows_recovery.ps1 -Candidate build/host/DirectPipe_artefacts/Release/DirectPipe.exe
+      - name: Test isolated muted startup without a companion process
+        shell: pwsh
+        run: ./tests/test_windows_safe_mode.ps1 -Candidate build/host/DirectPipe_artefacts/Release/DirectPipe.exe
 
       - name: Package
         shell: bash
@@ -211,7 +183,6 @@ jobs:
         run: |
           mkdir -p staging
           cp "build/host/DirectPipe_artefacts/Release/DirectPipe.exe" staging/
-          cp "build/host/DirectPipe_artefacts/Release/DirectPipe Recovery.exe" staging/
 
           # Receiver VST3
           if [ -d "build/plugins/receiver/DirectPipeReceiver_artefacts/Release/VST3" ]; then
@@ -280,13 +251,11 @@ jobs:
               ./tools/sign-windows-release.ps1 `
                 -StagingDirectory "staging" `
                 -CertificatePath $env:WINDOWS_SIGNING_PFX_PATH `
-                -SignedRecoverySha256 $env:WINDOWS_RECOVERY_SHA256 `
                 -TimestampUrl $timestampUrl
               "WINDOWS_RELEASE_SIGNATURE_MODE=signed" >> $env:GITHUB_ENV
             } else {
               $expectedRelativePaths = @(
                 "DirectPipe.exe",
-                "DirectPipe Recovery.exe",
                 "DirectPipe Receiver.dll",
                 "DirectPipe Receiver.vst3\Contents\x86_64-win\DirectPipe Receiver.vst3"
               )
@@ -306,7 +275,7 @@ jobs:
                 }
               )
               if ($allReleaseBinaries.Count -ne $releaseBinaries.Count) {
-                throw "Expected exactly DirectPipe.exe, DirectPipe Recovery.exe and Receiver VST2/VST3 binaries; found $($allReleaseBinaries.Count)"
+                throw "Expected exactly DirectPipe.exe and Receiver VST2/VST3 binaries; found $($allReleaseBinaries.Count)"
               }
 
               foreach ($binary in $releaseBinaries) {
@@ -326,18 +295,6 @@ jobs:
             }
           }
 
-      - name: Verify the staged Windows helper matches the host's reference copy
-        shell: bash
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          app = Path('staging/DirectPipe.exe').read_bytes()
-          helper = Path('staging/DirectPipe Recovery.exe').read_bytes()
-          if not helper or app.count(helper) != 1:
-              raise SystemExit('Recovery does not match the embedded helper')
-          print('Verified identical embedded and staged Recovery executables')
-          PY
-
       - name: Verify Windows release binary versions
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag != ''
         shell: pwsh
@@ -352,7 +309,6 @@ jobs:
 
           $expectedRelativePaths = @(
             "DirectPipe.exe",
-            "DirectPipe Recovery.exe",
             "DirectPipe Receiver.dll",
             "DirectPipe Receiver.vst3\Contents\x86_64-win\DirectPipe Receiver.vst3"
           )
@@ -372,7 +328,7 @@ jobs:
               }
           )
           if ($allReleaseBinaries.Count -ne $releaseBinaries.Count) {
-            throw "Expected exactly DirectPipe.exe, DirectPipe Recovery.exe and Receiver VST2/VST3 binaries; found $($allReleaseBinaries.Count)"
+            throw "Expected exactly DirectPipe.exe and Receiver VST2/VST3 binaries; found $($allReleaseBinaries.Count)"
           }
 
           foreach ($binary in $releaseBinaries) {
@@ -834,7 +790,7 @@ jobs:
       - name: Rename and list artifacts
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
-          mkdir -p release
+          mkdir release
 
           # Windows ZIP
           cp artifacts/DirectPipe-win64/DirectPipe-win64.zip \
@@ -852,31 +808,7 @@ jobs:
           cp artifacts/StreamDeck-Plugin/com.directpipe.directpipe.streamDeckPlugin \
              "release/com.directpipe.directpipe.streamDeckPlugin"
 
-          python3 - <<'PYVERIFY'
-          import json, struct, zipfile
-          from pathlib import Path
-          archive = next(Path("release").glob("*-Windows.zip"))
-          expected = {"DirectPipe.exe", "DirectPipe Recovery.exe", "DirectPipe Receiver.dll",
-                      "DirectPipe Receiver.vst3/Contents/x86_64-win/DirectPipe Receiver.vst3",
-                      "DirectPipe Receiver.vst3/Contents/Resources/moduleinfo.json"}
-          with zipfile.ZipFile(archive) as z:
-              files = [n for n in z.namelist() if not n.endswith("/")]
-              assert len(files) == len(expected) and set(files) == expected, files
-              for name in expected - {"DirectPipe Receiver.vst3/Contents/Resources/moduleinfo.json"}:
-                  data = z.read(name)
-                  assert data[:2] == b"MZ", name
-                  pe = struct.unpack_from("<I", data, 60)[0]
-                  assert data[pe:pe+4] == b"PE\0\0", name
-                  assert struct.unpack_from("<H", data, pe+4)[0] == 0x8664, name
-              text = z.read("DirectPipe Receiver.vst3/Contents/Resources/moduleinfo.json").decode()
-              import re
-              meta = json.loads(re.sub(r",(\s*[}\]])", r"\1", text))
-              assert meta["Version"] == "${{ steps.tag.outputs.tag }}".removeprefix("v")
-              # Reuse the final packaged bytes, including any Authenticode signature.
-              helper = archive.with_name("DirectPipe-Recovery.exe")
-              helper.write_bytes(z.read("DirectPipe Recovery.exe"))
-          print("Verified Windows payload, AMD64 PE identities and VST3 version. Extracted recovery asset.")
-          PYVERIFY
+          python3 tools/verify_windows_candidate.py --release release
 
           # Generate SHA-256 checksums for integrity verification
           cd release

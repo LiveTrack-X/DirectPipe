@@ -16,7 +16,6 @@
 #include "UI/UpdateScript.h"
 
 #if JUCE_WINDOWS
-#include "Platform/Windows/WindowsRecovery.h"
 #include <Windows.h>
 #endif
 
@@ -203,46 +202,6 @@ TEST(UpdateChecksumValidationTest, MatchesExactAssetAndRejectsMalformedHash)
 }
 
 #if defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
-#if JUCE_WINDOWS
-TEST(WindowsRecoveryTest, NeverRunsOrOverwritesAnUnverifiedFile)
-{
-    using HelperResult = directpipe::recovery::Result;
-    juce::TemporaryFile temporary;
-    const auto folder = temporary.getFile();
-    ASSERT_TRUE(folder.createDirectory().wasOk());
-    const auto target = folder.getChildFile("DirectPipe Recovery.exe");
-    const std::string expected(20000, 'A');
-    int actions = 0;
-    auto use = [&](bool allowInstall) {
-        return directpipe::recovery::withVerifiedHelper(folder, expected.data(), static_cast<int>(expected.size()),
-            allowInstall, [&](const juce::File& file) {
-                ++actions;
-                EXPECT_EQ(file, target);
-                // The file stays locked against replacement until the action returns.
-                EXPECT_FALSE(file.deleteFile());
-                return true;
-            });
-    };
-    EXPECT_EQ(use(false), HelperResult::missing);
-    EXPECT_FALSE(target.exists());
-    EXPECT_EQ(actions, 0);
-    EXPECT_EQ(use(true), HelperResult::ok);
-    EXPECT_EQ(use(false), HelperResult::ok);
-    EXPECT_EQ(actions, 2);
-    auto modified = expected;
-    modified.back() = 'Z';
-    ASSERT_TRUE(target.replaceWithData(modified.data(), modified.size()));
-    EXPECT_EQ(use(false), HelperResult::mismatch);
-    EXPECT_EQ(use(true), HelperResult::failed);
-    EXPECT_EQ(target.loadFileAsString().toStdString(), modified);
-    ASSERT_TRUE(target.appendText("X"));
-    EXPECT_EQ(use(false), HelperResult::mismatch);
-    EXPECT_EQ(actions, 2);
-    EXPECT_TRUE(target.deleteFile());
-    EXPECT_TRUE(folder.deleteFile());
-}
-#endif
-
 TEST(UpdatePackageTest, AcceptsOnlyOneOfficialPackageForThisPlatform)
 {
     using directpipe::update_detail::releasePackageUrl;
@@ -264,7 +223,7 @@ TEST(UpdatePackageTest, AcceptsOnlyOneOfficialPackageForThisPlatform)
         return juce::var(item);
     };
     juce::Array<juce::var> assets;
-    assets.add(asset("DirectPipe-Recovery.exe", base + "DirectPipe-Recovery.exe"));
+    assets.add(asset("DirectPipe.exe", base + "DirectPipe.exe"));
     assets.add(asset(other, base + other));
     assets.add(asset("DirectPipe-other-Windows.zip", base + "DirectPipe-other-Windows.zip"));
     EXPECT_TRUE(releasePackageUrl(assets, "4.5.5").isEmpty());
@@ -733,28 +692,6 @@ protected:
     juce::String candidateHash;
     juce::String lastInstallerOutput;
 };
-
-TEST_F(UpdateScriptTest, ProgressReaderAllowsReceiptRewriteAndAtomicReplacement)
-{
-    const auto receipt = testDir_.getChildFile("progress.json");
-    ASSERT_TRUE(receipt.replaceWithText("initial"));
-    juce::String ps;
-    ps << "$ErrorActionPreference='Stop';$receipt='" << receipt.getFullPathName().replace("'", "''")
-       << "';$stream=" << directpipe::update_detail::kOpenProgressReceipt << ";"
-          "try {"
-          "[IO.File]::WriteAllText($receipt,'waiting');"
-          "[IO.File]::WriteAllText($receipt+'.tmp','committed');"
-          "[IO.File]::Replace($receipt+'.tmp',$receipt,[System.Management.Automation.Language.NullString]::Value)"
-          "} finally { $stream.Dispose() }";
-    const auto utf16 = ps.toUTF16();
-    const auto script = "powershell.exe -NoProfile -NonInteractive -EncodedCommand "
-        + juce::Base64::toBase64(utf16.getAddress(), utf16.sizeInBytes() - sizeof(juce::CharPointer_UTF16::CharType))
-        + "\r\nif errorlevel 1 exit /b 1\r\n";
-    const auto result = runInstallScript(script, testDir_.getChildFile("progress.bat"));
-    ASSERT_TRUE(result.started && result.finished);
-    EXPECT_EQ(0, result.exitCode) << result.output;
-    EXPECT_EQ(juce::String("committed"), receipt.loadFileAsString());
-}
 
 TEST_F(UpdateScriptTest, AlreadyExitedHostDoesNotFailTheWaitStage)
 {

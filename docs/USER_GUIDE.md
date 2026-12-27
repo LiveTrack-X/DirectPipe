@@ -1337,13 +1337,9 @@ View all app events (audio engine, plugins, WebSocket, HTTP, etc.) in real-time.
 
 **Windows 시작 복구 / Windows startup recovery (4.5.5)**
 
-AppData를 삭제하지 마세요. **Settings → Recovery...** 또는 본체 옆의 **DirectPipe Recovery.exe**를 열어 누락된 플러그인과 설정 사본을 확인하세요. **Start Without Plug-ins (Muted)**는 기존 설정을 유지하고 별도 폴더에서 음소거 상태로 시작합니다.
+4.5.5 본체에서만 사용하세요. 공개판 4.5.4에는 이 옵션이 없습니다. DirectPipe 설치 폴더에서 터미널을 열고 `.\DirectPipe.exe --recovery-safe-mode`를 실행하세요. **Recovery** 창은 플러그인이 없는 별도 설정으로 열리며 출력은 음소거되고 외부 제어와 IPC는 꺼집니다. 창을 닫은 뒤 평소처럼 실행하면 원래 설정으로 돌아갑니다. [Windows 시작 문제 해결](WINDOWS_UPDATE_RECOVERY.md)에서 설정 사본 위치와 업데이트 실패 시 확인할 사항을 볼 수 있습니다.
 
-설정이나 프로그램을 복구하려면 먼저 트레이에서 본체를 종료하세요. **Restore Selected Settings**는 시작 설정만 복원합니다. 기존 설정은 표시된 `.previous` 파일에 남으며 일반 `.bak`는 자동 저장으로 바뀔 수 있습니다. **Repair DirectPipe Only**는 최신 공개 버전으로 본체만 교체합니다. 버전을 확인한 뒤 진행하세요. 복구 후 **Start DirectPipe**를 누르면 앱이 실행됩니다. 저장된 슬롯을 덮어쓰지 않도록 복원한 체인은 슬롯 선택 없이 시작합니다.
-
-본체 4.5.5 이상에서는 **Recovery** 창의 변경 사항이 별도 설정 폴더에만 저장됩니다. 본체만 업데이트해서 복구 도구가 없다면 **Install and Open**을 누르세요. 파일이 일치하지 않는다는 메시지가 나오면 같은 버전의 공식 Windows ZIP을 확인하세요.
-
-Keep AppData intact. Open **Settings → Recovery...** or run **DirectPipe Recovery.exe** beside the host. If the tool is missing, choose **Install and Open**. On 4.5.5 or later, a muted session starts with a new settings folder and a window labeled **Recovery**. Quit the host before restoring settings or repairing the executable. Choose **Start DirectPipe** when prompted. See [Windows recovery](WINDOWS_UPDATE_RECOVERY.md) for backup locations and version checks.
+The public 4.5.4 host does not support this option. With 4.5.5, open a terminal in the DirectPipe folder and run `.\DirectPipe.exe --recovery-safe-mode`. The **Recovery** window starts with separate settings, an empty chain, muted output, external controls off and IPC off. Close that window and launch normally to use your original settings. See [Windows startup and update help](WINDOWS_UPDATE_RECOVERY.md) for backup locations and troubleshooting.
 
 **임시 플러그인 복구 / Temporary plug-in recovery**
 

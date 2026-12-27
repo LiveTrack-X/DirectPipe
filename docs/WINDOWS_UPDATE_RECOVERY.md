@@ -1,56 +1,50 @@
 # Windows update diagnosis and recovery
 
-Date: 2026-11-12
-The 4.5.0 investigation below describes earlier updater behavior. See the [4.5.2 verification record](RELEASE_4_5_2.md) and the [4.5.4 verification record](RELEASE_4_5_4.md).
+The November 2026 investigation below covers the 4.5.0 updater. See the [4.5.2 verification record](RELEASE_4_5_2.md) and the [4.5.4 verification record](RELEASE_4_5_4.md).
 
 ## DirectPipe 4.5.5
 
-Open **Settings → Recovery...** or run **DirectPipe Recovery.exe** beside the host.
-Keep the original configuration folder. Check the displayed profile (Portable or
-AppData) and missing plug-ins before choosing an action. Quit the main app from
-the tray before restoring or repairing.
+### Windows에서 설정을 보존하며 시작하기
 
-- **Start Without Plug-ins (Muted)** requires DirectPipe 4.5.5 or later. It starts
-  the installed program with an empty chain and a fresh settings folder under
-  `%LOCALAPPDATA%\DirectPipe-Recovery`. The window title includes **Recovery**.
-  It starts muted, with external controls and IPC disabled. This session does
-  not process a pending update or change the normal autostart setting. Changes
-  stay in this session. Close the Recovery session with **X** to exit it.
-  Repair an older or damaged host before starting this mode or restoring settings.
-- **Restore Selected Settings** restores startup settings from a local copy.
-  Keep the displayed `.previous` file to undo this change. Normal autosave may
-  rotate `.bak`. The restored chain starts independently of saved slots.
-- **Repair DirectPipe Only** downloads the latest published Windows ZIP and
-  checks the checksum shown by the release manifest against the versioned
-  manifest and the downloaded ZIP. It requires one unambiguous root-level
-  Windows x64 DirectPipe app with the expected product and version. Review the
-  version before accepting, especially on a development build. Receivers and
-  settings stay in place. If the repaired file changes before restart, Recovery
-  stops and asks you to check it.
+아래 명령은 4.5.5 본체에서만 확인했습니다. 공개판 4.5.4에는 이 옵션이 없습니다. 4.5.4를 별도 설정으로 시험하려면 새 폴더에 ZIP을 풀고 처음 실행하기 전에 빈 `portable.flag` 파일을 만드세요.
 
-After either restore or repair, choose **Start DirectPipe** to launch the host.
-Check audio devices, mute state and plug-ins before going live. If the host
-cannot open, use the bundled helper or download `DirectPipe-Recovery.exe`
-from the same release. Verify the download against `checksums.sha256`.
-Move it to the original DirectPipe folder before opening it. Running from
-Downloads targets that folder and may select AppData instead of your portable
-profile. For Settings integration use the bundled name `DirectPipe Recovery.exe`.
+1. 기존 설정을 삭제하거나 Factory Reset을 누르지 마세요. DirectPipe 설치 폴더에서 터미널을 열고 아래 명령을 실행하세요.
 
-If a host-only update left Recovery missing, **Install and Open** saves the
-bundled tool beside the app after confirmation. Before opening it, the app
-compares the entire file against its bundled copy. If the copies differ,
-the app leaves the file alone. Get the matching Windows ZIP and check its
-SHA-256 before replacing an old or damaged helper.
+   ~~~powershell
+   .\DirectPipe.exe --recovery-safe-mode
+   ~~~
 
-**한국어** — **Start Without Plug-ins (Muted)**는 본체 4.5.5 이상에서
-설치된 프로그램을 그대로 실행합니다. 실행 파일을 복사하지 않으며 매번 새 설정
-폴더를 사용합니다. 창 제목에 **Recovery**가 표시됩니다. 시작 시 음소거되고
-플러그인과 외부 제어를 불러오지 않습니다. 기존 설정과 업데이트 기록은 유지됩니다.
-복구 세션 창에서 **X**를 누르면 해당 세션이 종료됩니다.
-본체가 손상됐거나 이전 버전이라면 트레이에서 종료하고 **Repair DirectPipe Only**로
-표시된 버전을 확인한 후 복구하세요. 본체만 업데이트했다면 **Settings → Recovery... →
-Install and Open**으로 도구를 설치할 수 있습니다. 도구가 본체와 일치하지 않으면
-실행하지 않습니다. 같은 버전의 공식 Windows ZIP과 체크섬을 확인하세요.
+2. **Recovery** 창은 빈 체인과 별도 설정으로 열립니다. 출력은 음소거되고 외부 제어와 IPC가 꺼집니다. 창을 닫으면 임시 실행이 종료됩니다. 다음에 평소처럼 실행하면 기존 설정을 사용합니다.
+3. 평소처럼 실행했을 때 **Plug-ins unavailable**이 뜨면 이름과 로그의 경로를 확인하세요. **Load temporarily**가 표시되면 사용할 수 있는 처리기만 불러오고 **Save Temp As**로 별도 프리셋을 저장할 수 있습니다. 정상 슬롯을 선택하기 전에 원본 사본을 보관하세요.
+4. 원본을 보관하려면 트레이에서 앱을 종료하고 설정 폴더 전체를 별도 위치에 복사하세요. 일반 설치는 `%APPDATA%\DirectPipe`, 포터블 설치는 프로그램 옆의 `config`입니다. 마지막 정상 시작 사본 `settings.last-good.dppreset`과 슬롯 파일도 함께 보관하세요.
+5. 업데이트 중에는 본체가 닫힌 동안 별도의 진행 창이 뜨지 않습니다. 설치된 버전이 업데이트를 처리합니다. 4.5.5 업데이터는 자동 재시작 후 시작 확인을 최대 3분간 기다립니다. 다시 열리지 않으면 기존 폴더와 로그를 보존하고 [공개판](https://github.com/LiveTrack-X/DirectPipe/releases/latest)의 Windows ZIP을 새 폴더에 풀어 확인하세요. 새 폴더에 `portable.flag` 빈 파일을 먼저 만들면 일반 설치의 설정과 분리됩니다.
+
+### Windows startup with separate settings
+
+The public 4.5.4 host does not support this option. To test 4.5.4 separately,
+extract its ZIP into a new folder and create an empty `portable.flag` there
+before opening the host.
+
+For 4.5.5, open a terminal beside the host and run the command above.
+The **Recovery** window starts with an empty chain, muted output, external
+controls and IPC disabled, and separate settings under
+`%LOCALAPPDATA%\DirectPipe-Recovery`. Close the window to end the session.
+Start the app normally to return to your original profile. This option
+requires a working host and does not reinstall the program.
+
+If normal startup reports missing plug-ins, check their names and logged
+paths. When available, **Load temporarily** opens the usable processors.
+Use **Save Temp As** to save a separate preset. Before changing a slot,
+quit from the tray and copy the entire settings folder, including
+`settings.last-good.dppreset` if present. Use `%APPDATA%\DirectPipe`
+for a regular installation or the adjacent `config` folder in portable mode.
+
+The installed version runs the updater. There is no extra progress window
+while the host is closed. The 4.5.5 updater waits up to three minutes for
+startup confirmation after restart. If startup fails, keep the original
+folder and log. Extract the [current public Windows ZIP](https://github.com/LiveTrack-X/DirectPipe/releases/latest)
+into a new folder and create an empty `portable.flag` there before running
+the program to keep the test separate from your regular settings.
 
 ## DirectPipe 4.5.4
 

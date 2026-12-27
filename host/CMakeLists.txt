@@ -147,8 +147,6 @@ if(WIN32)
         Source/Platform/Windows/WindowsAutoStart.cpp
         Source/Platform/Windows/WindowsProcessPriority.cpp
         Source/Platform/Windows/WindowsMultiInstanceLock.cpp
-        Source/Platform/Windows/WindowsRecovery.cpp
-        Recovery/ProfileSupport.rc
     )
 elseif(APPLE)
     target_sources(DirectPipe PRIVATE
@@ -162,32 +160,6 @@ else()
         Source/Platform/Linux/LinuxProcessPriority.cpp
         Source/Platform/Linux/LinuxMultiInstanceLock.cpp
     )
-endif()
-
-if(WIN32)
-    # Framework csc builds the independent WinForms recovery tool.
-    find_program(DP_CSC csc.exe PATHS "$ENV{WINDIR}/Microsoft.NET/Framework64/v4.0.30319" NO_DEFAULT_PATH REQUIRED)
-    set(recovery_dir "${CMAKE_CURRENT_BINARY_DIR}/recovery")
-    file(MAKE_DIRECTORY "${recovery_dir}")
-    configure_file(Recovery/Version.cs.in "${recovery_dir}/Version.cs" @ONLY)
-    set(recovery_exe "${recovery_dir}/DirectPipe Recovery.exe")
-    file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/Recovery/Recovery.cs" recovery_source)
-    add_custom_command(OUTPUT "${recovery_exe}"
-        COMMAND "${DP_CSC}" /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+
-            /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Runtime.Serialization.dll
-            /r:System.IO.Compression.dll "/out:DirectPipe Recovery.exe" "${recovery_source}" Version.cs
-        WORKING_DIRECTORY "${recovery_dir}"
-        DEPENDS Recovery/Recovery.cs "${recovery_dir}/Version.cs"
-        VERBATIM)
-    add_custom_target(DirectPipeRecoveryTool DEPENDS "${recovery_exe}")
-    # Host-only updaters do not install companion files.
-    juce_add_binary_data(RecoveryData HEADER_NAME RecoveryData.h NAMESPACE RecoveryData
-        SOURCES "${recovery_exe}")
-    add_dependencies(RecoveryData DirectPipeRecoveryTool)
-    target_link_libraries(DirectPipe PRIVATE RecoveryData)
-    add_custom_command(TARGET DirectPipe POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${recovery_exe}" "$<TARGET_FILE_DIR:DirectPipe>"
-        VERBATIM)
 endif()
 
 juce_add_binary_data(DirectPipeBinaryData

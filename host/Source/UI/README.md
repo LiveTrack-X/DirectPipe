@@ -61,7 +61,7 @@ MainComponent                           ← 최상위 윈도우 컴포넌트
 | `StreamDeckTab.h/cpp` | WebSocket/HTTP 서버 상태 표시 + Start/Stop 토글 |
 | `UpdateChecker.h/cpp` | GitHub 공개 릴리스 확인, Windows Receiver 설치 경로 미리보기/사용 중 확인, 다운로드·설치 진행. 시작 시 같거나 낮은 host 릴리스는 알리지 않음. v4.2.0+ asset은 exact-name SHA-256을 fail-closed 검증 |
 | `ReceiverUpdateSupport.h/cpp` | 표준/등록/선택한 VST 경로의 기존 Receiver 탐색, DLL 실행 없는 PE/제품/버전 검사, exact-file Restart Manager·접근 검사. 같은/상위 버전은 교체 대상에서 제외 |
-| `UpdateScript.h/cpp` | Receiver PowerShell transaction 및 host-only BAT 생성. 원래 프로세스의 종료는 60초, 새 프로세스의 시작 확인은 180초 대기. 진행 창은 상태 파일 쓰기와 교체를 허용한다. 같은 볼륨 staging, identity/hash/lock 검증, 준비 ACK의 실제 PID/image·해시 확인과 영구 기록 후 알려진 host 백업 정리. 시작 미확인은 rollback 없이 복구 파일 보존 |
+| `UpdateScript.h/cpp` | Receiver PowerShell transaction 및 host-only BAT 생성. 원래 프로세스의 종료는 60초, 새 프로세스의 시작 확인은 180초 대기. 같은 볼륨 staging, identity/hash/lock 검증, 준비 ACK의 실제 PID/image·해시 확인과 영구 기록 후 알려진 host 백업 정리. 시작 미확인은 rollback 없이 복구 파일 보존 |
 | `UpdateStartupSupport.h/cpp` | 초기 복원·창/트레이 준비 후 attempt-bound ACK 작성. 구형 flag 방식은 실제 PE/product/version·SHA와 배타 파일 핸들로 정확한 EXE만 정리. caller/설치기 역할 및 완료 알림 분리 |
 | `FilterEditPanel.h/cpp` | 내장 Filter 설정 패널 (AudioProcessorEditor). HPF/LPF 프리셋 + 커스텀 슬라이더 |
 | `NoiseRemovalEditPanel.h/cpp` | 내장 Noise Removal 설정 패널. 강도 프리셋 (약/중/강) + VAD 임계값 |

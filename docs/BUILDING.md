@@ -172,11 +172,15 @@ Note: `JUCE_DISPLAY_SPLASH_SCREEN=0` is set in CMakeLists.txt (GPL v3 license). 
 ## Output Files / 빌드 결과물
 
 ### Windows
-The recovery helper uses the Windows .NET Framework C# compiler (`Framework64\v4.0.30319\csc.exe`).
-Run `./tests/test_windows_recovery.ps1 -Candidate build/host/DirectPipe_artefacts/Release/DirectPipe.exe -Desktop` in PowerShell for an isolated launch test. Omit `-Desktop` on headless runners.
+Run the following check from PowerShell on a Windows desktop. It uses a
+disposable portable profile and verifies the host's muted startup, IPC state,
+clean exit and preservation of the original profile and update receipt.
+
+```powershell
+./tests/test_windows_safe_mode.ps1 -Candidate build/host/DirectPipe_artefacts/Release/DirectPipe.exe
+```
 
 ```
-build/host/DirectPipe_artefacts/Release/DirectPipe Recovery.exe                 Recovery helper
 build/host/DirectPipe_artefacts/Release/DirectPipe.exe                          Host application
 build/plugins/receiver/DirectPipeReceiver_artefacts/Release/VST/*.dll           Receiver VST2
 build/plugins/receiver/DirectPipeReceiver_artefacts/Release/VST3/*.vst3         Receiver VST3
@@ -418,23 +422,18 @@ bash tools/pre-release-test.sh --skip-api
 
 ### 빌드 매트릭스 / Build Matrix
 
-Release staging extracts `DirectPipe-Recovery.exe` from the finished Windows ZIP
-(entry `DirectPipe Recovery.exe`) before generating `checksums.sha256`. Local
-candidate verification expects the standalone file beside the ZIP and compares
-their recovery binaries byte for byte.
-
-Build `DirectPipeRecoveryTool` before the host. On signed releases, the
-Windows job signs Recovery first, links those exact bytes into the host and
-checks the companion again after staging. Signing it again during packaging
-would cause the host to refuse it. Both signed and unsigned workflows verify
-that the host contains exactly one byte-identical copy of the staged helper.
-Run `tests/test_windows_recovery.ps1 -Candidate <path-to-DirectPipe.exe>`
-with the companion beside the host. Add `-Desktop` for isolated startup,
-muting, restore, restart and autosave checks on a Windows desktop.
+The Windows ZIP contains four files. Verify the host, Receiver VST2 and VST3
+binaries and VST3 module metadata against the staging directory with
+`python tools/verify_windows_candidate.py <candidate-directory>`. Start with a
+fresh release folder. Only the host and two Receiver binaries belong in the
+Windows signing step. Before generating checksums, CI runs
+`python3 tools/verify_windows_candidate.py --release release` to check the
+same Windows ZIP layout and the exact four package names. This step writes
+no files to the release folder. No standalone Windows executable is a release asset.
 
 | 플랫폼 / Platform | Runner | 결과물 / Output | 포함 내용 / Includes |
 |---|---|---|---|
-| Windows | `windows-latest` | `DirectPipe-{tag}-Windows.zip` | DirectPipe.exe + DirectPipe Recovery.exe + Receiver VST2(.dll) + VST3(.vst3) |
+| Windows | `windows-latest` | `DirectPipe-{tag}-Windows.zip` | DirectPipe.exe + Receiver VST2(.dll) + VST3(.vst3) |
 | macOS | `macos-15` (universal arm64 + x86_64, minimum 10.15) | `DirectPipe-{tag}-macOS.dmg` | DirectPipe.app + Receiver VST2(.vst) + VST3(.vst3) + AU(.component) |
 | Linux | `ubuntu-24.04` | `DirectPipe-{tag}-Linux.tar.gz` | DirectPipe + Receiver VST2(.so) + VST3(.vst3) |
 | Stream Deck | `ubuntu-latest` | `com.directpipe.directpipe.streamDeckPlugin` | Node.js 24, npm ci + test + esbuild + validate + streamdeck pack |

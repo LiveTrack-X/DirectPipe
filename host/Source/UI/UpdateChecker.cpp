@@ -46,71 +46,6 @@ namespace {
             juce::File::getSpecialLocation(juce::File::currentExecutableFile).getFullPathName());
     }
 
-    // The host must exit before replacement. A separate, unelevated viewer
-    // only reads this attempt's receipt. Closing it never cancels installation.
-    void showInstallProgress(HANDLE installer, const directpipe::update_detail::WindowsUpdateInstallSpec& spec)
-    {
-        const auto pid = ::GetProcessId(installer);
-        if (!pid) return;
-        juce::String command;
-        command << "$installer=" << (int64_t)pid << ";$receipt='" << spec.resultFilePath.replace("'", "''")
-                << "';$attempt='" << spec.startupAttemptId << "'\n" << R"PS(
-Add-Type -AssemblyName System.Windows.Forms
-$form = New-Object Windows.Forms.Form
-$form.Text = 'DirectPipe Update'
-$form.StartPosition = 'CenterScreen'
-$form.FormBorderStyle = 'FixedDialog'
-$form.MaximizeBox = $false
-$form.ClientSize = New-Object Drawing.Size(420,106)
-$label = New-Object Windows.Forms.Label
-$label.SetBounds(18,16,388,42)
-$bar = New-Object Windows.Forms.ProgressBar
-$bar.SetBounds(18,66,384,16)
-$bar.Style = 'Marquee'
-$form.Controls.AddRange(@($label,$bar))
-$clock = [Diagnostics.Stopwatch]::StartNew()
-$form.Show()
-while ($form.Visible -and $clock.Elapsed.TotalMinutes -lt 5) {
-    if (!(Get-Process -Id $installer -ErrorAction SilentlyContinue)) { break }
-    $status = 'Installing the update. DirectPipe will restart automatically.'
-    try {
-        $stream = )PS" << directpipe::update_detail::kOpenProgressReceipt << R"PS(
-        try {
-            $reader = [IO.StreamReader]::new($stream)
-            try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
-        } finally { $stream.Dispose() }
-        $r = $text | ConvertFrom-Json -ErrorAction Stop
-        if ($r.startupAttemptId -ceq $attempt) {
-            if (!$r.inProgress) { break }
-            if ($r.filesCommitted) { $status = 'Restarting DirectPipe and checking startup...' }
-        }
-    } catch {}
-    $label.Text = $status + [Environment]::NewLine + $clock.Elapsed.ToString('mm\:ss') + '    Closing this window keeps the update running.'
-    [Windows.Forms.Application]::DoEvents()
-    Start-Sleep -Milliseconds 200
-}
-$form.Dispose()
-)PS";
-        const auto utf16 = command.toUTF16();
-        const auto args = "-NoProfile -NonInteractive -STA -EncodedCommand "
-            + juce::Base64::toBase64(utf16.getAddress(), utf16.sizeInBytes() - sizeof(juce::CharPointer_UTF16::CharType));
-        const auto shell = juce::File::getSpecialLocation(juce::File::windowsSystemDirectory)
-            .getChildFile("WindowsPowerShell/v1.0/powershell.exe").getFullPathName();
-        // SW_HIDE also suppresses the first WinForms window. Suppress only
-        // the console and let the viewer choose its own window visibility.
-        std::wstring commandLine((shell.quoted() + " " + args).toWideCharPointer());
-        STARTUPINFOW startup{};
-        startup.cb = sizeof(startup);
-        PROCESS_INFORMATION child{};
-        if (::CreateProcessW(shell.toWideCharPointer(), commandLine.data(), nullptr, nullptr,
-                             FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &child)) {
-            ::CloseHandle(child.hThread);
-            ::CloseHandle(child.hProcess);
-        } else {
-            juce::Logger::writeToLog("[APP] Could not open the update progress window.");
-        }
-    }
-
     class ReceiverPlanDialog final : public juce::AlertWindow {
     public:
         explicit ReceiverPlanDialog(const juce::String& details)
@@ -167,7 +102,7 @@ juce::String update_detail::releasePackageUrl(const juce::var& assets, const juc
     const auto name = "DirectPipe-v" + canonical + suffix;
     const auto url = "https://github.com/LiveTrack-X/DirectPipe/releases/download/v"
         + canonical + "/" + name;
-    // Recovery and Receiver downloads must never be selected as a host update.
+    // Only the exact versioned host package is eligible for this platform.
     bool found = false;
     if (const auto* list = assets.getArray()) {
         for (const auto& asset : *list) {
@@ -1408,7 +1343,6 @@ void UpdateChecker::performUpdate(bool receiverOnly,
                     maintenanceDialog_->enterModalState(true, nullptr, false);
                     startTimer(250);
                 } else {
-                    showInstallProgress(launch.hProcess, spec);
                     ::CloseHandle(launch.hProcess);
                     juce::JUCEApplication::getInstance()->systemRequestedQuit();
                 }
@@ -1480,7 +1414,7 @@ void UpdateChecker::performUpdate(bool receiverOnly,
             return;
         }
 
-        juce::MessageManager::callAsync([alive, batchFile, progressDlg, reportHostFailure, currentExe, hostSpec]() {
+        juce::MessageManager::callAsync([alive, batchFile, progressDlg, reportHostFailure, currentExe]() {
             if (!alive->load()) return;
             if (*progressDlg)
                 (*progressDlg)->exitModalState(0);
@@ -1511,7 +1445,6 @@ void UpdateChecker::performUpdate(bool receiverOnly,
                     "OK");
                 return;
             }
-            showInstallProgress(launch.hProcess, hostSpec);
             ::CloseHandle(launch.hProcess);
             juce::JUCEApplication::getInstance()->systemRequestedQuit();
         });
