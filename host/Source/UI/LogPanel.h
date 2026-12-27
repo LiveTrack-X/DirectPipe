@@ -70,7 +70,7 @@ private:
  */
 class LogPanel : public juce::Component {
 public:
-    LogPanel();
+    explicit LogPanel(bool recoverySession);
     ~LogPanel() override = default;
 
     void paint(juce::Graphics& g) override;

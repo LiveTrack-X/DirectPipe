@@ -27,7 +27,9 @@ public:
     ~EndpointChangeWatcher();
 
     void setInputDeviceName(const juce::String& deviceName);
-    void setCallback(Callback callback);
+    // Both functions run on the message thread. A property notification by
+    // itself is only a hint, so also check the current stream before recovery.
+    void setCallback(Callback callback, std::function<bool()> isStreamReady = {});
     void start();
     void stop();
 
@@ -48,11 +50,14 @@ public:
         deviceRemoved,
         deviceStateChanged,
         propertyChanged,
+        formatChanged,
+        effectsChanged,
         defaultDeviceChanged,
     };
 
     static void setResolvedEndpointId(EndpointChangeWatcher& watcher,
-                                      const juce::String& endpointId);
+                                      const juce::String& endpointId,
+                                      std::function<juce::MemoryBlock(Event)> readProperty = {});
     static bool signalEndpointEvent(EndpointChangeWatcher& watcher,
                                     const juce::String& endpointId,
                                     Event event,

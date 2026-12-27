@@ -47,8 +47,10 @@ the range misses all available bin centres. Widen it or choose **Full band**.
 
 **Hold: Noise Only** auditions the difference between the delay-aligned input
 and the processed signal. It replaces the processor output in the chain,
-**including live sends and recordings**. Check it off air. Release to return
-to normal audio. A short crossfade smooths changes. If the editor stops
+**including live sends and recordings**. Check it off air. Hold the left mouse
+button over the control in the foreground editor. Enter and right-click leave
+the signal unchanged. Release or collapse Advanced to return to normal audio.
+A short crossfade smooths changes. If the editor stops
 renewing a press, the processor returns to normal after about 250 ms of audio.
 
 Double-click a slider to reset it. **Reset controls** resets all sliders

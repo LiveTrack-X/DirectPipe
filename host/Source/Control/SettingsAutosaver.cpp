@@ -22,7 +22,6 @@
  */
 
 #include "SettingsAutosaver.h"
-#include "../Audio/AudioEngine.h"
 #include "../UI/PresetManager.h"
 #include "../Util/AtomicFileIO.h"
 #include "Log.h"
@@ -417,10 +416,93 @@ bool SettingsAutosaver::persistNonPluginSettings(const juce::String& context)
     return true;
 }
 
+SettingsAutosaver::StartupState SettingsAutosaver::startupState(bool isolatedRecovery) const
+{
+    const auto& chain = engine_.getVSTChain();
+    if (loadingSlot_.load() || partialLoad_.load() || chain.isLoading())
+        return StartupState::incomplete;
+
+    if (isolatedRecovery) {
+        if (!engine_.isOutputManuallyMuted() || engine_.isIpcEnabled() || engine_.isMonitorEnabled()
+            || presetMgr_.isTemporaryChain() || presetMgr_.getActiveSlot() != -1 || chain.getPluginCount() != 0)
+            return StartupState::incomplete;
+        if (!chain.isStable() && engine_.getDeviceManager().getCurrentAudioDevice() == nullptr)
+            return StartupState::recoveryOffline;
+    }
+    return chain.isStable() ? StartupState::ready : StartupState::incomplete;
+}
+
+void SettingsAutosaver::protectStartupOutputs()
+{
+    presetMgr_.setActiveSlot(-1);
+    engine_.setOutputMuted(true);
+    engine_.getOutputRouter().setEnabled(OutputRouter::Output::Monitor, false);
+    engine_.setMonitorEnabled(false);
+    engine_.setIpcEnabled(false);
+}
+
+ActionResult SettingsAutosaver::loadUserPresetAsync(const juce::File& file, std::function<void()> onStarted,
+                                                     std::function<void(bool)> onComplete)
+{
+    if (loadingSlot_.exchange(true))
+        return ActionResult::fail("Another preset load is already in progress.");
+    const auto reject = [this](const juce::String& message) {
+        loadingSlot_ = false;
+        return ActionResult::fail(message);
+    };
+    if (presetMgr_.isTemporaryChain())
+        return reject("Save the temporary chain separately if needed, then select a working slot.");
+    const bool retry = partialLoad_.load();
+    if ((retry && !startupProtected_) || !engine_.getVSTChain().isStable())
+        return reject("Wait for the audio device and plug-in chain to be ready, then retry.");
+
+    juce::String replacement;
+    if (retry) {
+        // Validate the chosen contents without repairing or writing any file.
+        // Never attach a replacement to the sender's slot or open live routes.
+        const auto json = file.loadFileAsString();
+        auto candidate = juce::JSON::parse(json);
+        auto* root = candidate.getDynamicObject();
+        if (!root || root->getProperty("type").toString() == "chain"
+            || !PresetManager::isChainJSONStructurallyValid(json))
+            return reject("Select a complete .dppreset file with a plug-in chain. Autosave is still paused.");
+        root->setProperty("activeSlot", -1);
+        root->setProperty("outputMuted", true);
+        root->setProperty("ipcEnabled", false);
+        if (auto* outputs = root->getProperty("outputs").getDynamicObject())
+            outputs->setProperty("monitorEnabled", false);
+        replacement = juce::JSON::toString(candidate);
+        retryMute_.emplace(engine_);
+    } else if (!presetMgr_.isPresetFileStructurallyValid(file)) {
+        return reject("Preset is invalid and was not loaded.");
+    }
+
+    if (onStarted) onStarted();
+    auto finish = [this, alive = alive_, retry, onComplete = std::move(onComplete)](bool loaded) {
+        if (!alive->load()) return;
+        if (retry) {
+            protectStartupOutputs();
+            startupProtected_ = !loaded;
+            if (loaded && onRestorePanicMute) onRestorePanicMute();
+            retryMute_.reset();
+        }
+        partialLoad_ = !loaded && retry;
+        loadingSlot_ = false;
+        if (loaded) markDirty();
+        if (onComplete) onComplete(loaded);
+    };
+    if (retry)
+        presetMgr_.importFromJSONTransactionalAsync(replacement, nullptr, nullptr, std::move(finish));
+    else
+        presetMgr_.loadPresetAsync(file, std::move(finish));
+    return ActionResult::ok();
+}
+
 void SettingsAutosaver::loadFromFile()
 {
+    const AudioEngine::ScopedSettingsMute silence(engine_);
     if (!engine_.isOutputNone())
-        engine_.setOutputMuted(true); // Startup guard: prevent transient default-driver output.
+        engine_.setOutputMuted(true);
 
     auto file = PresetManager::getAutoSaveFile();
     // Resolve the whole atomic-write family before deciding that settings are
@@ -499,11 +581,7 @@ void SettingsAutosaver::loadFromFile()
         partialLoad_ = startupProtected_ = !loaded;
         loadingSlot_ = false;
         if (!loaded) {
-            presetMgr_.setActiveSlot(-1);
-            engine_.setOutputMuted(true);
-            engine_.getOutputRouter().setEnabled(OutputRouter::Output::Monitor, false);
-            engine_.setMonitorEnabled(false);
-            engine_.setIpcEnabled(false);
+            protectStartupOutputs();
             juce::Logger::writeToLog("[PRESET] Startup restore incomplete. Output muted; settings and slots protected.");
         } else {
             if (!presetJSONDeclaresOutputMuted(recoveredPresetJSON) && !engine_.isOutputNone())
@@ -549,13 +627,18 @@ void SettingsAutosaver::loadFromFile()
     partialLoad_ = startupProtected_ = invalidFamily;
     loadingSlot_ = false;
     if (invalidFamily) {
-        presetMgr_.setActiveSlot(-1);
-        engine_.getOutputRouter().setEnabled(OutputRouter::Output::Monitor, false);
-        engine_.setMonitorEnabled(false);
-        engine_.setIpcEnabled(false);
+        protectStartupOutputs();
         juce::Logger::writeToLog("[PRESET] No valid startup settings copy. Files protected.");
-    } else if (!engine_.isOutputNone()) {
-        engine_.setOutputMuted(false);
+    } else {
+        // No startup preset does not mean a new profile. The empty live
+        // chain would delete an occupied slot and its backups on autosave.
+        presetMgr_.refreshSlotOccupancy();
+        const bool hasSlotA = presetMgr_.isSlotOccupied(0);
+        presetMgr_.setActiveSlot(hasSlotA ? -1 : 0);
+        if (hasSlotA)
+            juce::Logger::writeToLog("[PRESET] Startup settings absent. Preserving slot A without selecting it.");
+        if (!engine_.isOutputNone())
+            engine_.setOutputMuted(false);
     }
 
     // An unreadable settings family is not a first launch.

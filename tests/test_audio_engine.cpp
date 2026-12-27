@@ -940,6 +940,31 @@ TEST_F(AudioEngineTest, OutputNoneToggle) {
     EXPECT_FALSE(engine_->isOutputNone());
 }
 
+TEST_F(AudioEngineTest, ReapplyingSelectedOutputDoesNotClearManualMute) {
+    engine_->setOutputMuted(true);
+    engine_->setOutputNone(false);
+    EXPECT_TRUE(engine_->isOutputManuallyMuted());
+    EXPECT_TRUE(engine_->isOutputMuted());
+}
+
+TEST_F(AudioEngineTest, SettingsRestoreSilencesBothOutputsUntilCommit) {
+    prepareInputCaptureTest();
+    const std::vector<float> signal(128, 0.25f), silence(128, 0.0f);
+    const float* inputs[] = { signal.data(), signal.data() };
+    engine_->setOutputMuted(true);
+    {
+        const AudioEngine::ScopedSettingsMute restore(*engine_);
+        engine_->setOutputNone(true);
+        engine_->setOutputNone(false);
+        engine_->setOutputMuted(false);
+        EXPECT_FALSE(engine_->isOutputManuallyMuted());
+        EXPECT_TRUE(engine_->isOutputMuted());
+        expectCapturedStereo(inputs, 2, silence, silence);
+    }
+    EXPECT_FALSE(engine_->isOutputMuted());
+    expectCapturedStereo(inputs, 2, signal, signal);
+}
+
 TEST_F(AudioEngineTest, OutputNoneClearOnDriverSwitch) {
     engine_->setOutputNone(true);
     EXPECT_TRUE(engine_->isOutputNone());
@@ -2517,6 +2542,27 @@ TEST_F(AudioEngineTest, DefaultDeviceRecoveryReturnsTheFinalOpenFailure) {
     EXPECT_EQ(manager.getCurrentAudioDevice(), nullptr);
 }
 
+TEST_F(AudioEngineTest, OfflineRecoveryCanPrepareAudioAfterADeviceBecomesAvailable) {
+    auto& manager = engine_->getAudioDeviceManagerForTest();
+    const auto stats = std::make_shared<ManagedFakeDeviceStats>();
+    stats->failEveryOpen = true;
+    addManagedFakeDeviceType(manager, stats);
+    engine_->setIpcAllowed(false);
+    engine_->setOutputMuted(true);
+    EXPECT_FALSE(engine_->initialize());
+    EXPECT_FALSE(engine_->isRunning());
+    EXPECT_TRUE(engine_->initialize(true));
+    EXPECT_TRUE(engine_->isRunning());
+    EXPECT_EQ(manager.getCurrentAudioDevice(), nullptr);
+    EXPECT_FALSE(engine_->getVSTChain().isStable());
+    stats->failEveryOpen = false;
+    ASSERT_TRUE(manager.setAudioDeviceSetup(managedDuplexSetup(stats->deviceName), true).isEmpty());
+    EXPECT_TRUE(engine_->isCurrentAudioDeviceReady());
+    EXPECT_TRUE(engine_->getVSTChain().isStable());
+    EXPECT_TRUE(engine_->isOutputMuted());
+    EXPECT_FALSE(engine_->isIpcEnabled());
+}
+
 #if JUCE_WINDOWS
 TEST_F(AudioEngineTest, EndpointTopologyChangeRechecksARecreatedTargetId) {
     EndpointChangeWatcher watcher;
@@ -2713,13 +2759,59 @@ TEST_F(AudioEngineTest, DeviceErrorSilencesInputAndRequestsReconnection) {
     EXPECT_TRUE(engine_->isOutputMuted());
 }
 
-TEST_F(AudioEngineTest, EndpointPropertyChangeMarksSameInputLost) {
+#if JUCE_WINDOWS
+TEST_F(AudioEngineTest, RepeatedCapturePropertiesKeepAudioRunningUntilStreamActuallyStops) {
+    using Access = EndpointChangeWatcherTestAccess;
+    const auto stats = prepareInputCaptureTest();
+    ASSERT_TRUE(engine_->isCurrentAudioDeviceReady());
+    auto& manager = engine_->getAudioDeviceManagerForTest();
+    const auto setup = manager.getAudioDeviceSetup();
+    const auto opens = stats->openAttempts.size();
+    const auto stops = stats->stopCalls;
+    const juce::String id = "{0.0.1.00000000}.{1dba7330-2c86-40c7-8f48-97fc08806dbc}";
+    EndpointChangeWatcher watcher;
+    watcher.setInputDeviceName(setup.inputDeviceName);
+    watcher.setCallback([&](const juce::String& device, const juce::String& reason) {
+        EXPECT_EQ(setup.inputDeviceName, device);
+        EXPECT_TRUE(engine_->markInputEndpointRestartPendingForTest(setup, reason));
+    }, [&] { return engine_->isCurrentAudioDeviceReady(); });
+    Access::setResolvedEndpointId(watcher, id);
+    const std::vector<float> signal(128, 0.2f), zero(128, 0.0f);
+    const float* inputs[] = {signal.data(), signal.data()};
+    for (bool panic : {false, true}) {
+        engine_->setMuted(panic);
+        engine_->setOutputMuted(panic);
+        for (int i = 0; i < 11; ++i) {
+            ASSERT_TRUE(Access::signalEndpointEvent(watcher, id, Access::Event::propertyChanged));
+            ASSERT_EQ(Access::drainPendingEvents(watcher), 0);
+            EXPECT_FALSE(engine_->isInputDeviceLost());
+            EXPECT_FALSE(engine_->isOutputAutoMuted());
+            EXPECT_EQ(engine_->isMuted(), panic);
+            EXPECT_EQ(engine_->isOutputManuallyMuted(), panic);
+            const auto& expected = panic ? zero : signal;
+            expectCapturedStereo(inputs, 2, expected, expected);
+        }
+    }
+    EXPECT_EQ(stats->openAttempts.size(), opens);
+    EXPECT_EQ(stats->stopCalls, stops);
+    manager.getCurrentAudioDevice()->stop();
+    ASSERT_FALSE(engine_->isCurrentAudioDeviceReady());
+    ASSERT_TRUE(Access::signalEndpointEvent(watcher, id, Access::Event::propertyChanged));
+    EXPECT_EQ(Access::drainPendingEvents(watcher), 1);
+    EXPECT_TRUE(engine_->isInputDeviceLost());
+    EXPECT_TRUE(engine_->isOutputAutoMuted());
+    EXPECT_TRUE(engine_->isOutputManuallyMuted());
+    EXPECT_TRUE(engine_->isMuted());
+}
+#endif
+
+TEST_F(AudioEngineTest, ConfirmedEndpointFormatChangeMarksSameInputLost) {
     juce::AudioDeviceManager::AudioDeviceSetup setup;
     setup.inputDeviceName = "Microphone(Yeti Stereo Microphone)";
     setup.outputDeviceName = "CABLE Input(VB-Audio Virtual Cable)";
 
     EXPECT_TRUE(engine_->markInputEndpointRestartPendingForTest(
-        setup, "capture endpoint property changed"));
+        setup, "capture endpoint format changed"));
 
     EXPECT_TRUE(engine_->isDeviceLost());
     EXPECT_TRUE(engine_->isInputDeviceLost());
@@ -2737,7 +2829,7 @@ TEST_F(AudioEngineTest, EndpointChangesCoalesceWhileSameDeviceReopenIsPending) {
     setup.outputDeviceName = "CABLE Input(VB-Audio Virtual Cable)";
 
     EXPECT_FALSE(engine_->markInputEndpointRestartPendingForTest(
-        setup, "capture endpoint property changed"));
+        setup, "capture endpoint format changed"));
     EXPECT_FALSE(engine_->isDeviceLost());
     EXPECT_FALSE(engine_->isInputDeviceLost());
     EXPECT_FALSE(engine_->isOutputAutoMuted());
@@ -2752,7 +2844,7 @@ TEST_F(AudioEngineTest, EndpointRecoveryPreservesManualOutputMute) {
     setup.outputDeviceName = "CABLE Input(VB-Audio Virtual Cable)";
 
     ASSERT_TRUE(engine_->markInputEndpointRestartPendingForTest(
-        setup, "capture endpoint property changed"));
+        setup, "capture endpoint system effects changed"));
     EXPECT_TRUE(engine_->isOutputMuted());
     EXPECT_TRUE(engine_->isOutputAutoMuted());
 

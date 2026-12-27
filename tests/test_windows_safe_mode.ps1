@@ -1,5 +1,5 @@
 # Exercise the host's isolated startup using disposable settings and no helper.
-param([Parameter(Mandatory=$true)][string]$Candidate)
+param([Parameter(Mandatory=$true)][string]$Candidate, [switch]$ExpectOffline)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -19,6 +19,20 @@ if (Test-Path -LiteralPath $profiles) {
 }
 $session = $null
 $process = $null
+$log = ''
+$offlineEvent = 'Recovery mode: no audio device available. Output remains muted.'
+$offlineSave = 'Idle audio settings merged with preserved complete plugin chain'
+$fullSave = 'Saved: settings.dppreset'
+$saveEvent = $fullSave
+$events = @('startup ready (window)', 'Chain: (empty)', 'external controls disabled')
+function Assert-IsolatedSettings([string]$Directory) {
+    $settings = Get-Content -LiteralPath (Join-Path $Directory 'config\settings.dppreset') -Raw | ConvertFrom-Json
+    if ($settings.outputMuted -ne $true -or $settings.ipcEnabled -ne $false -or
+        $settings.outputs.monitorEnabled -ne $false -or $settings.activeSlot -ne -1 -or
+        $settings.plugins -isnot [array] -or $settings.plugins.Count -ne 0) {
+        throw 'Expected a detached, empty, muted chain with monitoring and IPC disabled'
+    }
+}
 $null = New-Item -ItemType Directory -Path $work
 try {
     $exe = Join-Path $work 'DirectPipe.exe'
@@ -39,7 +53,6 @@ try {
     $info.UseShellExecute = $false
     $process = [Diagnostics.Process]::Start($info)
     $elapsed = [Diagnostics.Stopwatch]::StartNew()
-    $log = ''
     while ($elapsed.Elapsed.TotalSeconds -lt 45 -and !$process.HasExited) {
         Start-Sleep -Milliseconds 200
         $process.Refresh()
@@ -50,30 +63,42 @@ try {
         $session = $matchesForPid[0].FullName
         $path = Join-Path $session 'config\directpipe.log'
         if (!(Test-Path -LiteralPath $path)) { continue }
-        $log = Get-Content -LiteralPath $path -Raw
-        if ($process.MainWindowHandle -ne [IntPtr]::Zero -and $log -match 'startup ready \(window\)' -and
-            $log -match 'Saved: settings.dppreset') { break }
+        $log = [string](Get-Content -LiteralPath $path -Raw)
+        $saveEvent = if ($log.Contains($offlineEvent)) { $offlineSave } else { $fullSave }
+        if ($process.MainWindowHandle -ne [IntPtr]::Zero -and $log.Contains('startup ready (window)') -and
+            $log.Contains($saveEvent)) { break }
     }
     if ($process.HasExited -or !$session -or $process.MainModule.FileName -ne $exe -or
         $process.MainWindowHandle -eq [IntPtr]::Zero -or !$process.Responding -or
         $process.MainWindowTitle -notlike '*Recovery*') { throw 'Missing isolated host window' }
-    foreach ($event in 'startup ready (window)', 'Chain: (empty)', 'external controls disabled', 'Saved: settings.dppreset') {
+    $offline = $log.Contains($offlineEvent)
+    if ($ExpectOffline -and !$offline) { throw 'Offline recovery path was not exercised' }
+    if ($log.Contains('Initial settings or plug-in restore was incomplete')) { throw 'Recovery restore incomplete' }
+    foreach ($event in ($events + $saveEvent)) {
         if (!$log.Contains($event)) { throw "Missing startup event $event" }
     }
+    Assert-IsolatedSettings $session
     if (!$process.CloseMainWindow() -or !$process.WaitForExit(15000) -or $process.ExitCode -ne 0) {
         throw 'The isolated host must exit normally on close'
     }
-    $settings = Get-Content -LiteralPath (Join-Path $session 'config\settings.dppreset') -Raw | ConvertFrom-Json
-    if ($settings.outputMuted -ne $true -or $settings.ipcEnabled -ne $false -or @($settings.plugins).Count -ne 0) {
-        throw 'Expected an empty, muted chain with IPC disabled'
-    }
+    Assert-IsolatedSettings $session
     if (Get-ChildItem -LiteralPath $session -Recurse -Filter '*.exe' -File) { throw 'Executable found in profile' }
     foreach ($pair in $fixtures.GetEnumerator()) {
         if ([IO.File]::ReadAllText((Join-Path $work $pair.Key)) -cne $pair.Value) {
             throw "The isolated session modified $($pair.Key)"
         }
     }
-    Write-Output "PASS Isolated host startup, empty chain, muted output, IPC off, clean exit and unchanged portable profile"
+    Write-Output "PASS Isolated host startup (offline=$offline), empty chain, muted output, monitor/IPC off, clean exit and unchanged portable profile"
+} catch {
+    # Keep useful, allow-listed evidence in CI without uploading paths,
+    # device names, plug-in names or other contents of the disposable profile.
+    $diagnostics = $events + @($offlineEvent, $offlineSave, $fullSave,
+        'No audio device available for restore refresh', 'Startup restore incomplete',
+        'Initial settings or plug-in restore was incomplete', 'Startup window/tray policy was not applied')
+    foreach ($event in $diagnostics) {
+        Write-Output "Recovery diagnostic [$event] $($log.Contains($event))"
+    }
+    throw
 } finally {
     if ($process -and !$process.HasExited -and $process.MainModule.FileName -eq $exe) {
         $process.Kill()

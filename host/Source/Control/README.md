@@ -106,7 +106,7 @@ HttpApiServer reads StateBroadcaster.toJSON() on GET /api/status.
 | HttpApiServer | `handleClient` | `[Server thread]` (per-client) | 요청 파싱 -> ActionDispatcher.dispatch |
 | StateBroadcaster | `updateState` | Any thread | `stateMutex_` 보호. 메시지 스레드면 동기 통지, 아니면 callAsync |
 | StateBroadcaster | `notifyListeners` → `notifyOnMessageThread` | Any thread → `[Message thread]` | 메시지 스레드가 아니면 `alive_` 확인을 포함한 `callAsync`로 전달한다. 리스너 목록은 순회 전에 복사한다. |
-| SettingsAutosaver | `markDirty`, `tick`, `saveNow`, `loadFromFile` | `[Message thread]` | MainComponent 타이머에서 호출. 저장 성공 뒤에만 dirty 해제 |
+| SettingsAutosaver | `markDirty`, `tick`, `saveNow`, `loadFromFile`, `loadUserPresetAsync`, `startupState` | `[Message thread]` | MainComponent 타이머에서 저장을 처리한다. 저장 성공 뒤에만 dirty 해제 |
 | Log (all methods) | `info`, `warn`, `error`, `audit` | Any thread | JUCE Logger 내부 `writeMutex_` |
 
 ---
@@ -254,6 +254,10 @@ ActionHandler::handle(event)
     `ControlManager::applyConfig()`의 반환값을 무시하지 않는다. 실패를 성공으로
     처리하거나 dirty를 지우면 새 사용자 변경이 생길 때까지 재시도되지 않고
     화면 상태와 디스크 설정이 달라진다.
+
+15. **시작 설정과 슬롯 보호** — `loadFromFile()`에서 시작 파일과 백업을 모두 확인한다. 모두 없더라도 기존 슬롯 A와 그 사본이 하나라도 있으면 슬롯을 선택하지 않는다. 복원 실패 후 `loadUserPresetAsync()`는 완전한 프리셋만 교체 대상으로 받는다. 교체가 끝날 때까지 출력과 원본 파일을 보호한다. 성공해도 이전 슬롯을 다시 선택하거나 출력·모니터·IPC를 켜지 않는다.
+
+16. **오디오 장치가 없는 복구 창** — `startupState()`의 `recoveryOffline`은 격리 세션에서만 허용한다. 로드가 진행 중이거나 불완전한 경우, 체인이나 활성 슬롯이 있는 경우, 출력·모니터·IPC가 켜진 경우에는 허용하지 않는다. 기존의 대기 상태 설정 병합을 사용한다. 일반 업데이트 완료 판정에는 오디오 준비가 필요하다.
 
 ---
 

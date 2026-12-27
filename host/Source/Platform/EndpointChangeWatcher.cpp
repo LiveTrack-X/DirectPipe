@@ -16,6 +16,7 @@
 
 #if JUCE_WINDOWS
 #include <windows.h>
+#include <initguid.h> // Instantiate the SDK's audio property keys in this translation unit.
 #include <mmdeviceapi.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <propidl.h>
@@ -105,6 +106,8 @@ enum class PendingEndpointEvent : std::uint32_t {
     deviceRemoved = 1u << 1,
     deviceStateChanged = 1u << 2,
     propertyChanged = 1u << 3,
+    formatChanged = 1u << 4,
+    effectsChanged = 1u << 5,
 };
 
 constexpr std::uint32_t eventBit(PendingEndpointEvent event) noexcept
@@ -176,6 +179,38 @@ private:
 };
 
 struct EndpointCallbackState {
+    bool signalProperty(LPCWSTR endpointId, const PROPERTYKEY& key) noexcept
+    {
+        if (!accepting.load(std::memory_order_acquire) || !selectedEndpointId.matches(endpointId))
+            return false;
+
+        const auto event = key == PKEY_AudioEngine_DeviceFormat ? PendingEndpointEvent::formatChanged
+                         : key == PKEY_AudioEndpoint_Disable_SysFx ? PendingEndpointEvent::effectsChanged
+                         : PendingEndpointEvent::propertyChanged;
+        // Keep one representative key for the next audit entry. Never block a
+        // Core Audio callback. All event bits are recorded even if the slot is busy.
+        if (!keyInUse.test_and_set(std::memory_order_acquire)) {
+            firstPropertyKey = key;
+            keyReady.store(true, std::memory_order_release);
+        }
+        pendingEvents.fetch_or(eventBit(event), std::memory_order_release);
+        return true;
+    }
+
+    void drainPropertyKey(bool audit)
+    {
+        if (!keyReady.exchange(false, std::memory_order_acquire))
+            return;
+        const auto key = firstPropertyKey;
+        keyInUse.clear(std::memory_order_release);
+        if (audit && Log::isAuditMode()) {
+            wchar_t guid[40]{};
+            StringFromGUID2(key.fmtid, guid, 40);
+            Log::audit("AUDIO", "Capture property notification: firstKey=" + juce::String(guid)
+                + " pid=" + juce::String(static_cast<juce::int64>(key.pid)));
+        }
+    }
+
     bool signal(PendingEndpointEvent event, LPCWSTR endpointId, DWORD state = 0) noexcept
     {
         if (!accepting.load(std::memory_order_acquire))
@@ -206,6 +241,9 @@ struct EndpointCallbackState {
     std::atomic<bool> topologyRefreshPending{false};
     std::atomic<std::uint32_t> pendingEvents{0};
     std::atomic<DWORD> latestDeviceState{0};
+    std::atomic_flag keyInUse = ATOMIC_FLAG_INIT;
+    std::atomic<bool> keyReady{false};
+    PROPERTYKEY firstPropertyKey{};
 };
 
 static_assert(std::atomic<bool>::is_always_lock_free,
@@ -281,9 +319,9 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
         }
 
         HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR deviceId,
-                                                         const PROPERTYKEY) override
+                                                         const PROPERTYKEY key) override
         {
-            state_->signal(PendingEndpointEvent::propertyChanged, deviceId);
+            state_->signalProperty(deviceId, key);
             return S_OK;
         }
 
@@ -304,9 +342,10 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
             resolveAndPublishSelectedEndpoint();
     }
 
-    void setCallback(Callback callback)
+    void setCallback(Callback callback, std::function<bool()> isStreamReady)
     {
         callback_ = std::move(callback);
+        isStreamReady_ = std::move(isStreamReady);
     }
 
     void start()
@@ -381,6 +420,63 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
         uninitializeComIfNeeded();
     }
 
+    // Read only the two properties that can require a new stream even when
+    // JUCE still reports it as playing. All COM work stays on the message thread.
+    juce::MemoryBlock readProperty(PendingEndpointEvent event) const
+    {
+        const bool format = event == PendingEndpointEvent::formatChanged;
+#if defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
+        if (testReader_) {
+            using Event = EndpointChangeWatcherTestAccess::Event;
+            return testReader_(format ? Event::formatChanged : Event::effectsChanged);
+        }
+#endif
+        if (!enumerator_ || resolvedEndpointId_.isEmpty())
+            return {};
+        IMMDevice* device = nullptr;
+        if (FAILED(enumerator_->GetDevice(resolvedEndpointId_.toWideCharPointer(), &device)) || !device)
+            return {};
+        IPropertyStore* store = nullptr;
+        const auto opened = device->OpenPropertyStore(STGM_READ, &store);
+        device->Release();
+        if (FAILED(opened) || !store)
+            return {};
+
+        PROPVARIANT value;
+        PropVariantInit(&value);
+        juce::MemoryBlock result;
+        const auto& key = format ? PKEY_AudioEngine_DeviceFormat : PKEY_AudioEndpoint_Disable_SysFx;
+        if (SUCCEEDED(store->GetValue(key, &value))) {
+            if (format && value.vt == VT_BLOB && value.blob.pBlobData && value.blob.cbSize > 0)
+                result.append(value.blob.pBlobData, value.blob.cbSize);
+            if (!format && (value.vt == VT_UI4 || value.vt == VT_EMPTY)) {
+                const DWORD disabled = value.vt == VT_UI4 ? value.ulVal : ENDPOINT_SYSFX_ENABLED;
+                result.append(&disabled, sizeof(disabled));
+            }
+        }
+        PropVariantClear(&value);
+        store->Release();
+        return result;
+    }
+
+    void snapshotProperties()
+    {
+        format_ = readProperty(PendingEndpointEvent::formatChanged);
+        effects_ = readProperty(PendingEndpointEvent::effectsChanged);
+    }
+
+    bool propertyChanged(std::uint32_t pending, PendingEndpointEvent event, juce::MemoryBlock& previous)
+    {
+        if ((pending & eventBit(event)) == 0)
+            return false;
+        auto next = readProperty(event);
+        if (!next.getSize() || next == previous)
+            return false; // A transient read failure must not discard the last good value.
+        const bool hadBaseline = previous.getSize() != 0;
+        previous = std::move(next);
+        return hadBaseline; // The first successful read alone is not a change.
+    }
+
     int drainPendingEvents()
     {
         const auto state = callbackState_;
@@ -392,6 +488,7 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
             state->topologyRefreshPending.exchange(false, std::memory_order_acq_rel);
         if (pending == 0 && !refreshTopology)
             return 0;
+        state->drainPropertyKey(true);
 
         const auto previousEndpointId = resolvedEndpointId_;
         if (refreshTopology)
@@ -420,8 +517,6 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
                      + juce::String::toHexString(static_cast<int>(
                          state->latestDeviceState.load(std::memory_order_relaxed)))
                      + ")");
-        dispatch(eventBit(PendingEndpointEvent::propertyChanged),
-                 "capture endpoint property changed");
         if (refreshTopology
             && resolvedEndpointId_ != previousEndpointId
             && dispatched == 0) {
@@ -430,6 +525,23 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
                 + previousEndpointId + "' new-id='" + resolvedEndpointId_ + "'");
             callback(deviceName, "capture endpoint target changed");
             ++dispatched;
+        }
+
+        constexpr auto properties = eventBit(PendingEndpointEvent::propertyChanged)
+            | eventBit(PendingEndpointEvent::formatChanged) | eventBit(PendingEndpointEvent::effectsChanged);
+        if ((pending & properties) != 0 && previousEndpointId == resolvedEndpointId_) {
+            // Refresh both baselines when the driver reports a group of changes.
+            const bool format = propertyChanged(pending, PendingEndpointEvent::formatChanged, format_);
+            const bool effects = propertyChanged(pending, PendingEndpointEvent::effectsChanged, effects_);
+            if (dispatched == 0) {
+                if (format || effects)
+                    dispatch(properties, format ? "capture endpoint format changed"
+                                                : "capture endpoint system effects changed");
+                else if (isStreamReady_ && !isStreamReady_())
+                    dispatch(properties, "capture endpoint property changed (stream not ready)");
+                else
+                    Log::audit("AUDIO", "Capture property notification: no stream restart required");
+            }
         }
         return dispatched;
     }
@@ -518,12 +630,16 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
             state->topologyRefreshPending.store(false, std::memory_order_release);
         }
 
+        const auto previousEndpoint = resolvedEndpointId_;
         resolvedEndpointId_ = resolveSelectedEndpointId();
         const auto published = publishResolvedEndpointId();
+        if (previousEndpoint != resolvedEndpointId_)
+            snapshotProperties();
 
         if (state && clearPendingEvents) {
             state->pendingEvents.store(0, std::memory_order_release);
             state->topologyRefreshPending.store(false, std::memory_order_release);
+            state->drainPropertyKey(false);
         }
         if (state) {
             state->accepting.store(resumeNotifications && published,
@@ -552,6 +668,11 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
     juce::String inputDeviceName_;
     juce::String resolvedEndpointId_;
     Callback callback_;
+    std::function<bool()> isStreamReady_;
+    juce::MemoryBlock format_, effects_;
+#if defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
+    std::function<juce::MemoryBlock(EndpointChangeWatcherTestAccess::Event)> testReader_;
+#endif
     std::shared_ptr<EndpointCallbackState> callbackState_;
     IMMDeviceEnumerator* enumerator_ = nullptr;
     NotificationClient* client_ = nullptr;
@@ -564,7 +685,7 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
 
 struct EndpointChangeWatcher::Impl {
     void setInputDeviceName(const juce::String&) {}
-    void setCallback(Callback) {}
+    void setCallback(Callback, std::function<bool()>) {}
     void start() {}
     void stop() {}
 };
@@ -583,9 +704,9 @@ void EndpointChangeWatcher::setInputDeviceName(const juce::String& deviceName)
     impl_->setInputDeviceName(deviceName);
 }
 
-void EndpointChangeWatcher::setCallback(Callback callback)
+void EndpointChangeWatcher::setCallback(Callback callback, std::function<bool()> isStreamReady)
 {
-    impl_->setCallback(std::move(callback));
+    impl_->setCallback(std::move(callback), std::move(isStreamReady));
 }
 
 void EndpointChangeWatcher::start()
@@ -601,7 +722,8 @@ void EndpointChangeWatcher::stop()
 #if defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
 void EndpointChangeWatcherTestAccess::setResolvedEndpointId(
     EndpointChangeWatcher& watcher,
-    const juce::String& endpointId)
+    const juce::String& endpointId,
+    std::function<juce::MemoryBlock(Event)> readProperty)
 {
 #if JUCE_WINDOWS
     auto state = std::make_shared<EndpointCallbackState>();
@@ -609,8 +731,10 @@ void EndpointChangeWatcherTestAccess::setResolvedEndpointId(
     state->accepting.store(true, std::memory_order_release);
     watcher.impl_->callbackState_ = std::move(state);
     watcher.impl_->resolvedEndpointId_ = endpointId;
+    watcher.impl_->testReader_ = std::move(readProperty);
+    watcher.impl_->snapshotProperties();
 #else
-    juce::ignoreUnused(watcher, endpointId);
+    juce::ignoreUnused(watcher, endpointId, readProperty);
 #endif
 }
 
@@ -636,8 +760,12 @@ bool EndpointChangeWatcherTestAccess::signalEndpointEvent(
             pendingEvent = PendingEndpointEvent::deviceStateChanged;
             break;
         case Event::propertyChanged:
-            pendingEvent = PendingEndpointEvent::propertyChanged;
-            break;
+        case Event::formatChanged:
+        case Event::effectsChanged:
+            return watcher.impl_->callbackState_->signalProperty(endpointId.toWideCharPointer(),
+                event == Event::formatChanged ? PKEY_AudioEngine_DeviceFormat
+                : event == Event::effectsChanged ? PKEY_AudioEndpoint_Disable_SysFx
+                                                 : PKEY_Device_FriendlyName);
         case Event::defaultDeviceChanged:
             return false;
     }

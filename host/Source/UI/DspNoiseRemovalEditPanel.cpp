@@ -84,7 +84,7 @@ DspNoiseRemovalEditPanel::DspNoiseRemovalEditPanel(BuiltinNoiseRemovalDSP& proce
         refresh();
     };
     preview_.setName("Noise Only");
-    preview_.setTooltip("Hold to send the removed audio through the rest of the chain, including live outputs.");
+    preview_.setTooltip("Hold the left mouse button to hear removed audio on all outputs, including live outputs.");
     preview_.onStateChange = [this] { syncAudition(); };
     previewHint_.setText("Replaces audio on all outputs while held.", juce::dontSendNotification);
     full_.setName("Full band");
@@ -204,7 +204,11 @@ void DspNoiseRemovalEditPanel::setAdvanced(bool expand)
 
 void DspNoiseRemovalEditPanel::syncAudition()
 {
-    const bool held = advanced_ && preview_.isEnabled() && preview_.isDown() && isShowing()
+    // Return and triggerClick() both flash a JUCE button down. Require the
+    // pointer captured by this button and a live left-button hold as well.
+    const auto pointer = juce::Desktop::getInstance().getMainMouseSource();
+    const bool held = advanced_ && preview_.isEnabled() && preview_.isDown() && preview_.isShowing()
+        && pointer.getComponentUnderMouse() == &preview_ && pointer.getCurrentModifiers().isLeftButtonDown()
         && juce::Process::isForegroundProcess();
     if (held || auditioning_) processor_.setNoiseOnly(held);
     if (held == auditioning_) return;

@@ -780,6 +780,11 @@ TEST(BuiltinNoiseRemovalDSPTest, EditorControlsSelectModesAndShowExactLatency)
     EXPECT_TRUE(learn->isEnabled());
     EXPECT_EQ(learn->getButtonText(), "Relearn");
     EXPECT_TRUE(audition->isEnabled());
+    // JUCE flashes the down state on keyboard or programmatic activation.
+    // A visual state alone must never change the live audio.
+    audition->setState(juce::Button::buttonDown);
+    EXPECT_EQ(audition->getButtonText(), "Hold: Noise Only");
+    audition->setState(juce::Button::buttonNormal);
     if (desktop) {
         ASSERT_TRUE(editor->isShowing());
         const auto renderLevel = [&] {
@@ -801,14 +806,42 @@ TEST(BuiltinNoiseRemovalDSPTest, EditorControlsSelectModesAndShowExactLatency)
         }
         ASSERT_TRUE(waitUntil([] { return juce::Process::isForegroundProcess(); }))
             << "The opt-in Noise Only test needs the test window in the foreground.";
-        audition->setState(juce::Button::buttonDown);
+       #if JUCE_WINDOWS
+        bool entered = false;
+        audition->onClick = [&] {
+            entered = true;
+            EXPECT_EQ(audition->getButtonText(), "Hold: Noise Only");
+            EXPECT_NEAR(renderLevel(), normal, 1e-5f);
+        };
+        EXPECT_TRUE(static_cast<juce::Component*>(audition)->keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+        EXPECT_TRUE(waitUntil([&] { return entered && !audition->isDown(); }));
+        audition->onClick = nullptr;
+       #endif
+        auto* peer = window.getPeer();
+        ASSERT_NE(peer, nullptr);
+        const auto pointer = [&](int buttons) {
+            const auto point = window.getLocalPoint(audition, audition->getLocalBounds().getCentre());
+            peer->handleMouseEvent(juce::MouseInputSource::mouse, point.toFloat(),
+                juce::ModifierKeys(buttons), 0.0f, 0.0f, juce::Time::currentTimeMillis());
+        };
+        pointer(0);
+        pointer(juce::ModifierKeys::rightButtonModifier);
+        EXPECT_EQ(audition->getButtonText(), "Hold: Noise Only");
+        EXPECT_NEAR(renderLevel(), normal, 1e-5f);
+        pointer(0);
+        pointer(juce::ModifierKeys::leftButtonModifier);
         EXPECT_EQ(audition->getButtonText(), "Noise Only active");
         EXPECT_NEAR(renderLevel() + normal, 0.02f, 1e-5f);
         exportImage("dsp-audition");
+        pointer(0);
+        EXPECT_EQ(audition->getButtonText(), "Hold: Noise Only");
+        EXPECT_NEAR(renderLevel(), normal, 1e-5f);
+        pointer(juce::ModifierKeys::leftButtonModifier);
+        EXPECT_EQ(audition->getButtonText(), "Noise Only active");
         expand->onClick();
         EXPECT_EQ(audition->getButtonText(), "Hold: Noise Only");
         EXPECT_NEAR(renderLevel(), normal, 1e-5f);
-        audition->setState(juce::Button::buttonNormal);
+        pointer(0);
         expand->onClick();
     }
     EXPECT_FALSE(speed->isEnabled());

@@ -70,6 +70,22 @@ clearing loss. A stopped device with unchanged settings must be reopened.
 Selecting a monitor uses the negotiated main rate and the preferred monitor
 buffer. Shutting it down cancels retryable loss, including on exclusive opens.
 
+On Windows the capture watcher filters notifications by the selected endpoint
+ID. The COM callback records event bits and one representative property key.
+The message thread compares the device format and system effects setting
+against the last successful reads for that endpoint. General property events
+leave a healthy stream running. A failed stream check, a confirmed change to
+either setting or an endpoint loss can request recovery. See [audit
+events](LOGRULE.md) and [device tests](../TESTING.md).
+
+`SettingsAutosaver` holds a separate audio guard through startup restore and
+protected preset replacement. The callback clears output and skips the rest
+of the route while the guard is active. Manual mute and automatic device
+mute keep their own state. A surviving slot A or backup prevents first-run
+selection of that slot. Only an isolated, empty and muted recovery window
+can report UI readiness without a prepared graph. That window cannot
+acknowledge a normal update.
+
 `monoInputEnabled` is an optional settings/preset/backup boolean. Missing means
 legacy capture; explicit new singleton masks bypass legacy Mono pair expansion.
 Chain-only slots keep capture policy unchanged.

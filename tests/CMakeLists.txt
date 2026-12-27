@@ -131,6 +131,7 @@ if(DIRECTPIPE_BUILD_HOST)
         ${CMAKE_SOURCE_DIR}/host/Source/Control/Log.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/UI/PresetManager.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/UI/SettingsExporter.cpp
+        ${CMAKE_SOURCE_DIR}/host/Source/UI/LogPanel.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/UI/AudioSettings.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/UI/PresetSlotBar.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/UI/PluginChainEditor.cpp

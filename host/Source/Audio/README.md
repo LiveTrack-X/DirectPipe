@@ -13,7 +13,7 @@ Mic (WASAPI/ASIO/CoreAudio/ALSA)
  v
 AudioEngine RT callback (audioDeviceIOCallbackWithContext)
  |
- |  Fast path: panic mute active (`muted_`) -> zero output and return immediately
+ |  Fast path: `muted_` or `restoringSettings_` -> zero output and return before monitor, IPC and recording
  |
  |  1. Independent L/R input-meter tap on selected capture channels, before mapping
  |     - Numerically includes input gain/mute; missing/right channel reads zero
@@ -92,6 +92,7 @@ LatencyMonitor.markCallbackEnd()
 | 클래스 | 메서드/영역 | 스레드 | 비고 |
 |--------|-------------|--------|------|
 | AudioEngine | `audioDeviceIOCallbackWithContext` | `[RT thread]` | host hot path는 사전 할당, blocking control lock/로그/파일 I/O 금지. Recorder는 try-lock/drop. 기존 Windows MMCSS 최초 등록과 legacy IPC event signal은 OS 호출 예외이며 외부 플러그인의 내부 동작은 별도 |
+| AudioEngine | `ScopedSettingsMute` | `[Message write, RT read]` | 시작 복원과 실패 후 프리셋 교체 중에만 `restoringSettings_`를 켠다. 저장되는 수동 음소거와 장치 손실에 의한 자동 음소거는 각각 독립적으로 유지한다. |
 | AudioEngine | `initialize`, `shutdown`, `set*Device` | `[Message thread]` | 디바이스 매니저 조작. 독점 main open 전 충돌 가능 monitor를 중지하고 rollback/비충돌 결과에서 복원 |
 | AudioEngine | `setInputCaptureMode`, `setMonoInputEnabled` | `[Message thread]` | UI는 mode/mask 트랜잭션 API 사용. bool setter는 영속 설정 복원용; RT는 atomic capture flag만 읽음 |
 | AudioEngine | `checkReconnection`, `updateXRunTracking` | `[Message thread]` | 30Hz 타이머에서 호출. 실패한 zero-active 복구는 90 tick(약 3초) 쿨다운 재적용 |
@@ -286,6 +287,7 @@ MainComponent/slot UI: loadingSlot_ = true
 - Monitor adaptive target, PLL ratio limits, and emergency trim fallback live in `MonitorDriftPolicy.h`; normal drift must use fractional playback rather than frame discard, and monitor MMCSS must stay below main OUT priority.
 - XRun display history is a 60-second rolling window. If message-thread work stalls the UI timer, `updateXRunTracking()` must advance every elapsed bucket so stale XRuns age out on time.
 - Startup settings restore calls `rememberRestoredDeviceTargets()` so saved WASAPI input/output names remain the reconnection target even when Windows has not finished enumerating devices at login.
+- On Windows, the input watcher checks `isCurrentAudioDeviceReady()` on the message thread. A stopped stream, an invalid sample rate or block size, or unusable active channels can require recovery. Metadata on a healthy stream must leave the audio and manual mute state alone. See [EndpointChangeWatcher](../Platform/EndpointChangeWatcher.h).
 - `AudioRingBuffer`, `OutputRouter`, `MonitorOutput`, `SharedMemWriter`, and `AudioRecorder` explicitly guard zero-channel, null-channel, and short-source-buffer calls so fallback silence paths do not reuse stale audio or read past source buffers.
 
 ## When to Update This README

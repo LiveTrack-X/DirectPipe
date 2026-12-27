@@ -433,7 +433,7 @@ AudioEngine::~AudioEngine()
     shutdown();
 }
 
-bool AudioEngine::initialize()
+bool AudioEngine::initialize(bool isolatedRecovery)
 {
     // Try the default device first. PresetManager restores the saved driver
     // and endpoints later. A missing device can still leave audio unavailable.
@@ -444,8 +444,14 @@ bool AudioEngine::initialize()
         deviceManager_, "Default device init");
 
     if (result.isNotEmpty()) {
-        Log::error("AUDIO", "Device manager init failed: " + result);
-        return false;
+        if (!isolatedRecovery) {
+            Log::error("AUDIO", "Device manager init failed: " + result);
+            return false;
+        }
+        // Leave the failed device closed, but install callbacks below so
+        // a later device selection can prepare the graph without restarting.
+        deviceManager_.closeAudioDevice();
+        Log::warn("AUDIO", "Recovery starting without an audio device: " + result);
     }
 
     // Read the negotiated rate and buffer from the device opened at startup.
@@ -548,7 +554,7 @@ bool AudioEngine::initialize()
                 return;
             handleInputEndpointChanged(deviceName, reason);
         });
-    });
+    }, [this] { return isCurrentAudioDeviceReady(); });
     {
         juce::AudioDeviceManager::AudioDeviceSetup setup;
         deviceManager_.getAudioDeviceSetup(setup);
@@ -802,7 +808,10 @@ ActionResult AudioEngine::setOutputDevice(const juce::String& deviceName)
 
 void AudioEngine::setOutputNone(bool none)
 {
-    outputNone_.store(none, std::memory_order_seq_cst);
+    const bool wasNone = outputNone_.exchange(none, std::memory_order_seq_cst);
+    // Reapplying a normal output during restore must not clear a manual mute.
+    if (!none && !wasNone)
+        return;
     outputMuted_.store(none, std::memory_order_seq_cst);
 
     if (!none)
@@ -3237,8 +3246,9 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
                             sizeof(float) * static_cast<size_t>(samplesToClear));
     };
 
-    // Fast path: panic muted zero output, skip all processing
-    if (muted) {
+    // During restore, skip the monitor and IPC paths too, even when the
+    // incoming preset explicitly requests an unmuted output.
+    if (muted || restoringSettings_.load(std::memory_order_acquire)) {
         clearOutputRange(0, callbackSamples);
         inputLevel_.store(0.0f, std::memory_order_relaxed);
         outputLevel_.store(0.0f, std::memory_order_relaxed);

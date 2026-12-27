@@ -1458,6 +1458,76 @@ TEST_F(PresetManagerPortableTest, ActiveImportCommitsFileOnlyAfterPreparedChainC
 #endif
 }
 
+#if JUCE_WINDOWS
+TEST_F(PresetManagerPortableTest, StartupRetryCommitsOnlyACompleteDetachedMutedPreset) {
+    AudioEngine engine;
+    engine.setIpcAllowed(false);
+    auto& chain = engine.getVSTChain();
+    chain.prepareToPlay(48000, 128);
+    PresetManager manager(engine);
+    std::atomic<bool> loading{false}, partial{false};
+    SettingsAutosaver saver(manager, engine, loading, partial);
+    const auto settings = PresetManager::getAutoSaveFile();
+    const auto slot = PresetManager::getSlotFile(0);
+    const auto source = configDir_.getChildFile("known-good.dppreset");
+    ASSERT_TRUE(settings.replaceWithText("{broken"));
+    ASSERT_TRUE(slot.replaceWithText(R"({"version":4,"plugins":[{"type":"builtin_filter","name":"Filter"}]})"));
+    const auto original = slot.loadFileAsString();
+    saver.loadFromFile();
+    ASSERT_TRUE(partial.load());
+    int starts = 0, finishes = 0;
+    bool success = false;
+    std::atomic<bool> done{false};
+    const auto load = [&] {
+        done = false;
+        return saver.loadUserPresetAsync(source, [&] { ++starts; }, [&](bool ok) {
+            ++finishes;
+            success = ok;
+            done = true;
+        });
+    };
+    ASSERT_TRUE(source.replaceWithText(R"({"version":4,"activeSlot":0})"));
+    EXPECT_FALSE(load());
+    EXPECT_FALSE(loading.load());
+    EXPECT_EQ(0, starts);
+    ASSERT_TRUE(source.replaceWithText(R"({"version":4,"activeSlot":0,"outputMuted":false,"plugins":[
+        {"type":"vst","name":"Unavailable","path":"C:/DirectPipe-Test-Missing/retry.vst3"}]})"));
+    ASSERT_TRUE(load());
+    ASSERT_TRUE(pumpMessagesUntil(done));
+    EXPECT_FALSE(success);
+    EXPECT_TRUE(partial.load());
+    EXPECT_TRUE(engine.isOutputMuted());
+    EXPECT_TRUE(saver.flushForShutdown());
+    EXPECT_EQ(juce::String("{broken"), settings.loadFileAsString());
+    EXPECT_EQ(original, slot.loadFileAsString());
+
+    ASSERT_TRUE(source.replaceWithText(R"({"version":4,"activeSlot":0,"outputMuted":false,
+        "ipcEnabled":true,"outputs":{"monitorEnabled":true},
+        "plugins":[{"type":"builtin_auto_gain","name":"Auto Gain"}]})"));
+    const auto candidate = source.loadFileAsString();
+    ASSERT_TRUE(load());
+    EXPECT_TRUE(loading.load());
+    EXPECT_TRUE(engine.isOutputMuted());
+    EXPECT_FALSE(load());
+    ASSERT_TRUE(pumpMessagesUntil(done));
+    ASSERT_TRUE(success);
+    EXPECT_EQ(2, starts);
+    EXPECT_EQ(2, finishes);
+    EXPECT_FALSE(partial.load());
+    EXPECT_FALSE(loading.load());
+    EXPECT_TRUE(engine.isOutputManuallyMuted());
+    EXPECT_FALSE(engine.isMonitorEnabled());
+    EXPECT_FALSE(engine.isIpcEnabled());
+    EXPECT_EQ(-1, manager.getActiveSlot());
+    EXPECT_EQ(1, chain.getPluginCount());
+    ASSERT_TRUE(saver.flushForShutdown());
+    EXPECT_EQ(candidate, source.loadFileAsString());
+    EXPECT_EQ(original, slot.loadFileAsString());
+    EXPECT_TRUE(settings.loadFileAsString().contains("builtin_auto_gain"));
+    EXPECT_EQ(-1, static_cast<int>(juce::JSON::parse(settings.loadFileAsString())["activeSlot"]));
+}
+#endif
+
 TEST_F(PresetManagerPortableTest, TransactionalPresetLoadFailureKeepsSettingsAndChain) {
 #if ! JUCE_WINDOWS
     GTEST_SKIP() << "Deterministic JUCE message-queue pumping is Windows-only";

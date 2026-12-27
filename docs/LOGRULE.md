@@ -196,15 +196,22 @@ Log::audit("AUDIO", "Available SR: 44100, 48000, 96000");  // audit OFF → no-o
 
 Windows에서 **오디오 향상 기능**, **Voice Clarity**, **음성 포커스** 같은 마이크 속성을 바꾸면 장치 이름은 그대로여도 capture endpoint 속성/상태 변경 알림이 발생할 수 있다. Audit Mode에서는 다음 흐름으로 남는다.
 
-On Windows, changing microphone properties such as **Audio enhancements**, **Voice Clarity**, or **Voice focus** can raise capture endpoint property/state notifications without changing the device name. Audit Mode records this flow:
+On Windows, changing microphone properties such as **Audio enhancements**, **Voice Clarity**, or **Voice focus** can raise capture endpoint property or state notifications without changing the device name. Use Audit Mode to distinguish a notification from a restart.
 
-- `AUD [AUDIO] Windows endpoint notification: target='...' reason='capture endpoint property changed'`
+- `AUD [AUDIO] Capture property notification: firstKey={...} pid=...`
+- `AUD [AUDIO] Capture property notification: no stream restart required`
+
+`firstKey`와 `pid`는 함께 처리한 알림 중 대표 속성 하나의 GUID와 속성 번호입니다. `pid`는 프로세스 번호가 아닙니다. 실제 복구 시에는 아래처럼 복구 사유가 따로 기록됩니다.
+
+`firstKey` and `pid` identify a representative property in a batch. Here `pid` is a property ID. It does not identify the process that changed it. A restart has a separate reason.
+
+- `AUD [AUDIO] Windows endpoint notification: target='...' reason='capture endpoint format changed'`
 - `WRN [AUDIO] Input endpoint changed; forcing same-device re-open: in='...' reason='...'`
 - `AUD [AUDIO] Endpoint restart pending: in='...' out='...' reason='...'`
 
-이 흐름은 입력 RMS/무음 감지가 아니라 Windows endpoint 이벤트 기반이다. 물리 마이크 뮤트나 정상적인 무음은 복구 트리거로 사용하지 않는다.
+`capture endpoint system effects changed`는 시스템 효과 설정 변경, `capture endpoint property changed (stream not ready)`는 속성 알림 시 스트림 상태 검사 실패를 뜻합니다. 반복 알림으로 같은 장치를 계속 열던 이전 버전의 `capture endpoint property changed`만으로는 USB 분리를 판정할 수 없습니다. 입력 무음은 복구 조건이 아닙니다.
 
-This flow is based on Windows endpoint events, not input RMS/silence detection. Physical microphone mute and normal silence are not used as recovery triggers.
+Other reasons include `capture endpoint system effects changed` and `capture endpoint property changed (stream not ready)`. The latter indicates that a stream readiness check failed. The older generic `capture endpoint property changed` message alone cannot establish a USB disconnect. Silence alone does not trigger recovery.
 
 ### [VST] VSTChain
 

@@ -182,7 +182,7 @@ void DirectPipeLogger::clearPending()
 //  LogPanel
 // ============================================================================
 
-LogPanel::LogPanel()
+LogPanel::LogPanel(bool recoverySession)
 {
     // Application section
     appHeaderLabel_.setFont(juce::Font(13.0f, juce::Font::bold));
@@ -287,8 +287,14 @@ LogPanel::LogPanel()
     setupBtn(resetSettingsBtn_);
 #if JUCE_WINDOWS
     setupBtn(updateReceiverBtn_);
-    updateReceiverBtn_.setTooltip("Find installed DirectPipe Receivers and check for an update.");
-    updateReceiverBtn_.onClick = [this] { if (onReceiverMaintenance) onReceiverMaintenance(); };
+    updateReceiverBtn_.setEnabled(!recoverySession);
+    updateReceiverBtn_.setTooltip(recoverySession
+        ? "Open DirectPipe normally to update shared Receiver plug-ins."
+        : "Find installed DirectPipe Receivers and check for an update.");
+    if (!recoverySession)
+        updateReceiverBtn_.onClick = [this] { if (onReceiverMaintenance) onReceiverMaintenance(); };
+#else
+    juce::ignoreUnused(recoverySession);
 #endif
 
     // Reset button with red tint

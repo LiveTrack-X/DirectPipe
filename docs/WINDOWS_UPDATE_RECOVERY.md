@@ -19,6 +19,10 @@ The November 2026 investigation below covers the 4.5.0 updater. See the [4.5.2 v
 4. 원본을 보관하려면 트레이에서 앱을 종료하고 설정 폴더 전체를 별도 위치에 복사하세요. 일반 설치는 `%APPDATA%\DirectPipe`, 포터블 설치는 프로그램 옆의 `config`입니다. 마지막 정상 시작 사본 `settings.last-good.dppreset`과 슬롯 파일도 함께 보관하세요.
 5. 업데이트 중에는 본체가 닫힌 동안 별도의 진행 창이 뜨지 않습니다. 설치된 버전이 업데이트를 처리합니다. 4.5.5 업데이터는 자동 재시작 후 시작 확인을 최대 3분간 기다립니다. 다시 열리지 않으면 기존 폴더와 로그를 보존하고 [공개판](https://github.com/LiveTrack-X/DirectPipe/releases/latest)의 Windows ZIP을 새 폴더에 풀어 확인하세요. 새 폴더에 `portable.flag` 빈 파일을 먼저 만들면 일반 설치의 설정과 분리됩니다.
 
+오디오 장치가 없거나 드라이버가 열리지 않아도 복구 창에서 설정을 확인할 수 있습니다. 장치가 준비되면 **Audio** 탭에서 선택하세요. 복구 시작 시 출력과 모니터는 꺼져 있고 복구 창에서는 이전 업데이트의 시작 성공을 기록하지 않습니다. 공용 Receiver 업데이트는 일반 실행에서만 가능합니다.
+
+시작 설정과 사본이 모두 없고 슬롯 A 또는 백업이 남아 있으면 그 슬롯을 자동으로 선택하지 않습니다. 평소처럼 실행했을 때 시작 복원에 실패하면 설정 폴더를 복사한 뒤 오디오 장치를 준비하세요. **Load Preset**으로 완전한 프리셋을 열 수 있습니다. 성공하면 자동 저장이 재개되며 슬롯 선택은 해제되고 출력·모니터·IPC는 계속 꺼져 있습니다. 임시 체인을 열었다면 별도 저장 후 정상 슬롯을 선택하세요.
+
 ### Windows startup with separate settings
 
 The public 4.5.4 host does not support this option. To test 4.5.4 separately,
@@ -32,12 +36,24 @@ controls and IPC disabled, and separate settings under
 Start the app normally to return to your original profile. This option
 requires a working host and does not reinstall the program.
 
+The isolated window can open even when there is no audio device or the
+driver fails to open. Select a device in **Audio** once it is available.
+Recovery starts with output muted and the monitor off. It cannot acknowledge
+a pending host update. Receiver maintenance requires a normal launch.
+
 If normal startup reports missing plug-ins, check their names and logged
 paths. When available, **Load temporarily** opens the usable processors.
 Use **Save Temp As** to save a separate preset. Before changing a slot,
 quit from the tray and copy the entire settings folder, including
 `settings.last-good.dppreset` if present. Use `%APPDATA%\DirectPipe`
 for a regular installation or the adjacent `config` folder in portable mode.
+
+If no startup settings copy survives, an existing slot A or backup stays
+detached from the empty chain. After a failed normal startup restore, copy
+the settings folder and wait for the audio device to be ready. Use **Load
+Preset** with a complete preset before opening a temporary chain. Success
+resumes autosave with no slot selected and output, monitor and IPC off.
+A failed replacement leaves the original settings and slots protected.
 
 The installed version runs the updater. There is no extra progress window
 while the host is closed. The 4.5.5 updater waits up to three minutes for

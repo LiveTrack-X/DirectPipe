@@ -36,6 +36,7 @@
 #include "SafetyLimiter.h"
 #include "../IPC/SharedMemWriter.h"
 #include "../Platform/EndpointChangeWatcher.h"
+#include "../Util/ScopedGuard.h"
 
 #include <atomic>
 #include <cmath>
@@ -80,7 +81,9 @@ public:
     AudioEngine();
     ~AudioEngine() override;
 
-    [[nodiscard]] bool initialize();
+    /** Isolated recovery may register callbacks before any device is available.
+        Use isCurrentAudioDeviceReady() to check actual stream readiness. */
+    [[nodiscard]] bool initialize(bool isolatedRecovery = false);
     void shutdown();
 
     juce::AudioDeviceManager& getDeviceManager() { return deviceManager_; }
@@ -222,8 +225,17 @@ public:
     {
         return outputMuted_.load(std::memory_order_seq_cst)
             || outputAutoMuted_.load(std::memory_order_seq_cst)
-            || outputNone_.load(std::memory_order_seq_cst);
+            || outputNone_.load(std::memory_order_seq_cst)
+            || restoringSettings_.load(std::memory_order_acquire);
     }
+
+    /** Message thread. Hold all audio routes silent while device and chain
+        settings are being restored, independently of the saved mute intent. */
+    class ScopedSettingsMute final : private AtomicGuard {
+    public:
+        explicit ScopedSettingsMute(AudioEngine& engine)
+            : AtomicGuard(engine.restoringSettings_, std::memory_order_seq_cst) {}
+    };
 
     /** Output "None" mode: user selected no output device (persists across restart). */
     void setOutputNone(bool none);
@@ -476,6 +488,7 @@ private:
     std::atomic<bool> muted_{false};                    // [Message write, RT read]
     std::atomic<bool> inputMuted_{false};               // [Any thread write, RT read] Independent input mute: silences input, chain keeps running
     std::atomic<bool> outputMuted_{false};              // [Message write, RT read] Manual/settings mute intent only
+    std::atomic<bool> restoringSettings_{false};        // [Message write, RT read] Never persisted
     std::atomic<bool> outputNone_{false};               // [Message write, RT read] "None" output device (persists)
 
     std::atomic<double> currentSampleRate_{48000.0};    // [Message write, RT read]

@@ -532,7 +532,7 @@ bool PresetManager::isChainJSONStructurallyValid(const juce::String& json)
 }
 
 juce::String PresetManager::loadPresetJSONWithBackupFallback(
-    const juce::File& file, bool requirePluginChain)
+    const juce::File& file, bool requirePluginChain, BackupPolicy policy)
 {
     const auto isValid = [requirePluginChain](const juce::String& content) {
         return requirePluginChain
@@ -553,10 +553,10 @@ juce::String PresetManager::loadPresetJSONWithBackupFallback(
     if (file.existsAsFile())
         juce::Logger::writeToLog("[PRESET] Structurally invalid preset: " + file.getFileName());
 
-    const auto restore = [&file, &tryLoad](const juce::File& backup,
-                                           const juce::String& label) {
+    const auto restore = [&file, &tryLoad, policy](const juce::File& backup,
+                                                   const juce::String& label) {
         auto content = tryLoad(backup);
-        if (content.isEmpty())
+        if (content.isEmpty() || policy == BackupPolicy::readOnly)
             return content;
 
         if (!backup.copyFileTo(file)) {
@@ -2209,7 +2209,7 @@ void PresetManager::loadSlotNames()
         auto file = getSlotFile(i);
         if (!fileFamilyExists(file))
             continue;
-        auto json = loadPresetJSONWithBackupFallback(file, true);
+        auto json = loadPresetJSONWithBackupFallback(file, true, BackupPolicy::readOnly);
         if (json.isEmpty()) continue;
         auto parsed = juce::JSON::parse(json);
         if (auto* root = parsed.getDynamicObject()) {

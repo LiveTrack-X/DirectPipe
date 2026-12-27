@@ -24,6 +24,7 @@
 #include "UpdateChecker.h"
 #include "UpdateScript.h"
 #include "UpdateStartupSupport.h"
+#include "../Control/ControlMapping.h"
 
 #include <cstring>
 #include <exception>
@@ -678,6 +679,9 @@ void UpdateChecker::checkForUpdateImpl(bool receiverOnly)
 void UpdateChecker::checkForReceiverUpdate()
 {
 #if JUCE_WINDOWS
+    // Receiver installations are shared with the normal host.
+    if (ControlMappingStore::isRecoverySession())
+        return;
     if (receiverFlowActive_ || companionProcess_ || downloadInProgress_.load()
         || updateCheckInProgress_.load()) {
         juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,

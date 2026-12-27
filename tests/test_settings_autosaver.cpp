@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include "Control/SettingsAutosaver.h"
 #include "UI/PresetManager.h"
+#include "UI/LogPanel.h"
 #include "Audio/AudioEngine.h"
 #include "Platform/WindowsMicLevelKeeper.h"
 
@@ -898,6 +899,25 @@ TEST_F(SettingsAutosaverTest, InvalidStartupFamilyCannotBeOverwrittenOnExit) {
     EXPECT_EQ(juce::String("{invalid"), file.loadFileAsString());
 }
 
+#if JUCE_WINDOWS
+TEST_F(SettingsAutosaverTest, RecoveryWindowCannotRequestReceiverMaintenance) {
+    for (bool recovery : {false, true}) {
+        LogPanel panel(recovery);
+        juce::TextButton* update = nullptr;
+        for (auto* child : panel.getChildren()) {
+            if (auto* button = dynamic_cast<juce::TextButton*>(child))
+                if (button->getButtonText().startsWith("Update Receiver")) update = button;
+        }
+        ASSERT_NE(update, nullptr);
+        EXPECT_EQ(!recovery, update->isEnabled());
+        int requests = 0;
+        panel.onReceiverMaintenance = [&] { ++requests; };
+        if (update->onClick) update->onClick();
+        EXPECT_EQ(recovery ? 0 : 1, requests);
+    }
+}
+#endif
+
 TEST_F(SettingsAutosaverTest, WorkingSnapshotSurvivesAutosavesUntilReset) {
     const auto file = getAutoSaveFile();
     const auto good = file.getSiblingFile("settings.last-good.dppreset");
@@ -919,6 +939,99 @@ TEST_F(SettingsAutosaverTest, StartupGuardRestoresMuteWhenNoSettingsFile) {
     autosaver_->loadFromFile();
 
     EXPECT_FALSE(engine_->isOutputManuallyMuted());
+    EXPECT_EQ(0, presetMgr_->getActiveSlot());
+}
+
+TEST_F(SettingsAutosaverTest, MissingStartupSettingsNeverAdoptAnExistingSlotOrItsBackups) {
+    const auto slot = PresetManager::getSlotFile(0);
+    const juce::File files[] = { slot, slot.getSiblingFile(slot.getFileName() + ".bak"),
+                                slot.getSiblingFile(slot.getFileName() + ".backup") };
+    for (int mask = 1; mask <= 7; ++mask) {
+        SCOPED_TRACE(mask);
+        autosaver_.reset();
+        presetMgr_.reset();
+        for (const auto& file : configDir_.findChildFiles(juce::File::findFiles, true, "*.dppreset*"))
+            ASSERT_TRUE(file.deleteFile());
+        juce::String originals[3];
+        for (int i = 0; i < 3; ++i) {
+            if ((mask & (1 << i)) == 0) continue;
+            originals[i] = R"({"version":4,"plugins":[{"type":"builtin_auto_gain","name":"Auto Gain"}]})"
+                + juce::String::repeatedString(" ", i);
+            ASSERT_TRUE(files[i].replaceWithText(originals[i]));
+        }
+        ASSERT_FALSE(getAutoSaveFile().exists());
+        // The host discovers slot names before it tries to load settings.
+        presetMgr_ = std::make_unique<PresetManager>(*engine_);
+        autosaver_ = std::make_unique<SettingsAutosaver>(*presetMgr_, *engine_, loadingSlot_, partialLoad_);
+        autosaver_->loadFromFile();
+        EXPECT_FALSE(partialLoad_);
+        EXPECT_TRUE(presetMgr_->isSlotOccupied(0));
+        EXPECT_EQ(-1, presetMgr_->getActiveSlot());
+        autosaver_->markDirty();
+        for (int i = 0; i < 60; ++i) autosaver_->tick();
+        ASSERT_TRUE(autosaver_->flushForShutdown());
+        const auto saved = juce::JSON::parse(getAutoSaveFile().loadFileAsString());
+        ASSERT_TRUE(saved.hasProperty("activeSlot"));
+        EXPECT_EQ(-1, static_cast<int>(saved["activeSlot"]));
+        autosaver_->loadFromFile();
+        ASSERT_TRUE(autosaver_->flushForShutdown());
+        for (int i = 0; i < 3; ++i) {
+            EXPECT_EQ(originals[i].isNotEmpty(), files[i].existsAsFile());
+            EXPECT_EQ(originals[i], files[i].loadFileAsString());
+        }
+    }
+}
+
+TEST_F(SettingsAutosaverTest, InspectingSlotNamesDoesNotReplaceADamagedPrimary) {
+    const auto slot = PresetManager::getSlotFile(0);
+    const auto backup = slot.getSiblingFile(slot.getFileName() + ".bak");
+    ASSERT_TRUE(slot.replaceWithText("{damaged"));
+    ASSERT_TRUE(backup.replaceWithText(R"({"version":4,"name":"Saved","plugins":[
+        {"type":"builtin_filter","name":"Filter"}]})"));
+    const auto original = backup.loadFileAsString();
+    presetMgr_->loadSlotNames();
+    EXPECT_EQ(juce::String("Saved"), presetMgr_->getSlotName(0));
+    EXPECT_EQ(juce::String("{damaged"), slot.loadFileAsString());
+    EXPECT_EQ(original, backup.loadFileAsString());
+    ASSERT_TRUE(presetMgr_->loadSlot(0));
+    EXPECT_EQ(original, slot.loadFileAsString());
+}
+
+TEST_F(SettingsAutosaverTest, StartupGuardKeepsOutputMutedDuringDeviceRestore) {
+    engine_->setIpcAllowed(false);
+    bool observed = false;
+    presetMgr_->configureChannelMaskRestoreForTest(2, 2, juce::BigInteger(3), juce::BigInteger(3),
+        [&](const auto&, const juce::String&) {
+            observed = true;
+            EXPECT_TRUE(engine_->isOutputMuted());
+            return ActionResult::ok();
+        });
+    ASSERT_TRUE(getAutoSaveFile().replaceWithText(R"({"version":4,"plugins":[],"activeSlot":-1,
+        "inputChannelMask":[0,1],"outputMuted":true,"ipcEnabled":false,"outputs":{"monitorEnabled":false}})"));
+    autosaver_->loadFromFile();
+    EXPECT_TRUE(observed);
+    EXPECT_FALSE(partialLoad_);
+    EXPECT_TRUE(engine_->isOutputMuted());
+    EXPECT_TRUE(engine_->isOutputManuallyMuted());
+}
+
+TEST_F(SettingsAutosaverTest, StartupGuardDefersUnmuteUntilAllSettingsSucceed) {
+    ASSERT_TRUE(getAutoSaveFile().replaceWithText(
+        R"({"version":4,"plugins":[],"outputMuted":false,"ipcEnabled":false})"));
+    for (bool success : {false, true}) {
+        bool observed = false;
+        presetMgr_->onImportAppSettings = [&](const juce::DynamicObject&) {
+            observed = true;
+            EXPECT_TRUE(engine_->isOutputMuted());
+            return success;
+        };
+        autosaver_->loadFromFile();
+        presetMgr_->onImportAppSettings = {};
+        EXPECT_TRUE(observed);
+        EXPECT_EQ(!success, partialLoad_.load());
+        EXPECT_EQ(!success, engine_->isOutputMuted());
+        EXPECT_EQ(!success, engine_->isOutputManuallyMuted());
+    }
 }
 
 TEST_F(SettingsAutosaverTest, NoSettingsFileAlwaysReleasesFactoryResetLoadingState) {
@@ -946,6 +1059,42 @@ TEST_F(SettingsAutosaverTest, StartupGuardRestoresMuteForLegacyPresetWithoutOutp
     autosaver_->loadFromFile();
 
     EXPECT_FALSE(engine_->isOutputManuallyMuted());
+}
+
+TEST_F(SettingsAutosaverTest, OnlyAnIsolatedMutedEmptyRecoveryCanStartWithoutAudio) {
+    using State = SettingsAutosaver::StartupState;
+    engine_->setIpcAllowed(false);
+    ASSERT_TRUE(getAutoSaveFile().replaceWithText(R"({"version":4,"plugins":[],"activeSlot":-1,
+        "outputMuted":true,"ipcEnabled":false,"outputs":{"monitorEnabled":false},"startMinimizedToTray":false})"));
+    autosaver_->loadFromFile();
+    EXPECT_EQ(State::ready, autosaver_->startupState(false));
+    EXPECT_EQ(State::ready, autosaver_->startupState(true));
+    engine_->getVSTChain().releaseResources();
+    ASSERT_EQ(nullptr, engine_->getDeviceManager().getCurrentAudioDevice());
+    ASSERT_FALSE(engine_->getVSTChain().isStable());
+    EXPECT_EQ(State::incomplete, autosaver_->startupState(false));
+    EXPECT_EQ(State::recoveryOffline, autosaver_->startupState(true));
+    EXPECT_FALSE(autosaver_->saveNow());
+    loadingSlot_ = true;
+    EXPECT_EQ(State::incomplete, autosaver_->startupState(true));
+    loadingSlot_ = false;
+    partialLoad_ = true;
+    EXPECT_EQ(State::incomplete, autosaver_->startupState(true));
+    partialLoad_ = false;
+    presetMgr_->setActiveSlot(0);
+    EXPECT_EQ(State::incomplete, autosaver_->startupState(true));
+    presetMgr_->setActiveSlot(-1);
+    engine_->setOutputMuted(false);
+    EXPECT_EQ(State::incomplete, autosaver_->startupState(true));
+    engine_->setOutputMuted(true);
+    engine_->getOutputRouter().setEnabled(OutputRouter::Output::Monitor, true);
+    EXPECT_EQ(State::incomplete, autosaver_->startupState(true));
+    engine_->getOutputRouter().setEnabled(OutputRouter::Output::Monitor, false);
+    EXPECT_EQ(State::recoveryOffline, autosaver_->startupState(true));
+    ASSERT_TRUE(presetMgr_->importChainFromJSON(
+        R"({"version":4,"plugins":[{"type":"builtin_filter","name":"Filter"}]})"));
+    ASSERT_GT(engine_->getVSTChain().getPluginCount(), 0);
+    EXPECT_EQ(State::incomplete, autosaver_->startupState(true));
 }
 
 TEST_F(SettingsAutosaverTest, StartupGuardKeepsExplicitOutputMutedFromPreset) {

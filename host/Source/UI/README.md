@@ -48,7 +48,7 @@ MainComponent                           ← 최상위 윈도우 컴포넌트
 | `DirectPipeLookAndFeel.h/cpp` | 다크 테마 룩앤필 + CJK 폰트 렌더링 (플랫폼별 폰트 선택) |
 | `HotkeyTab.h/cpp` | 단축키 바인딩 탭 — 액션-키 매핑, [Set] 녹음, 드래그 앤 드롭 순서 변경 |
 | `LevelMeter.h/cpp` | StereoLevelMeter가 기존 영역에서 L/R LevelMeter를 조합. 각 채널 독립 RMS 스무딩·피크 홀드·클리핑 표시 |
-| `LogPanel.h/cpp` | 실시간 로그 뷰어 + 유지보수 (백업/복원/팩토리 리셋, Windows `Update Receiver...`) + DirectPipeLogger |
+| `LogPanel.h/cpp` | 실시간 로그 뷰어 + 유지보수 (백업/복원/팩토리 리셋, Windows `Update Receiver...`) + DirectPipeLogger. 격리 복구 세션에서는 Receiver 버튼과 업데이트 요청을 모두 차단한다. |
 | `MidiTab.h/cpp` | MIDI 디바이스 선택 + CC/Note 매핑 + [Learn] 모드 + 3단계 플러그인 파라미터 팝업 |
 | `NotificationBar.h/cpp` | 비침입 상태바 알림 (빨강/주황/보라), 자동 페이드 3-8초 |
 | `OutputPanel.h/cpp` | 모니터/IPC/녹음 제어. 완료 파일 Play는 현재 선택 폴더로 한정하고 녹음 폴더 저장 실패 시 이전 폴더로 롤백 |
@@ -65,7 +65,7 @@ MainComponent                           ← 최상위 윈도우 컴포넌트
 | `UpdateStartupSupport.h/cpp` | 초기 복원·창/트레이 준비 후 attempt-bound ACK 작성. 구형 flag 방식은 실제 PE/product/version·SHA와 배타 파일 핸들로 정확한 EXE만 정리. caller/설치기 역할 및 완료 알림 분리 |
 | `FilterEditPanel.h/cpp` | 내장 Filter 설정 패널 (AudioProcessorEditor). HPF/LPF 프리셋 + 커스텀 슬라이더 |
 | `NoiseRemovalEditPanel.h/cpp` | 내장 Noise Removal 설정 패널. 강도 프리셋 (약/중/강) + VAD 임계값 |
-| `DspNoiseRemovalEditPanel.h/cpp` | Simple opens with Auto or Learn and user-controlled Start / Finish. Advanced adds tuning, spectrum, momentary Noise Only and exact latency. Independent of the AUTO preset |
+| `DspNoiseRemovalEditPanel.h/cpp` | Simple opens with Auto or Learn and user-controlled Start / Finish. Advanced adds tuning, spectrum, Noise Only and exact latency. Noise Only requires a left-mouse hold on the foreground control. A JUCE key flash cannot start it. Independent of the AUTO preset |
 | `DspNoiseSpectrumView.h/cpp` | Input and noise spectra, applied reduction by frequency and aligned input/output metering. Simple combines channels. Advanced selects L/Mono or R. Data expires after 750 ms without updates |
 | `AGCEditPanel.h/cpp` | 내장 Auto Gain 설정 패널. LUFS 타겟 슬라이더 + 실시간 측정 + 고급 설정 |
 
@@ -177,6 +177,8 @@ MainComponent                           ← 최상위 윈도우 컴포넌트
 - **플러그인 이름은 반드시 `slot->name`에서 가져와야 한다** — `nameLabel_.getText()` 사용 금지 (비동기 콜백에서 UI 상태와 불일치 가능).
 
 ### 3. PresetManager 비동기 슬롯 로드
+
+시작 복원이 실패했을 때의 **Load Preset**은 `SettingsAutosaver::loadUserPresetAsync()`를 통해 완전한 프리셋을 검사한 뒤 `PresetManager::importFromJSONTransactionalAsync()`로 교체한다. 임시 체인 사용 중에는 먼저 **Save Temp As**로 보관한 뒤 정상 슬롯을 선택할 수 있다.
 - `loadSlotAsync`는 동일 구조의 동기 state restore, preload cache, BG prepare/commit을 선택한다.
 - `loadingSlot_` atomic으로 동시 슬롯 전환을 방지한다.
 - `partialLoad_` atomic은 불완전 로드 후 자동 저장을 방지한다.

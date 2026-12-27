@@ -26,13 +26,14 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "../Audio/AudioEngine.h"
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace directpipe {
 
-class AudioEngine;
 class PresetManager;
 
 class SettingsAutosaver {
@@ -72,6 +73,16 @@ public:
      *  Calls onPostLoad after loading (for UI refresh). */
     void loadFromFile();
 
+    /** Only the isolated, empty recovery window can be usable without audio.
+        Normal startup still requires a prepared graph to acknowledge an update. */
+    enum class StartupState { incomplete, ready, recoveryOffline };
+    StartupState startupState(bool isolatedRecovery) const;
+
+    /** Message-thread entry point for Load Preset. A rejected request starts
+        no UI transition. An accepted request completes exactly once while alive. */
+    ActionResult loadUserPresetAsync(const juce::File& file, std::function<void()> onStarted,
+                                     std::function<void(bool)> onComplete);
+
     // ── Callbacks (set by MainComponent) ──
 
     /** Called after settings are loaded for UI refresh. */
@@ -87,6 +98,8 @@ public:
     std::function<void()> onFlushLogs;
 
 private:
+    void protectStartupOutputs();
+
     // Persists controls/app preferences without serializing a transitional
     // chain. Caller decides whether a complete-chain save remains pending.
     bool persistNonPluginSettings(const juce::String& context);
@@ -98,8 +111,10 @@ private:
 
     std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);  // [callAsync lifetime guard]
 
-    // An incomplete startup is read-only until the user loads a working slot.
+    // A failed startup is read-only until a working slot or a complete
+    // replacement preset has committed. The mute cannot outlive the engine.
     bool startupProtected_ = false;
+    std::optional<AudioEngine::ScopedSettingsMute> retryMute_;
     bool dirty_ = false;
     int cooldown_ = 0;      // ticks remaining before save (at 30Hz)
     int deferCount_ = 0;    // consecutive transitional-state deferrals

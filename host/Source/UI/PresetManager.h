@@ -71,12 +71,12 @@ public:
     /** Validate a quick-slot/chain JSON object (the plugins array is required). */
     static bool isChainJSONStructurallyValid(const juce::String& json);
 
-    /**
-     * Load the first structurally valid primary/backup preset file.
-     * A recovered backup is copied back to the primary path.
-     */
+    enum class BackupPolicy { repairPrimary, readOnly };
+    /** Return the first valid primary or backup. Metadata discovery must use
+        readOnly so simply opening the window cannot replace a damaged file. */
     static juce::String loadPresetJSONWithBackupFallback(
-        const juce::File& file, bool requirePluginChain = false);
+        const juce::File& file, bool requirePluginChain = false,
+        BackupPolicy policy = BackupPolicy::repairPrimary);
 
     /**
      * @brief Get the default presets directory.

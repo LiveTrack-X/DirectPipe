@@ -6,6 +6,22 @@ The [public release](RELEASE_4_5_4.md) remains 4.5.4. The candidate uses
 version 4.5.5 for the host and 4.5.5.0 for Stream Deck. The previous draft
 included a separate recovery tool. Its files and checksums are obsolete.
 
+## Local fixes pending review
+
+The following changes are in the working source. The unpublished draft and
+its tag predate them. Prior binary checks and scan results cover only the
+files originally tested.
+
+- Windows keeps a healthy capture stream open across repeated property
+  notifications. Audit Mode records a property key and the reason for recovery.
+- Missing startup settings no longer cause an empty chain to adopt a saved
+  slot A. Restores remain silent during device and plug-in changes.
+- The isolated recovery window supports PCs without an audio device and
+  disables Receiver maintenance. A failed normal startup restore can be
+  replaced with a complete preset once audio is ready.
+- Noise Only requires a left mouse hold. Enter and right-click preserve
+  normal audio.
+
 ## Windows rollback
 
 The Windows package has the same file list as 4.5.4. It contains the host,

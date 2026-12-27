@@ -153,8 +153,9 @@ Manual follow-up checklist (unchecked until explicitly observed):
   Learn should restore the last completed capture. Also try immediately finishing
   and capturing digital silence. Neither should replace a working result.
 - [ ] Check the reduction meter, sensitivity, band limits, Auto tracking speed,
-  voice and transient protection. Off air, hold **Noise Only** and verify normal
-  output returns on release, collapse or close. Audition affects live outputs.
+  voice and transient protection. Off air, hold the left mouse button on
+  **Noise Only** and verify normal output returns on release, collapse or close.
+  Check that Enter and right-click leave audio unchanged. Audition affects live outputs.
 - [ ] Save and load a slot or preset with the mode, controls and finished capture.
   An incompatible sample rate requires learning again. Check old DSP presets,
   RNNoise and ordinary VST states too.
@@ -296,14 +297,22 @@ node tools/test_api.js
 
 ### Windows 입력 endpoint 속성 복구 / Windows input endpoint property recovery
 
-- [ ] 선택된 마이크에서 **Audio enhancements / 오디오 향상 기능**을 변경한 뒤 짧은 settle 후 같은 장치가 다시 열리고 입력이 복구되는지 확인합니다. 다른 마이크로 fallback되면 안 됩니다.
-- [ ] 지원 장치에서 **Voice Clarity** 및 **Voice focus / 음성 포커스**를 각각 변경한 뒤 same-device reopen/recovery를 확인합니다.
+- [ ] 선택된 마이크에서 **Audio enhancements / 오디오 향상 기능**을 변경합니다. 시스템 효과 설정이 실제로 바뀌면 같은 장치가 다시 열리고 입력이 복구되는지 확인합니다. 다른 마이크로 전환되면 안 됩니다.
+- [ ] **Audit Mode**에서 같은 값이 반복되거나 일반 속성만 바뀔 때 정상 스트림과 수동 음소거가 유지되는지 확인합니다. Focusrite USB 입력과 가상 케이블 출력 조합에서는 48 kHz, 480샘플로도 확인합니다.
+- [ ] **Voice Clarity** 및 **Voice focus / 음성 포커스**를 각각 변경합니다. 속성 키와 복구 사유를 대조하고 실제 스트림 중단 시 같은 장치로 복구되는지 확인합니다.
 - [ ] 선택된 마이크의 **Default format / 기본 형식**을 변경한 뒤 같은 endpoint recovery와 SR/BS 상태 갱신을 확인합니다.
 - [ ] 마이크의 물리 mute 버튼을 켜거나 정상적인 무음을 유지해도 endpoint loss/reopen 또는 장치 전환이 발생하지 않는지 확인합니다.
 
 > 이 항목은 실제 Windows 오디오 장치가 필요한 수동 검증입니다. 이번 릴리즈의 현재 로컬 자동 검증에서는 실행하지 않았으며, 실기기에서 직접 확인한 뒤에만 체크합니다.
 >
 > These checks require real Windows audio hardware. They were not executed by the current release's local automated run; mark them complete only after direct hardware verification.
+
+### Windows 시작 복구 / Windows startup recovery
+
+- [ ] 임시 포터블 폴더에서 시작 설정과 백업을 제외하고 슬롯 A의 원본, `.bak`, `.backup`을 조합별로 준비합니다. 두 번 실행하고 자동 저장과 정상 종료 뒤 슬롯 파일의 해시를 비교합니다. 파일이 하나라도 남아 있으면 `activeSlot`은 `-1`, 완전히 새로 만든 설정은 `0`이어야 합니다.
+- [ ] 손상된 시작 파일로 실행한 뒤 **Load Preset**을 사용합니다. 플러그인이 없는 경로를 가리키는 프리셋은 원본을 보호해야 합니다. 정상 프리셋만 불러와지고 슬롯 미선택과 음소거가 유지되는지 확인합니다.
+- [ ] Run `tests/test_windows_safe_mode.ps1 -Candidate <Release EXE>` on Windows with audio and with no audio device. Add `-ExpectOffline` on the device-free host. Verify a responsive window, a clean close, an unchanged original profile and an unchanged update receipt. A normal update still needs a prepared audio graph.
+- [ ] In the isolated window, verify that **Update Receiver...** is disabled. In a normal launch the button remains available. No installation is needed for this check.
 
 ### VST 플러그인 스캐너
 23. 플러그인 스캐너 열기 → 스캔 시작

@@ -700,15 +700,17 @@ AI 기반 노이즈 억제. 배경 소음(키보드, 팬, 환경 소음)을 실�
 - **Learn**은 선풍기처럼 일정한 소음에 적합합니다. 배경음만 들릴 때 **Start Learning**을 누르고, 말하지 않은 채 원하는 만큼 기다렸다가 **Finish Learning**을 누르세요. 시간제한은 없습니다.
 - **Relearn**으로 다시 학습할 수 있습니다. 완료 전에 Auto로 전환하거나 창을 닫으면 이전 결과가 유지됩니다. 입력이 없거나 너무 짧아 분석하지 못해도 기존 결과는 바뀌지 않습니다.
 - **Advanced**에서 감쇠량, 민감도, 자동 추적 속도, 음성과 순간음 보호, 주파수 범위를 조절합니다. **Simple**로 접어도 설정과 진행 중인 학습은 유지됩니다.
-- **Hold: Noise Only**를 누르는 동안 제거된 소리가 방송과 녹음을 포함한 출력으로 전달됩니다. 방송 전에 확인하고 버튼을 놓으세요.
+- **Hold: Noise Only** 위에서 마우스 왼쪽 버튼을 누르고 있는 동안 제거된 소리가 방송과 녹음을 포함한 출력으로 전달됩니다. 방송 전에 확인하세요. 버튼을 놓으면 원래 출력으로 돌아갑니다. Enter와 오른쪽 클릭으로는 전환되지 않습니다.
 
 Add the processor manually. New instances open in **Auto**. Existing presets
 retain their mode. For steady noise, select **Learn → Start Learning**, keep
 quiet, then choose **Finish Learning** whenever ready. Closing the window or
 switching to Auto before Finish preserves the last completed result.
 
-Open **Advanced** to tune suppression, protection and frequency limits. Hold
-**Noise Only** off air because it changes the chain output, including live feeds.
+Open **Advanced** to tune suppression, protection and frequency limits. Test
+**Noise Only** off air. Hold the left mouse button to send the removed audio to
+all outputs, including live feeds. Release to return to normal audio. Enter
+and right-click leave the audio unchanged.
 Select **Simple** to collapse the controls without changing the sound.
 
 48 kHz에서 DSP 지연은 256샘플(5.333 ms)입니다. 장치 지연은 별도입니다. / DSP delay
@@ -1341,6 +1343,16 @@ View all app events (audio engine, plugins, WebSocket, HTTP, etc.) in real-time.
 
 The public 4.5.4 host does not support this option. With 4.5.5, open a terminal in the DirectPipe folder and run `.\DirectPipe.exe --recovery-safe-mode`. The **Recovery** window starts with separate settings, an empty chain, muted output, external controls off and IPC off. Close that window and launch normally to use your original settings. See [Windows startup and update help](WINDOWS_UPDATE_RECOVERY.md) for backup locations and troubleshooting.
 
+장치가 없어도 **Recovery** 창에서 설정과 로그를 확인할 수 있습니다. 이때는 오디오를 사용할 수 없습니다. 공용 Receiver 업데이트는 평소처럼 실행한 창에서 진행하세요.
+
+If no audio device is available, the **Recovery** window still opens for inspecting settings and logs. Audio remains offline. Open DirectPipe normally to update shared Receiver plug-ins.
+
+**시작 설정이 없거나 손상된 경우 / Missing or damaged startup settings**
+
+시작 설정과 사본이 모두 없어도 슬롯 A 또는 그 백업이 남아 있으면 빈 체인은 어느 슬롯에도 연결되지 않습니다. 기존 슬롯을 사용하려면 직접 선택하세요. 시작 복원 오류로 자동 저장이 멈춘 경우 먼저 설정 폴더 전체를 복사하세요. 오디오 장치가 준비된 뒤 정상 슬롯을 선택하거나 **Load Preset**으로 완전한 프리셋을 여세요. 교체용 프리셋은 슬롯을 선택하지 않고 출력·모니터·IPC를 끈 채로 열립니다. 불러오기에 실패하면 자동 저장은 계속 중지됩니다.
+
+If startup settings and both copies are missing but slot A or a backup survives, the empty chain starts with no slot selected. Select a slot explicitly to use it. If a failed startup restore paused autosave, first copy the entire settings folder. Once the audio device is ready, choose a working slot or use **Load Preset** to open a complete preset. A replacement preset starts with no slot selected and output, monitor and IPC off. Autosave remains paused if loading fails.
+
 **임시 플러그인 복구 / Temporary plug-in recovery**
 
 프리셋이나 활성 슬롯을 불러오거나 전체 백업을 복원할 때 **Plug-ins unavailable** 창에서 문제가 생긴 플러그인과 원인을 확인하세요. 로그에 기록된 경로를 확인하고 설치 폴더를 다시 스캔할 수 있습니다. **Load temporarily**를 누르면 현재 오디오·제어 설정으로 나머지 플러그인만 실행합니다. 방송 전에 음량을 확인하세요. **Save Temp As**로 별도 프리셋을 저장할 수 있습니다. 정상 슬롯을 선택하면 자동 저장이 재개되고, 임시 상태에서 재시작하면 기존 설정으로 돌아갑니다.
@@ -1466,15 +1478,13 @@ DirectPipe는 USB 오디오 장치가 분리되면 **자동 재연결**을 시�
 
 ### Windows 소리 속성을 바꾼 뒤 마이크가 멈췄어요 / Mic stopped after changing Windows sound properties
 
-Windows에서 마이크 **속성**의 오디오 향상 기능, Voice Clarity, 음성 포커스, 기본 형식, 독점 모드 같은 값을 바꾸면 장치 이름은 그대로인데 오디오 endpoint가 내부적으로 재시작될 수 있습니다. DirectPipe v4.2.0은 선택된 endpoint의 속성/상태 이벤트를 감지해 짧게 안정화한 뒤 같은 입력 장치를 다시 열고, 무음이나 물리 mute만으로는 재오픈하지 않습니다.
+Windows는 마이크가 연결된 상태에서도 속성 변경 알림을 반복해서 보낼 수 있습니다. 4.5.5에서는 입력이 정상일 때 이름 같은 일반 정보의 변경과 같은 값의 반복 알림을 무시합니다. 선택한 입력의 기본 형식이나 시스템 효과 사용 여부가 실제로 바뀌거나 스트림이 중단되면 같은 장치로 복구를 시도합니다. **Voice Clarity**나 **음성 포커스**의 변화가 이 조건에 해당하는지는 드라이버에 따라 다릅니다.
 
-Windows 11의 **오디오 향상 기능**, **Voice Clarity**, **음성 포커스** 같은 입력 속성은 장치 이름을 바꾸지 않아도 Core Audio capture endpoint 속성/상태 변경을 발생시킬 수 있습니다. DirectPipe는 선택된 입력 endpoint의 속성/상태 변경 알림을 감지해 입력 손실로 표시하고, 짧게 안정화한 뒤 같은 입력 장치를 다시 엽니다.
+재연결이 반복되면 **Settings → Audit Mode**를 켜고 문제가 나타난 시각과 [로그](LOGRULE.md)를 확인하세요. 장치가 정상이어도 긴급 음소거와 **OUT** 음소거는 그대로 유지됩니다. 무음이나 마이크의 물리 음소거만으로 재연결하지 않습니다.
 
-Windows 11 input properties such as **Audio enhancements**, **Voice Clarity**, and **Voice focus** can raise Core Audio capture endpoint property/state changes without changing the device name. DirectPipe detects property/state notifications for the selected input endpoint, marks input loss, waits briefly for the endpoint to settle, then reopens the same input device.
+Windows can report many property changes while a microphone remains connected. In 4.5.5, metadata notifications and repeated values leave a healthy input running. A confirmed change to the selected input's default format or system effects setting, or a stopped stream, can trigger recovery on the same device. Drivers differ in how they report **Voice Clarity** and **Voice focus**.
 
-DirectPipe는 물리 마이크 뮤트나 정상적인 무음 상태를 복구 트리거로 사용하지 않습니다. 입력 레벨이 0인지만 보고 재시작하지 않으므로, 하드웨어 뮤트 버튼이 있는 마이크도 의도치 않게 재오픈되지 않습니다.
-
-DirectPipe does not use physical microphone mute or normal silence as a recovery trigger. It does not restart merely because the input level is zero, so microphones with a hardware mute button are not reopened unexpectedly.
+If reconnects continue, enable **Settings → Audit Mode** and note the time in the [log](LOGRULE.md). Panic and **OUT** mute remain in effect after recovery. Silence and hardware mute alone do not trigger a restart.
 
 - 입력 미터가 멈추면 잠시 기다리세요. 장치 목록 변경 알림이 들어오면 재연결 쿨다운 없이 즉시 재시도합니다.
 - 재연결 중에는 저장된 target이 돌아올 때까지 입력을 무음 처리합니다. 다른 마이크로 몰래 바꾸지 않습니다.
