@@ -39,11 +39,12 @@ HTTP/WebSocket PID와 버전을 확인한 뒤 그 프로세스만 종료합니�
 
 8765/8766 포트가 이미 사용 중이거나 후보 폴더에 설정이 있으면 이 helper는
 검사를 거부합니다. 다른 설치본을 대신 검사하거나 기존 앱을 자동 종료하지
-않습니다. 필수 플러그인·슬롯·설정·녹음 폴더 검사는 사라지면 실패하며,
-정확한 후보가 `audio_running=false`를 보고할 때 녹음 샘플 진행 검사만 건너뜁니다.
-이 경우에도 제어·파일·유한값 검사는 필수이고, 실제 녹음 오디오를 검증했다고
-보고하지 않습니다. CI의 TEMP 정렬 도우미는 Windows Actions 전용이며 로컬에서
-실행할 단계가 아닙니다.
+않습니다. 필수 플러그인·슬롯·설정·녹음 폴더가 누락되면 검사에 실패합니다.
+녹음 요청의 HTTP 202는 접수만 의미합니다. `audio_running=true`이면 녹음 시작,
+시간 증가, 새 WAV 생성과 녹음 중지를 확인합니다. `audio_running=false`이면
+녹음이 꺼진 채 시간이 그대로이고 새 WAV가 생기지 않아야 합니다. 이때만 실제
+녹음 샘플 진행 검사를 건너뜁니다. 오디오 상태가 불분명하거나 검사 도중 바뀌면
+실패합니다. CI의 TEMP 정렬 도우미는 Windows Actions 전용입니다.
 
 수행 항목:
 - App/Receiver/Stream Deck/package-lock/current release docs/versioned release body version consistency

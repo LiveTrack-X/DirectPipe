@@ -94,6 +94,60 @@ function skipped(name, reason, state) {
   skip++;
 }
 
+// A 202 acknowledges the toggle, not a successful start. Check the actual
+// stream on both sides of the request so a dropout cannot relax the test.
+async function checkRecordingCycle({
+  request = api, readState = getState, wait = sleep, verify = check, listWavs,
+} = {}) {
+  const before = await readState();
+  const running = before.audio_running;
+  verify('Recording audio_running is boolean', true, typeof running === 'boolean');
+  verify('Recording initially stopped', false, before.recording);
+  verify('Recording test starts outside panic', false, before.muted);
+  if (typeof running !== 'boolean' || before.recording !== false || before.muted !== false) return;
+
+  const files = listWavs?.();
+  const toggle = async name => verify(name, true,
+    isAcceptedResponse(await request('/recording/toggle'), 'recording_toggle'));
+  await toggle('Recording request accepted');
+  await wait(500);
+  const started = await readState();
+  verify('Stream unchanged at recording start', running, started.audio_running);
+  verify(running ? 'Recording started' : 'Recording blocked without audio', running, started.recording);
+
+  await wait(1500);
+  const during = await readState();
+  verify('Stream unchanged during recording check', running, during.audio_running);
+  verify('Recording state matches stream availability', running, during.recording);
+  verify('Recording durations are finite and nonnegative', true,
+    [started, during].every(s => Number.isFinite(s.recording_seconds) && s.recording_seconds >= 0));
+  if (running) {
+    verify('Recorded audio sample progression', true, during.recording_seconds > started.recording_seconds);
+  } else {
+    verify('Recording time unchanged without audio', true,
+      [started, during].every(s => s.recording_seconds === before.recording_seconds));
+  }
+
+  // A second toggle after a refused start would issue another start request.
+  if (during.recording === true) {
+    await toggle('Recording stop accepted');
+    await wait(500);
+  }
+  const afterStop = await readState();
+  verify('Recording stopped', false, afterStop.recording);
+  verify('Stream unchanged at recording end', running, afterStop.audio_running);
+  if (listWavs) {
+    const after = listWavs();
+    if (running) {
+      verify('New WAV created while audio is running', true,
+        after.length > files.length && after.some(name => !files.includes(name)));
+    } else {
+      verify('No WAV created without audio', JSON.stringify(files), JSON.stringify(after));
+    }
+  }
+  return during;
+}
+
 // ──────────── WebSocket minimal client ────────────
 
 class WebSocketResponseParser {
@@ -226,7 +280,7 @@ function wsConnect(port) {
   });
 }
 
-module.exports = { WebSocketResponseParser, wsConnect, isAcceptedResponse, isStateBroadcast, canSkipCheck, recordingDirectoryCandidates };
+module.exports = { WebSocketResponseParser, wsConnect, isAcceptedResponse, isStateBroadcast, canSkipCheck, recordingDirectoryCandidates, checkRecordingCycle };
 
 // ──────────── Tests ────────────
 
@@ -590,26 +644,12 @@ if (require.main === module) (async () => {
   check('Plugin param bad index rejected', 400, r.code);
 
   // ──── TEST 10: Recording ────
-  console.log('\n--- TEST 10: Recording (5 checks) ---');
-  await api('/recording/toggle');
-  await sleep(500);
-  s = await getState();
-  check('Recording started', true, s.recording);
-  await sleep(2000);
-  s = await getState();
-  check('Recording audio_running is boolean', true, typeof s.audio_running === 'boolean');
-  check('Recording sample duration is finite and nonnegative', true,
-    Number.isFinite(s.recording_seconds) && s.recording_seconds >= 0);
-  if (s.audio_running === false) {
+  console.log('\n--- TEST 10: Recording ---');
+  const recordingState = await checkRecordingCycle();
+  if (recordingState?.audio_running === false) {
     skipped('Recorded audio sample progression',
-      'exact candidate reports audio_running=false; no recorded-audio proof', s);
-  } else {
-    check('Recording duration > 0', true, s.recording_seconds > 0);
+      'exact candidate reports audio_running=false; no recorded-audio proof', recordingState);
   }
-  await api('/recording/toggle');
-  await sleep(500);
-  s = await getState();
-  check('Recording stopped', false, s.recording);
 
   // ──── TEST 11: API Error Handling ────
   console.log('\n--- TEST 11: API Error Handling (9 checks) ---');
@@ -891,8 +931,8 @@ if (require.main === module) (async () => {
   await api('/volume/input/1.0');
   await sleep(300);
 
-  // ──── TEST 26: Recording File Creation ────
-  console.log('\n--- TEST 26: Recording File (2 checks) ---');
+  // ──── TEST 26: Recording File ────
+  console.log('\n--- TEST 26: Recording File ---');
   // Isolated proof is restricted to the explicit owned directory. Profile
   // discovery and state-only fallback are available only for manual runs.
   const recDirCandidates = recordingDirectoryCandidates();
@@ -905,24 +945,12 @@ if (require.main === module) (async () => {
   if (process.env.DIRECTPIPE_TEST_CONFIG_DIR)
     check('Owned recording directory exists and is readable', true, recDir !== null);
   if (recDir) {
-    const recCountBefore = fs.readdirSync(recDir).filter(f => f.endsWith('.wav')).length;
-    await api('/recording/toggle');
-    await sleep(1500);
-    await api('/recording/toggle');
-    await sleep(500);
-    const recCountAfter = fs.readdirSync(recDir).filter(f => f.endsWith('.wav')).length;
-    check('WAV file created in ' + recDir.split('\\').pop(), true, recCountAfter > recCountBefore);
+    await checkRecordingCycle({
+      listWavs: () => fs.readdirSync(recDir).filter(name => /\.wav$/i.test(name)).sort(),
+    });
   } else if (!process.env.DIRECTPIPE_TEST_CONFIG_DIR) {
-    // Verify recording works via state even if dir unknown
-    await api('/recording/toggle');
-    await sleep(1000);
-    s = await getState();
-    check('Recording active (dir unknown)', true, s.recording);
-    await api('/recording/toggle');
-    await sleep(500);
+    await checkRecordingCycle();
   }
-  s = await getState();
-  check('Recording stopped after toggle', false, s.recording);
 
   // ──── TEST 27: Keep-Old-Until-Ready Timing ────
   console.log('\n--- TEST 27: Slot Switch Timing (2 checks) ---');

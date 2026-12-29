@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const crypto = require('node:crypto');
 const net = require('node:net');
 const { once } = require('node:events');
-const { WebSocketResponseParser, wsConnect, isAcceptedResponse, isStateBroadcast, canSkipCheck, recordingDirectoryCandidates } = require('./test_api');
+const { WebSocketResponseParser, wsConnect, isAcceptedResponse, isStateBroadcast, canSkipCheck, recordingDirectoryCandidates, checkRecordingCycle } = require('./test_api');
 
 const key = Buffer.from('owned-api-fixture').toString('base64');
 function handshake(accept = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')) {
@@ -87,6 +87,54 @@ test('isolated recording proof never falls back to owner profile directories', (
   assert.deepEqual(recordingDirectoryCandidates(isolated), []);
   assert.deepEqual(recordingDirectoryCandidates({ ...isolated, DIRECTPIPE_TEST_RECORDING_DIR: 'owned-recordings' }), ['owned-recordings']);
   assert.ok(recordingDirectoryCandidates({ APPDATA: 'manual-data', USERPROFILE: 'manual-profile' }).length > 0);
+});
+
+// Play back the same state transitions used by the isolated Windows API run.
+async function recordingFixture({
+  running, recording = running, writesWav = recording, during = running,
+  seconds = recording ? 1 : 0, firstSeconds = 0, code = 202, stopped = true,
+}) {
+  const idle = { audio_running: running, muted: false, recording: false, recording_seconds: 0 };
+  const take = { ...idle, recording, recording_seconds: seconds };
+  const states = [idle, { ...take, recording_seconds: firstSeconds },
+    { ...take, audio_running: during }, { ...idle, recording: !stopped }];
+  let toggles = 0;
+  const failures = [];
+  await checkRecordingCycle({
+    request: async path => {
+      assert.equal(path, '/recording/toggle');
+      toggles++;
+      return { code, json: () => ({ ok: true, accepted: true, action: 'recording_toggle' }) };
+    },
+    readState: async () => states.shift(),
+    wait: async () => {},
+    listWavs: () => toggles && writesWav ? ['old.wav', 'new.wav'] : ['old.wav'],
+    verify: (name, expected, actual) => { if (!Object.is(actual, expected)) failures.push(name); },
+  });
+  return { failures, toggles };
+}
+
+test('offline recording must stay off, leave WAVs alone and never toggle a second time', async () => {
+  assert.deepEqual(await recordingFixture({ running: false }), { failures: [], toggles: 1 });
+  for (const bad of [{ recording: true }, { writesWav: true }, { code: 200 }, { during: true }, { seconds: 1 }]) {
+    assert.ok((await recordingFixture({ running: false, ...bad })).failures.length > 0);
+  }
+});
+
+test('a live stream requires a real start, sample progress, a new WAV and a stop', async () => {
+  assert.deepEqual(await recordingFixture({ running: true }), { failures: [], toggles: 2 });
+  for (const bad of [
+    { recording: false }, { writesWav: false }, { seconds: 0 }, { firstSeconds: 1 },
+    { during: false }, { stopped: false },
+  ]) {
+    assert.ok((await recordingFixture({ running: true, ...bad })).failures.length > 0);
+  }
+});
+
+test('missing or untyped stream state cannot satisfy the offline recording checks', async () => {
+  for (const running of [undefined, null, 0, 'false']) {
+    assert.ok((await recordingFixture({ running, recording: false })).failures.length > 0);
+  }
 });
 
 test('real owned TCP fixture preserves handshake remainder without a later broadcast', { timeout: 3000 }, async (t) => {
