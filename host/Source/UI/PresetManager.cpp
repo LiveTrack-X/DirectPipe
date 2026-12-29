@@ -255,6 +255,8 @@ juce::String withoutPluginChain(const juce::String& json)
         return {};
 
     root->removeProperty("plugins");
+    // Publish a new panic request only after a successful graph commit.
+    root->removeProperty("muted");
     return juce::JSON::toString(parsed, false);
 }
 } // namespace
@@ -299,7 +301,7 @@ void PresetManager::setActiveSlot(int slotIndex)
 
 bool PresetManager::savePreset(const juce::File& file)
 {
-    auto json = exportToJSON();
+    auto json = exportToJSON(file == getAutoSaveFile());
     if (json.isEmpty()) return false;
 
     if (!atomicWriteFile(file, json)) {
@@ -349,7 +351,7 @@ juce::Array<juce::File> PresetManager::getAvailablePresets()
                               juce::String("*") + kPresetExtension);
 }
 
-juce::String PresetManager::exportToJSON()
+juce::String PresetManager::exportToJSON(bool includeLocalState)
 {
     auto root = std::make_unique<juce::DynamicObject>();
 
@@ -361,6 +363,8 @@ juce::String PresetManager::exportToJSON()
     root->setProperty("bufferSize", engine_.getDesiredBufferSize());
     root->setProperty("inputGain", static_cast<double>(engine_.getInputGain()));
     root->setProperty("muted", engine_.isMuted());
+    if (includeLocalState)
+        root->setProperty("inputMuted", engine_.isInputMuted());
 
     // Device type (ASIO / Windows Audio)
     const auto desiredType = engine_.getDesiredDeviceType();
@@ -580,14 +584,28 @@ juce::String PresetManager::loadPresetJSONWithBackupFallback(
     return restore(legacyBackup, "legacy backup");
 }
 
-bool PresetManager::importFromJSON(const juce::String& json, VSTChain::RecoveryPlan* recovery)
+void PresetManager::commitImportedPanic(PendingPanic pending)
 {
+    if (pending.requested)
+        engine_.setMuted(true);
+    if (engine_.isMuted() && pending.keepManualOutputMute)
+        engine_.setOutputMuted(true);
+}
+
+bool PresetManager::importFromJSON(const juce::String& json, VSTChain::RecoveryPlan* recovery,
+                                   PendingPanic* deferPanic)
+{
+    if (deferPanic) *deferPanic = {};
     auto parsed = juce::JSON::parse(json);
     if (!parsed.isObject()) return false;
 
     auto* root = parsed.getDynamicObject();
     if (!isStructurallyValidPresetRoot(root)) return false;
 
+    // During startup, the initial output block is a safety guard, not a
+    // previous user setting. Restore the saved manual state in that case.
+    const PendingPanic panic{static_cast<bool>(root->getProperty("muted")),
+                             !recovery && engine_.isOutputManuallyMuted()};
     bool ok = true;
     juce::StringArray restoreWarnings;
     auto reportRestoreFailure = [&restoreWarnings](const juce::String& message) {
@@ -697,9 +715,6 @@ bool PresetManager::importFromJSON(const juce::String& json, VSTChain::RecoveryP
     }
     if (root->hasProperty("inputGain")) {
         engine_.setInputGain(static_cast<float>((double)root->getProperty("inputGain")));
-    }
-    if (root->hasProperty("muted")) {
-        engine_.setMuted(static_cast<bool>(root->getProperty("muted")));
     }
 
     // Restore output "None" mode before device targets.
@@ -1031,6 +1046,10 @@ bool PresetManager::importFromJSON(const juce::String& json, VSTChain::RecoveryP
         onImportWarning("Some settings could not be restored: "
                         + restoreWarnings.joinIntoString("; "));
 
+    if (ok && deferPanic)
+        *deferPanic = panic;
+    else if (ok || recovery)
+        commitImportedPanic(panic);
     return ok;
 }
 
@@ -1044,7 +1063,7 @@ void PresetManager::importFromJSONTransactionalAsync(
 
     const auto parsed = juce::JSON::parse(json);
     auto* root = parsed.getDynamicObject();
-    if (!root || !isStructurallyValidPresetRoot(root)) {
+    if (transactionMute_ || !root || !isStructurallyValidPresetRoot(root)) {
         if (onComplete)
             onComplete(false);
         return;
@@ -1083,15 +1102,23 @@ void PresetManager::importFromJSONTransactionalAsync(
             return false;
     };
 
+    transactionMute_.emplace(engine_);
+    const PendingPanic panic{static_cast<bool>(root->getProperty("muted")),
+                             engine_.isOutputManuallyMuted()};
+    auto finish = [this, panic, complete = std::move(onComplete)](bool ok) {
+        if (ok)
+            commitImportedPanic(panic);
+        suppressPreload_.store(false, std::memory_order_release);
+        triggerPreload();
+        transactionMute_.reset();
+        if (complete) complete(ok);
+    };
     suppressPreload_.store(true, std::memory_order_release);
     preloadCache_.requestCancel();
 
     if (!importFromJSON(targetSettings)) {
         restorePreviousSettings();
-        suppressPreload_.store(false, std::memory_order_release);
-        triggerPreload();
-        if (onComplete)
-            onComplete(false);
+        finish(false);
         return;
     }
 
@@ -1104,10 +1131,7 @@ void PresetManager::importFromJSONTransactionalAsync(
                     "[PRESET] External-state rollback incomplete after commit failure");
             restorePreviousSettings();
         }
-        suppressPreload_.store(false, std::memory_order_release);
-        triggerPreload();
-        if (onComplete)
-            onComplete(externalCommitted);
+        finish(externalCommitted);
         return;
     }
 
@@ -1120,17 +1144,10 @@ void PresetManager::importFromJSONTransactionalAsync(
          beforeChainCommit = std::move(beforeChainCommit),
          rollbackExternalState = std::move(rollbackExternalState),
          restorePreviousSettings,
-         onComplete = std::move(onComplete), aliveFlag](
+         finish = std::move(finish), aliveFlag](
              std::vector<VSTChain::PreloadedPlugin> prepared, bool ready) mutable {
             if (!aliveFlag->load(std::memory_order_acquire))
                 return;
-
-            const auto finish = [this, &onComplete](bool ok) {
-                suppressPreload_.store(false, std::memory_order_release);
-                triggerPreload();
-                if (onComplete)
-                    onComplete(ok);
-            };
 
             if (!ready) {
                 restorePreviousSettings();
@@ -1733,21 +1750,12 @@ bool PresetManager::saveSlot(int slotIndex)
 {
     if (slotIndex < 0 || slotIndex >= kNumSlots) return false;
 
-    // If all plugins were removed, delete the slot file to reflect empty state
+    // Saving an empty live graph is not a request to erase a user's slot
+    // or its last good copies. Only explicit slot deletion clears the family.
     if (engine_.getVSTChain().getPluginCount() == 0) {
-        const bool hadSlot = slotFileFamilyExists(slotIndex);
-        if (hadSlot) {
-            if (!deleteSlotFileFamily(slotIndex)) {
-                juce::Logger::writeToLog("[PRESET] Failed to clear empty slot "
-                    + juce::String::charToString(slotLabel(slotIndex)));
-                return false;
-            }
-            preloadCache_.invalidateSlot(slotIndex);
-            slotOccupiedCache_[static_cast<size_t>(slotIndex)] = false;
-            slotNames_[static_cast<size_t>(slotIndex)] = {};
-            juce::Logger::writeToLog("[PRESET] Cleared empty slot " + juce::String::charToString(slotLabel(slotIndex)));
-        }
-        return true;  // empty-chain clear is a successful operation
+        if (activeSlot_ == slotIndex && slotFileFamilyExists(slotIndex))
+            setActiveSlotInternal(-1, "preserve occupied slot on empty graph");
+        return true;
     }
 
     auto file = getSlotFile(slotIndex);
@@ -2315,26 +2323,18 @@ bool PresetManager::importSlotFromFile(int slotIndex, const juce::File& srcFile)
     }
 
     const auto json = srcFile.loadFileAsString();
-    auto parsed = juce::JSON::parse(json);
-    if (!parsed.isObject())
+    if (!isChainJSONStructurallyValid(json))
         return false;
-
-    auto* root = parsed.getDynamicObject();
-    if (!root || !root->hasProperty("plugins"))
-        return false;
-    auto* pluginsArray = root->getProperty("plugins").getArray();
-    if (!pluginsArray
-        || parseTargetPlugins(pluginsArray).size()
-            != static_cast<size_t>(pluginsArray->size()))
-        return false;
+    const auto parsed = juce::JSON::parse(json);
+    const auto* root = parsed.getDynamicObject();
 
     auto dstFile = getSlotFile(slotIndex);
-    if (!atomicWriteFile(dstFile, json))
+    if (!atomicWriteFile(dstFile, json, isChainJSONStructurallyValid))
         return false;
 
     preloadCache_.invalidateSlot(slotIndex);
 
-    deleteSlotBackupFiles(slotIndex);
+    // Keep the previous readable copy for recovery.
     slotOccupiedCache_[static_cast<size_t>(slotIndex)] = true;
     if (root->hasProperty("name"))
         slotNames_[static_cast<size_t>(slotIndex)] = root->getProperty("name").toString();
@@ -2358,11 +2358,7 @@ void PresetManager::importSlotFromFileAsync(
     }
 
     const auto json = srcFile.loadFileAsString();
-    auto parsed = juce::JSON::parse(json);
-    auto* root = parsed.getDynamicObject();
-    auto* plugins = root ? root->getProperty("plugins").getArray() : nullptr;
-    if (!parsed.isObject() || !root || !plugins
-        || parseTargetPlugins(plugins).size() != static_cast<size_t>(plugins->size())) {
+    if (!isChainJSONStructurallyValid(json)) {
         if (onComplete)
             onComplete(false);
         return;
@@ -2472,7 +2468,7 @@ void PresetManager::applyActiveSlotTransactionAsync(
 
             const bool diskCommitted = deleteDestination
                 ? deleteSlotFileFamily(slotIndex)
-                : atomicWriteFile(getSlotFile(slotIndex), json);
+                : atomicWriteFile(getSlotFile(slotIndex), json, isChainJSONStructurallyValid);
             if (!diskCommitted) {
                 if (!restoreSlotFileFamily(fileSnapshots))
                     Log::warn("PRESET", "Active slot disk rollback was incomplete after commit failure");

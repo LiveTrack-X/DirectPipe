@@ -33,7 +33,7 @@ void render(BuiltinNoiseRemovalDSP& processor, int samples, float left = 0.02f, 
 void finishCapture(BuiltinNoiseRemovalDSP& processor)
 {
     processor.finishLearning();
-    render(processor, 1); // The command commits at the next audio block boundary.
+    render(processor, 1); // The renderer picks up the committed profile on its next block.
 }
 
 juce::var stateOf(BuiltinNoiseRemovalDSP& processor)
@@ -207,6 +207,32 @@ TEST(BuiltinNoiseRemovalDSPTest, SpectrumReadersStayCoherentWhileRendering)
     EXPECT_EQ(processor.getLatencySamples(), 256);
 }
 
+TEST(BuiltinNoiseRemovalDSPTest, FinishWithoutAnotherCallbackIsFinalAndImmediatelySerializable)
+{
+    BuiltinNoiseRemovalDSP dsp;
+    dsp.prepareToPlay(48000, 128);
+    dsp.startLearning();
+    render(dsp, 4096);
+    EXPECT_FALSE(stateOf(dsp).hasProperty("profile"));
+    // No more callbacks are guaranteed after bypass, device stop or save.
+    dsp.finishLearning();
+    EXPECT_FALSE(dsp.isFinishing());
+    EXPECT_FALSE(dsp.isLearning());
+    ASSERT_TRUE(dsp.hasLearnedProfile());
+    const auto saved = profileText(dsp);
+    EXPECT_TRUE(stateOf(dsp).hasProperty("profile"));
+    dsp.discardLearning();
+    dsp.setMode(BuiltinNoiseRemovalDSP::Mode::Realtime);
+    dsp.setMode(BuiltinNoiseRemovalDSP::Mode::Learn);
+    EXPECT_EQ(saved, profileText(dsp));
+    dsp.startLearning();
+    dsp.finishLearning();
+    EXPECT_TRUE(dsp.captureRejected());
+    EXPECT_EQ(saved, profileText(dsp));
+    render(dsp, 128);
+    EXPECT_EQ(saved, profileText(dsp));
+}
+
 TEST(BuiltinNoiseRemovalDSPTest, UserEndsLearningWithoutTimeoutAndExcludesAudioOutsideCapture)
 {
     BuiltinNoiseRemovalDSP processor;
@@ -221,7 +247,8 @@ TEST(BuiltinNoiseRemovalDSPTest, UserEndsLearningWithoutTimeoutAndExcludesAudioO
     EXPECT_FALSE(stateOf(processor).hasProperty("profile"));
     EXPECT_NEAR(processor.getLearnSeconds(), 60.0 + 315.0 / 8000, 1.0e-9);
     processor.finishLearning();
-    EXPECT_TRUE(processor.isFinishing());
+    EXPECT_FALSE(processor.isFinishing());
+    EXPECT_TRUE(stateOf(processor).hasProperty("profile"));
     render(processor, 500, 100.0f, 100.0f);
     EXPECT_FALSE(processor.isLearning());
     EXPECT_TRUE(processor.hasLearnedProfile());

@@ -104,8 +104,8 @@ class DirectPipeClient extends EventEmitter {
         /** @type {boolean} Whether the client is currently connected */
         this._connected = false;
 
-        /** @type {Array<object>} Queue of messages to send once connected */
-        this._pendingMessages = [];
+        // No control may outlive the connection or use a previous host's state.
+        this._hasHostState = false;
     }
 
     /**
@@ -130,6 +130,7 @@ class DirectPipeClient extends EventEmitter {
      */
     disconnect() {
         this._intentionalClose = true;
+        this._hasHostState = false;
         this._stopReconnectTimer();
         this._stopPingTimer();
 
@@ -147,33 +148,21 @@ class DirectPipeClient extends EventEmitter {
     /**
      * Send a JSON message to the DirectPipe host.
      *
-     * While disconnected, retain the latest 50 messages for the next connection.
+     * Disconnected input requests a reconnect but expires immediately.
      *
      * @param {object} message - The message object to send.
-     * @returns {boolean} true if sent immediately, false if queued or the input is invalid.
+     * @returns {boolean} true if sent immediately, false if unavailable or invalid.
      */
     send(message) {
         if (!message || typeof message !== "object") {
             return false;
         }
 
-        const json = JSON.stringify(message);
+        if (!this.ensureConnected()) return false;
+        if (message.type === "action" && !this._hasHostState) return false;
 
-        if (this._ws && this._ws.readyState === WebSocket.OPEN) {
-            this._ws.send(json);
-            return true;
-        }
-
-        // Queue message for when connection is restored (cap at 50 to prevent memory growth)
-        this._pendingMessages.push(json);
-        if (this._pendingMessages.length > 50) {
-            this._pendingMessages.shift(); // drop oldest
-        }
-
-        // User interaction while disconnected — try to reconnect immediately
-        this.reconnectNow();
-
-        return false;
+        this._ws.send(JSON.stringify(message));
+        return true;
     }
 
     /**
@@ -183,7 +172,7 @@ class DirectPipeClient extends EventEmitter {
      *
      * @param {string} action - The action name (e.g., "plugin_bypass", "panic_mute").
      * @param {object} [params={}] - Action parameters.
-     * @returns {boolean} true if sent immediately, false if queued.
+     * @returns {boolean} true if sent immediately, false if unavailable.
      */
     sendAction(action, params = {}) {
         return this.send({
@@ -191,6 +180,13 @@ class DirectPipeClient extends EventEmitter {
             action: action,
             params: params,
         });
+    }
+
+    /** Request an immediate retry for a gesture without retaining it. */
+    ensureConnected() {
+        if (this.isConnected()) return true;
+        if (!this._intentionalClose) this.reconnectNow();
+        return false;
     }
 
     /**
@@ -249,6 +245,7 @@ class DirectPipeClient extends EventEmitter {
      * @private
      */
     _createConnection() {
+        this._hasHostState = false;
         this._stopReconnectTimer();
 
         let socket;
@@ -272,16 +269,13 @@ class DirectPipeClient extends EventEmitter {
             console.log(`[DirectPipeClient] Connected to ${this.url}`);
             this.emit("connected");
 
-            // Flush pending messages
-            this._flushPendingMessages();
-
             // Start keepalive pings
             this._startPingTimer();
         });
 
         socket.on("message", (data) => {
             if (this._ws !== socket) return;
-            this._handleMessage(data);
+            this._handleMessage(data, socket);
         });
 
         socket.on("close", (code, reason) => {
@@ -324,9 +318,10 @@ class DirectPipeClient extends EventEmitter {
     /**
      * Handle an incoming WebSocket message.
      * @param {Buffer|string} data - Raw WebSocket message data.
+     * @param {WebSocket} socket - Originating connection.
      * @private
      */
-    _handleMessage(data) {
+    _handleMessage(data, socket) {
         let parsed;
         try {
             parsed = JSON.parse(data.toString());
@@ -339,23 +334,10 @@ class DirectPipeClient extends EventEmitter {
         this.emit("message", parsed);
 
         // Route by message type
-        if (parsed.type === "state" && parsed.data) {
+        if (socket === this._ws && parsed?.type === "state" && parsed.data
+            && typeof parsed.data === "object" && !Array.isArray(parsed.data)) {
+            this._hasHostState = true;
             this.emit("state", parsed);
-        }
-    }
-
-    /**
-     * Send messages queued while disconnected.
-     * @private
-     */
-    _flushPendingMessages() {
-        if (this._pendingMessages.length === 0) return;
-
-        const pending = this._pendingMessages.splice(0);
-        for (const json of pending) {
-            if (this._ws && this._ws.readyState === WebSocket.OPEN) {
-                this._ws.send(json);
-            }
         }
     }
 

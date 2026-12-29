@@ -44,9 +44,8 @@ static uint32_t quickControlHash(const AppState& s)
 {
     uint32_t h = 0;
     auto hashFloat = [&](float v) {
-        // Quantize stable control floats enough to suppress tiny rounding noise.
-        auto q = static_cast<int32_t>(std::lround(v * 20.0f));
-        h = h * 31u + static_cast<uint32_t>(q);
+        // Even a single 1% fader step must send the final value.
+        h = h * 31u + static_cast<uint32_t>(std::hash<float>{}(v));
     };
     hashFloat(s.inputGain);
     hashFloat(s.monitorVolume);
@@ -98,7 +97,9 @@ static uint32_t quickTelemetryHash(const AppState& s)
     };
     hashBucket(s.latencyMs, 0.1f);
     hashBucket(s.monitorLatencyMs, 0.1f);
-    hashBucket(s.inputLevelDb, 1.0f);
+    // The legacy level_db field carries linear RMS. Keep the exact latest
+    // level (including zero) while rate-limiting telemetry below.
+    h = h * 31u + static_cast<uint32_t>(std::hash<float>{}(s.inputLevelDb));
     hashBucket(s.cpuPercent, 1.0f);
     hashBucket(s.limiterGainReduction, 0.5f);
     h = h * 31u + static_cast<uint32_t>(s.recordingSeconds);

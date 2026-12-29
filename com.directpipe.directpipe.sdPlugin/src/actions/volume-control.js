@@ -66,7 +66,11 @@ class VolumeControlAction extends SingletonAction {
             const step = (settings.step || 5) / 100;
             const delta = mode === "volume_up" ? step : -step;
             const state = getCurrentState();
-            const current = state?.data?.volumes?.[target] ?? 1.0;
+            const current = state?.data?.volumes?.[target];
+            if (!dpClient.ensureConnected() || !Number.isFinite(current)) {
+                ev.action.showAlert?.();
+                return;
+            }
             const max = TARGET_MAX[target] || 1.0;
             const newValue = Math.max(0, Math.min(max, current + delta));
             dpClient.sendAction("set_volume", { target, value: newValue });
@@ -92,8 +96,12 @@ class VolumeControlAction extends SingletonAction {
         const delta = ticks * 0.05;
 
         const state = getCurrentState();
-        const volumes = state?.data?.volumes;
-        const current = volumes?.[target] ?? 1.0;
+        const current = state?.data?.volumes?.[target];
+        // An early turn must not outlive the first state via the throttle.
+        if (!dpClient.ensureConnected() || !Number.isFinite(current)) {
+            ev.action.showAlert?.();
+            return;
+        }
         const max = TARGET_MAX[target] || 1.0;
         const newValue = Math.max(0, Math.min(max, current + delta));
 

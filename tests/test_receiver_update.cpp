@@ -224,9 +224,11 @@ bool makeOlderFixture(const juce::File& file, const juce::String& original, cons
 
 class ReceiverTransactionTest : public ::testing::Test {
 protected:
-    void SetUp() override {
+    void SetUp() override { prepareFiles("DP O'Brien %$& "); }
+    void prepareFiles(const juce::String& prefix)
+    {
         root = juce::File::getSpecialLocation(juce::File::tempDirectory)
-            .getChildFile("DP O'Brien %$& " + juce::Uuid().toString());
+            .getChildFile(prefix + juce::Uuid().toString());
         ASSERT_TRUE(root.createDirectory());
         const juce::File vst2(DIRECTPIPE_TEST_RECEIVER_VST2_PATH), vst3(DIRECTPIPE_TEST_RECEIVER_VST3_PATH), host(DIRECTPIPE_TEST_HOST_PATH);
         ASSERT_TRUE(vst2.existsAsFile()) << vst2.getFullPathName();
@@ -407,7 +409,9 @@ class PairedStartupScriptTest : public ReceiverTransactionTest {
 protected:
     void SetUp() override
     {
-        ReceiverTransactionTest::SetUp();
+        // Use a real private download path without adding another nested
+        // UUID directory to the path-length checks for the VST3 module.
+        prepareFiles("DirectPipe-update-");
         ASSERT_FALSE(HasFatalFailure());
         const juce::File probe(DIRECTPIPE_TEST_STARTUP_PROBE_PATH);
         ASSERT_TRUE(probe.copyFileTo(package.getChildFile("DirectPipe.exe")));
@@ -415,6 +419,7 @@ protected:
         // app. Both old and new host identities are this no-audio stand-in.
         ASSERT_TRUE(probe.copyFileTo(juce::File(spec.currentExePath)));
         ASSERT_TRUE(makeOlderFixture(juce::File(spec.currentExePath), version, older));
+        spec.downloadedFilePath = root.getChildFile("DirectPipe_update.zip").getFullPathName();
         makeArchive(); ASSERT_FALSE(HasFatalFailure());
         spec.skipHostUpdate = false; spec.relaunchHostAfterUpdate = true;
         spec.requireStartupAck = true; spec.showInteractiveErrors = false;
@@ -463,6 +468,8 @@ TEST_F(PairedStartupScriptTest, ActualDesktopLaunchAcknowledgementCleansHostReco
     ASSERT_TRUE(execution.started && execution.finished) << execution.output;
     EXPECT_EQ(0, execution.exitCode) << execution.output;
     EXPECT_TRUE(static_cast<bool>(result()["startupReady"]));
+    EXPECT_TRUE(static_cast<bool>(result()["downloadCleanupSucceeded"]));
+    EXPECT_FALSE(juce::File(spec.downloadedFilePath).exists());
     EXPECT_TRUE(static_cast<bool>(result()["filesCommitted"]));
     EXPECT_EQ(spec.startupAttemptId, result()["startupAttemptId"].toString());
     EXPECT_EQ(newHostHash, juce::SHA256(juce::File(spec.currentExePath)).toHexString());
@@ -482,6 +489,7 @@ TEST_F(PairedStartupScriptTest, MissingAcknowledgementKeepsCommittedPairAndHostR
     EXPECT_FALSE(static_cast<bool>(result()["success"]));
     EXPECT_TRUE(static_cast<bool>(result()["filesCommitted"]));
     EXPECT_FALSE(static_cast<bool>(result()["startupReady"]));
+    EXPECT_EQ(spec.expectedPackageSha256, juce::SHA256(juce::File(spec.downloadedFilePath)).toHexString());
     EXPECT_EQ(juce::String("startup-wait"), result()["stage"].toString());
     EXPECT_EQ(newHostHash, juce::SHA256(juce::File(spec.currentExePath)).toHexString());
     EXPECT_EQ(oldHostHash, juce::SHA256(juce::File(spec.backupExePath)).toHexString());

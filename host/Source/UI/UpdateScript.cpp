@@ -57,6 +57,24 @@ juce::String desktopHostRelaunchCommand(const juce::String& executable,
         + ",'open',1)";
 }
 
+// Only the private, checksummed package allocated by UpdateChecker is
+// disposable. A caller-provided archive or a different install is never swept.
+juce::String privateDownloadPath(const WindowsUpdateInstallSpec& spec)
+{
+    if (spec.expectedPackageSha256.length() != 64
+        || !spec.expectedPackageSha256.containsOnly("0123456789abcdefABCDEF")
+        || !juce::File::isAbsolutePath(spec.downloadedFilePath)) return {};
+    const juce::File package(spec.downloadedFilePath);
+    const auto folder = package.getParentDirectory().getFileName();
+    const auto suffix = folder.fromFirstOccurrenceOf("DirectPipe-update-", false, false);
+    if (!folder.startsWith("DirectPipe-update-") || suffix.length() != 32
+        || !suffix.containsOnly("0123456789abcdef")
+        || !package.isAChildOf(juce::File::getSpecialLocation(juce::File::tempDirectory))
+        || package.getFileName() != (spec.isZip ? "DirectPipe_update.zip" : "DirectPipe_update.exe")
+        || (!spec.skipHostUpdate && package == juce::File(spec.currentExePath))) return {};
+    return package.getFullPathName();
+}
+
 // Shared only by the two existing Windows host update paths. This is startup
 // evidence at one point in time; it does not inspect audio or long-term health.
 juce::String startupAcknowledgementFunctions()
@@ -130,6 +148,30 @@ function Wait-VerifiedHostStartup($plan, $result) {
     }
     throw 'Timed out waiting for verified DirectPipe startup. The new files are committed; keep the retained recovery files and check the update log.'
 }
+function Remove-CompletedDownload($plan, $result) {
+    if (-not $plan.temporaryDownload -or -not $result.success -or -not $result.filesCommitted) { return }
+    if ($plan.requireStartupAck -and (-not $result.startupReady -or -not $result.backupCleanupSucceeded)) { return }
+    $result.downloadCleanupSucceeded = $false
+    try {
+        $path = $plan.temporaryDownload
+        $item = $path
+        while ($item) {
+            if (([IO.File]::GetAttributes($item) -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                throw 'The temporary download path contains a link'
+            }
+            $item = [IO.Path]::GetDirectoryName($item)
+        }
+        if ((Get-StartupDigest $path) -ine $plan.expectedPackageSha256) {
+            throw 'The temporary download changed after installation'
+        }
+        [IO.File]::Delete($path)
+        $result.downloadCleanupSucceeded = $true
+    } catch {
+        # Cleanup is best effort. A healthy candidate stays installed.
+        $result.downloadCleanupError = $_.Exception.Message
+        Write-Warning ('DirectPipe kept the temporary download. ' + $result.downloadCleanupError)
+    }
+}
 function Remove-VerifiedHostBackups($result, [string]$backup, [string]$prior) {
     $result.stage = 'startup-cleanup'
     # Validate every identity before deleting any member of this attempt.
@@ -148,7 +190,10 @@ juce::String startupPlanJson(const WindowsUpdateInstallSpec& spec)
 {
     auto plan = std::make_unique<juce::DynamicObject>();
     plan->setProperty("currentExePath", spec.currentExePath);
+    plan->setProperty("temporaryDownload", privateDownloadPath(spec));
     plan->setProperty("backupExePath", spec.backupExePath);
+    plan->setProperty("requireStartupAck", spec.requireStartupAck);
+    plan->setProperty("expectedPackageSha256", spec.expectedPackageSha256);
     plan->setProperty("previousBackupExePath", spec.previousBackupExePath.isNotEmpty()
         ? spec.previousBackupExePath : spec.backupExePath + ".previous");
     plan->setProperty("expectedVersion", spec.expectedVersion);
@@ -186,6 +231,7 @@ try {
     $result.stage = 'complete'
     if ($plan.updatedFlagPath) { [IO.File]::WriteAllText($plan.updatedFlagPath, $plan.expectedVersion, [Text.Encoding]::UTF8) }
     $result.success = $true; $result.inProgress = $false; $result.error = ''; $result.relaunchError = ''; $result.nextCheck = ''
+    Remove-CompletedDownload $plan $result
 } catch {
     $result.success = $false; $result.inProgress = $false
     $result.error = $_.Exception.Message
@@ -388,21 +434,17 @@ juce::String buildWindowsUpdateInstallScript(const WindowsUpdateInstallSpec& spe
         // preflight cleanup. Production callers use a private fresh work folder.
         script << "if exist \"" << paths.updateDirPath << "\" goto update_install_failed\r\n"
                << "if exist \"" << paths.stagedExePath << "\" goto update_install_failed\r\n";
-        // Use the Windows .NET Framework overload directly. The parent shell's
-        // PSModulePath can select an Archive module built for a newer runtime.
+        // Host-only installation needs just one file. Select it from the ZIP
+        // and extract directly to our fixed, fresh stage path. Never use an
+        // archive entry as a destination or create an expanded package tree.
         script << powerShellCommand("$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; "
-            "[IO.Compression.ZipFile]::ExtractToDirectory("
-            + batchPowerShellLiteral(spec.downloadedFilePath) + ","
-            + batchPowerShellLiteral(spec.updateDirPath) + ")");
-        script << "if errorlevel 1 goto update_install_failed\r\n";
-        stage("select", "The archive must contain exactly one DirectPipe.exe.");
-        script << powerShellCommand("$ErrorActionPreference='Stop'; $candidates=@(Get-ChildItem -LiteralPath '"
-            + escapePowerShellQuote(paths.updateDirPath) + "' -Recurse -File -Filter 'DirectPipe.exe'); "
+            "$zip=[IO.Compression.ZipFile]::OpenRead(" + batchPowerShellLiteral(spec.downloadedFilePath)
+            + "); try { $candidates=@($zip.Entries | Where-Object { $_.Name -ieq 'DirectPipe.exe' }); "
               "if($candidates.Count -ne 1){throw ('Expected exactly one DirectPipe.exe in update archive; found '+$candidates.Count)}; "
-              "$null=[IO.Directory]::CreateDirectory('"
-            + escapePowerShellQuote(escapeBatchPercent(juce::File(spec.stagedExePath).getParentDirectory().getFullPathName()))
-            + "'); Copy-Item -LiteralPath $candidates[0].FullName -Destination '"
-            + escapePowerShellQuote(paths.stagedExePath) + "' -Force");
+              "$stage=" + batchPowerShellLiteral(spec.stagedExePath)
+            + "; $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($stage)); "
+              "[IO.Compression.ZipFileExtensions]::ExtractToFile($candidates[0],$stage) "
+              "} finally { $zip.Dispose() }");
         script << "if errorlevel 1 goto update_install_failed\r\n";
         installSource = paths.stagedExePath;
     } else if (juce::File(spec.downloadedFilePath).getParentDirectory()
@@ -448,8 +490,7 @@ juce::String buildWindowsUpdateInstallScript(const WindowsUpdateInstallSpec& spe
     if (!spec.requireStartupAck)
         script << "if \"%DP_PRIOR_ROTATED%\"==\"1\" del /f /q \"" << priorPath << "\"\r\n";
     if (paths.isZip && !spec.requireStartupAck)
-        script << "rd /s /q \"" << paths.updateDirPath << "\"\r\n"
-               << "del /f /q \"" << paths.downloadedFilePath << "\"\r\n";
+        script << "del /f /q \"" << paths.downloadedFilePath << "\"\r\n";
     script << "goto update_install_complete\r\n:update_install_rollback\r\n"
               "echo [update] rollback\r\n"
               "if \"%DP_REPLACEMENT_INSTALLED%\"==\"0\" goto update_restore_current\r\n";
@@ -703,6 +744,7 @@ juce::String buildWindowsCompanionInstallPowerShell(const WindowsUpdateInstallSp
 
     auto plan = std::make_unique<juce::DynamicObject>();
     plan->setProperty("currentExePath", spec.currentExePath);
+    plan->setProperty("temporaryDownload", privateDownloadPath(spec));
     plan->setProperty("downloadedFilePath", spec.downloadedFilePath);
     plan->setProperty("backupExePath", spec.backupExePath);
     plan->setProperty("expectedVersion", version);
@@ -1276,6 +1318,7 @@ public static class DirectPipeReceiverLocks {
         if ($result.success) { try { Remove-OwnedStage $entry.priorBackup } catch {} }
     }
     if ($work) { try { Remove-OwnedStage $work } catch {} }
+    if (-not $plan.pathPreflightOnly) { Remove-CompletedDownload $plan $result }
     try {
         $null = Assert-LiteralPath $plan.resultFilePath $false
         $temporaryResult = $plan.resultFilePath + '.tmp'

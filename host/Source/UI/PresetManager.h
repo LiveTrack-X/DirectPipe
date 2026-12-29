@@ -24,6 +24,7 @@
 
 #include <JuceHeader.h>
 #include <array>
+#include <optional>
 #include "../Audio/AudioEngine.h"
 #include "../Audio/PluginPreloadCache.h"
 
@@ -96,12 +97,18 @@ public:
     /**
      * @brief Export current settings as JSON string.
      */
-    juce::String exportToJSON();
+    juce::String exportToJSON(bool includeLocalState = false);
 
-    /**
-     * @brief Import settings from JSON string.
-     */
-    bool importFromJSON(const juce::String& json, VSTChain::RecoveryPlan* recovery = nullptr);
+    /** Imports spanning several files must wait for the last successful write
+        before latching a new emergency stop. Only the user may release one. */
+    struct PendingPanic {
+        bool requested = false;
+        bool keepManualOutputMute = false;
+    };
+    void commitImportedPanic(PendingPanic pending);
+
+    bool importFromJSON(const juce::String& json, VSTChain::RecoveryPlan* recovery = nullptr,
+                        PendingPanic* deferPanic = nullptr);
 
     /** Load an interactive preset without replacing the live chain until every
      *  target processor is ready. */
@@ -343,6 +350,8 @@ private:
     static void applyFastPath(const std::vector<TargetPlugin>& targets, VSTChain& chain);
 
     AudioEngine& engine_;
+    // Member ownership releases the guard even when an async callback is abandoned.
+    std::optional<AudioEngine::ScopedSettingsMute> transactionMute_;
     bool temporaryChain_ = false;
     int activeSlot_ = -1;
     void setActiveSlotInternal(int slotIndex, const char* reason);

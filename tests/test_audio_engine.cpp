@@ -947,6 +947,43 @@ TEST_F(AudioEngineTest, ReapplyingSelectedOutputDoesNotClearManualMute) {
     EXPECT_TRUE(engine_->isOutputMuted());
 }
 
+TEST_F(AudioEngineTest, CallbackDropsAudioRenderedAcrossRestoreOrPanic) {
+    // Run the callback synchronously with a probe so both interleavings
+    // are deterministic and do not require sleeps or live audio devices.
+    class DuringRender final : public StereoFromMonoProbe {
+    public:
+        explicit DuringRender(AudioEngine& engine) : engine_(engine) {}
+        void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override {
+            if (restore) {
+                const AudioEngine::ScopedSettingsMute guard(engine_);
+            }
+            if (panic) engine_.setMuted(true);
+        }
+        AudioEngine& engine_;
+        bool restore = false, panic = false;
+    };
+
+    prepareInputCaptureTest();
+    VSTChain::PreloadedPlugin entry;
+    auto processor = std::make_unique<DuringRender>(*engine_);
+    auto* probe = processor.get();
+    entry.request.name = "DuringRender";
+    entry.instance = std::move(processor);
+    std::vector<VSTChain::PreloadedPlugin> entries;
+    entries.push_back(std::move(entry));
+    ASSERT_TRUE(engine_->getVSTChain().replaceChainWithPreloaded(std::move(entries), nullptr));
+    const std::vector<float> signal(128, 0.25f), silence(128, 0.0f);
+    const float* inputs[] = {signal.data(), signal.data()};
+    expectCapturedStereo(inputs, 2, signal, signal);
+    probe->restore = true;
+    expectCapturedStereo(inputs, 2, silence, silence);
+    probe->restore = false;
+    expectCapturedStereo(inputs, 2, signal, signal);
+    probe->panic = true;
+    expectCapturedStereo(inputs, 2, silence, silence);
+    EXPECT_TRUE(engine_->isMuted());
+}
+
 TEST_F(AudioEngineTest, SettingsRestoreSilencesBothOutputsUntilCommit) {
     prepareInputCaptureTest();
     const std::vector<float> signal(128, 0.25f), silence(128, 0.0f);

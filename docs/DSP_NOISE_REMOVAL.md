@@ -1,4 +1,4 @@
-# NoiseRemover (DSP) in 4.5.5
+# NoiseRemover (DSP) in 4.5.6
 
 Choose **Add Plugin → Built-in → NoiseRemover (DSP)**. New instances start in
 **Auto**. Previously saved processors keep their mode, noise estimate from Learn
@@ -20,7 +20,10 @@ Earlier builds through 4.5.4 used the name Realtime and a fixed two-second Learn
   window before Finish discards the unfinished capture. The previous completed
   result survives. Switching back to Learn uses it again. You can expand or
   collapse the controls during capture.
-- The next audio callback applies Finish before analyzing new samples. Digital
+- **Finish Learning** makes the last complete estimate immediately available
+  to Save, even if audio callbacks have paused. After 750 ms without new
+  samples the editor shows **Waiting for audio**. Check the input and bypass
+  state. You can still finish using the audio captured so far. Digital
   silence, invalid input or an interval without a complete FFT frame cannot
   replace a usable result. Start again after checking the input. A compatible
   result requires the same sample rate and FFT size. During learning or without
@@ -118,7 +121,7 @@ keep control serialization separate from mutable rendering state.
 The original isolated 256/512 comparison remains a historical prototype checkpoint
 in `../experiments/low_latency_nr/README.md`; its waveform/timing figures do not
 prove the extended processor's product or live readiness. See the
-[4.5.5 local results](RELEASE_4_5_5.md) for current processor, editor, graph,
+[4.5.6 verification](RELEASE_4_5_6.md) for current processor, editor, graph,
 preset and exact-delay checks.
 
 ## Prior 4.5.2 implementation evidence and limits

@@ -72,6 +72,7 @@ public:
     std::function<void(const juce::File&)> onRecordingStopped;
 
 private:
+    void engagePanicMute();
     void doPanicMute(bool mute);
 
     AudioEngine& engine_;

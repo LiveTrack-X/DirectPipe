@@ -645,6 +645,27 @@ protected:
             directpipe::test_detail::retainStartupFixtureDiagnostics(testDir_, spec, lastInstallerOutput);
         UpdateScriptTest::TearDown();
     }
+    void usePrivateZip()
+    {
+        const auto work = testDir_.getChildFile("DirectPipe-update-" + juce::Uuid().toString());
+        ASSERT_TRUE(work.createDirectory());
+        const auto archive = work.getChildFile("DirectPipe_update.zip");
+        const auto probe = juce::File(spec.downloadedFilePath);
+        {
+            juce::ZipFile::Builder builder;
+            builder.addFile(probe, 5, "bundle/DirectPipe.exe");
+            builder.addFile(probe, 5, "bundle/unused.dll");
+            juce::FileOutputStream output(archive);
+            ASSERT_TRUE(output.openedOk());
+            ASSERT_TRUE(builder.writeToStream(output, nullptr));
+            output.flush();
+        }
+        spec.downloadedFilePath = windowsPath(archive);
+        spec.expectedPackageSha256 = juce::SHA256(archive).toHexString();
+        spec.updateDirPath = windowsPath(work.getChildFile("expanded"));
+        spec.isZip = true;
+    }
+
     ScriptRunResult run(const juce::String& mode)
     {
         EXPECT_TRUE(writeStartupProbeConfiguration(juce::File(spec.currentExePath), spec.startupAckFilePath,
@@ -723,6 +744,52 @@ TEST_F(UpdateStartupScriptTest, ActualDesktopLaunchAcknowledgementRemovesOnlyMan
     EXPECT_FALSE(juce::File(spec.previousBackupExePath).exists());
     EXPECT_EQ(juce::String("manual backup stays"), manual.loadFileAsString());
     EXPECT_EQ(candidateHash, juce::SHA256(juce::File(spec.currentExePath)).toHexString());
+}
+
+TEST_F(UpdateStartupScriptTest, VerifiedStartupRemovesOnlyItsPrivateDownloadAndDoesNotExpandUnusedFiles)
+{
+    ASSERT_NO_FATAL_FAILURE(usePrivateZip());
+    const juce::File archive(spec.downloadedFilePath);
+    const auto other = archive.getSiblingFile("user notes.txt");
+    ASSERT_TRUE(other.replaceWithText("keep me"));
+    OwnedStartupProbeObservation observation(juce::File(spec.currentExePath));
+    const auto execution = run("ready");
+    ASSERT_TRUE(execution.started && execution.finished) << execution.output;
+    ASSERT_EQ(0, execution.exitCode) << execution.output;
+    const auto receipt = juce::JSON::parse(juce::File(spec.resultFilePath));
+    EXPECT_TRUE(static_cast<bool>(receipt["startupReady"]));
+    EXPECT_TRUE(static_cast<bool>(receipt["backupCleanupSucceeded"]));
+    EXPECT_TRUE(static_cast<bool>(receipt["downloadCleanupSucceeded"]));
+    EXPECT_FALSE(archive.exists());
+    EXPECT_FALSE(juce::File(spec.updateDirPath).exists());
+    EXPECT_EQ(juce::String("keep me"), other.loadFileAsString());
+    EXPECT_EQ(candidateHash, juce::SHA256(juce::File(spec.currentExePath)).toHexString());
+}
+
+TEST_F(UpdateStartupScriptTest, MissingStartupRetainsPrivateZip)
+{
+    ASSERT_NO_FATAL_FAILURE(usePrivateZip());
+    ASSERT_NO_FATAL_FAILURE(expectStartupFailure("no-ack"));
+    EXPECT_EQ(spec.expectedPackageSha256, juce::SHA256(juce::File(spec.downloadedFilePath)).toHexString());
+}
+
+TEST_F(UpdateStartupScriptTest, LockedDownloadReportsCleanupWarningWithoutRollingBackHealthyStartup)
+{
+    ASSERT_NO_FATAL_FAILURE(usePrivateZip());
+    OwnedStartupProbeObservation observation(juce::File(spec.currentExePath));
+    const auto handle = CreateFileW(spec.downloadedFilePath.toWideCharPointer(), GENERIC_READ,
+                                    FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    ASSERT_NE(handle, INVALID_HANDLE_VALUE);
+    const auto execution = run("ready");
+    CloseHandle(handle);
+    ASSERT_TRUE(execution.started && execution.finished) << execution.output;
+    ASSERT_EQ(0, execution.exitCode) << execution.output;
+    const auto receipt = juce::JSON::parse(juce::File(spec.resultFilePath));
+    EXPECT_TRUE(static_cast<bool>(receipt["success"]));
+    EXPECT_TRUE(static_cast<bool>(receipt["backupCleanupSucceeded"]));
+    EXPECT_FALSE(static_cast<bool>(receipt["downloadCleanupSucceeded"]));
+    EXPECT_TRUE(receipt["downloadCleanupError"].toString().isNotEmpty());
+    EXPECT_EQ(spec.expectedPackageSha256, juce::SHA256(juce::File(spec.downloadedFilePath)).toHexString());
 }
 
 TEST_F(UpdateStartupScriptTest, MissingAcknowledgementRetainsRecoveryWithoutRollingBackRunningCandidate) { expectStartupFailure("no-ack"); }

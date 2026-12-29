@@ -1,6 +1,6 @@
 # DirectPipe User Guide / 사용자 가이드
 
-> **Guide Version 4.5.5 / 4.5.5 사용 가이드** · [4.5.5 checks / 검증 기록](RELEASE_4_5_5.md) · [Releases / 릴리스](https://github.com/LiveTrack-X/DirectPipe/releases)
+> **Guide Version 4.5.6 / 4.5.6 사용 가이드** · [4.5.6 checks / 검증 기록](RELEASE_4_5_6.md) · [Releases / 릴리스](https://github.com/LiveTrack-X/DirectPipe/releases)
 > [업데이트 방법 / Update instructions](#인앱-업데이트--in-app-update) · [플랫폼 가이드 / Platform guide](PLATFORM_GUIDE.md)
 
 ## 시작하기 / Getting Started
@@ -585,6 +585,10 @@ Mic Input  → [1. Gate]  → [2. De-esser] → [3. EQ] → [4. Compressor] → 
 
 ## 퀵 프리셋 슬롯 (A~E) / Quick Preset Slots
 
+**Load Preset**으로 연 파일은 이 PC의 슬롯에 연결되지 않습니다. 파일에 저장된 슬롯 번호도 무시합니다. 기존 슬롯에 넣으려면 원하는 슬롯의 Import를 사용하세요. 빈 체인의 자동 저장은 기존 슬롯을 지우지 않습니다. 슬롯을 비울 때는 슬롯 메뉴에서 직접 삭제하세요.
+
+**Load Preset** opens a file without selecting a local slot, even when the file contains a slot number. Use Import on a specific slot to replace it. Autosaving an empty chain preserves an occupied slot. Use the slot menu to delete it explicitly.
+
 5개의 VST 체인 구성을 저장하고 전환할 수 있습니다. / Save and switch between five VST chain configurations.
 
 - **슬롯 클릭** → 비어있으면 현재 체인 저장, 차있으면 해당 슬롯 로드 / **Click slot** → saves current chain if empty, loads slot if occupied
@@ -691,13 +695,13 @@ AI 기반 노이즈 억제. 배경 소음(키보드, 팬, 환경 소음)을 실�
 - **동작 상태 / Status**: 체인과 편집창에서 `Active: native 48 kHz`, `Active: 44.1 -> 48 -> 44.1 kHz` 또는 비활성 이유를 표시합니다. 오디오 설정 변경 시 갱신됩니다 / The chain and editor show native/converted activity or the inactive reason and refresh after audio changes.
 - **입출력 L/R 미터 / Input/output L/R meters**: 기존 양쪽 미터 영역에서 L/R을 따로 표시합니다. 입력은 Mono 혼합·복제 전의 선택된 캡처 채널에 게인·입력 뮤트를 반영한 값, 출력은 최종 보호 후 / 목적지별 볼륨·뮤트 전의 처리 신호입니다. 입력이 한쪽뿐이면 다른 입력 막대는 0이며, Mono 출력의 두 막대는 같을 수 있습니다 / Input shows selected capture channels before Mono mixing/duplication, with gain/mute applied; output is post final protection, pre destination volume/mute. Only the Mono output copies may display equal channels.
 
-#### NoiseRemover (DSP) — 4.5.5
+#### NoiseRemover (DSP) — 4.5.6
 
 **Add Plugin → Built-in → NoiseRemover (DSP)**에서 추가하세요. 처음에는 간단한 화면으로 열립니다.
 기존 프리셋은 저장한 모드를 유지합니다. 이 플러그인의 Auto와 기존 AUTO 프리셋은 별개입니다.
 
 - **Auto**는 새로 추가할 때의 기본값입니다. 배경 소음 변화를 자동으로 추적합니다.
-- **Learn**은 선풍기처럼 일정한 소음에 적합합니다. 배경음만 들릴 때 **Start Learning**을 누르고, 말하지 않은 채 원하는 만큼 기다렸다가 **Finish Learning**을 누르세요. 시간제한은 없습니다.
+- **Learn**은 선풍기처럼 일정한 소음에 적합합니다. 배경음만 들릴 때 **Start Learning**을 누르고, 말하지 않은 채 원하는 만큼 기다렸다가 **Finish Learning**을 누르세요. 시간제한은 없습니다. **Waiting for audio**가 보이면 입력 장치와 바이패스를 확인하세요. 이미 수집한 소리가 있으면 기다리지 않고 종료해 바로 저장할 수 있습니다.
 - **Relearn**으로 다시 학습할 수 있습니다. 완료 전에 Auto로 전환하거나 창을 닫으면 이전 결과가 유지됩니다. 입력이 없거나 너무 짧아 분석하지 못해도 기존 결과는 바뀌지 않습니다.
 - **Advanced**에서 감쇠량, 민감도, 자동 추적 속도, 음성과 순간음 보호, 주파수 범위를 조절합니다. **Simple**로 접어도 설정과 진행 중인 학습은 유지됩니다.
 - **Hold: Noise Only** 위에서 마우스 왼쪽 버튼을 누르고 있는 동안 제거된 소리가 방송과 녹음을 포함한 출력으로 전달됩니다. 방송 전에 확인하세요. 버튼을 놓으면 원래 출력으로 돌아갑니다. Enter와 오른쪽 클릭으로는 전환되지 않습니다.
@@ -706,6 +710,8 @@ Add the processor manually. New instances open in **Auto**. Existing presets
 retain their mode. For steady noise, select **Learn → Start Learning**, keep
 quiet, then choose **Finish Learning** whenever ready. Closing the window or
 switching to Auto before Finish preserves the last completed result.
+**Waiting for audio** means no new samples are arriving. Check input and
+bypass, or finish now to save a usable result from the audio captured so far.
 
 Open **Advanced** to tune suppression, protection and frequency limits. Test
 **Noise Only** off air. Hold the left mouse button to send the removed audio to
@@ -791,6 +797,10 @@ Monitor lets you hear your own processed voice through headphones in real-time.
 - **SR mismatch warning**: If DirectPipe SR differs from the host app (e.g., OBS) SR, a warning is shown in the Receiver plugin GUI. Mismatched SR causes pitch/speed artifacts. Match the host app's audio sample rate to the DirectPipe Audio tab setting.
 
 ### 녹음 / Recording
+
+오디오 장치가 준비되었을 때만 녹음을 시작합니다. 첫 프레임 전에는 **Waiting**이 표시됩니다. 한 프레임도 받지 못하고 중지하면 경고하고 **Play**는 이전 녹음을 가리킵니다. 무음도 프레임이 들어왔다면 정상 녹음입니다.
+
+REC requires a ready stream. **Waiting** appears until the first frame arrives. Stopping with zero frames shows a warning and keeps the previous playable take. Recorded silence counts as audio.
 
 최종 처리된 오디오(VST 체인, Safety Guard, Safety Volume 이후)를 WAV 파일로 녹음합니다. / Record final processed audio after VST chain, Safety Guard, and Safety Volume to WAV.
 
@@ -976,6 +986,10 @@ In portable mode, multiple DirectPipe instances can run simultaneously. External
 | **VST** | IPC 출력 (Receiver) / IPC output (Receiver) | IPC 켜짐 / IPC on | IPC 꺼짐 / IPC off |
 
 ### PANIC MUTE / 패닉 뮤트
+
+패닉은 직접 해제할 때까지 유지됩니다. 프리셋을 불러오는 동안 모든 출력이 일시 차단됩니다. 패닉이 저장된 프리셋을 열어도 녹음은 중지되며, 해제해도 수동 OUT 음소거는 유지됩니다. 입력만 음소거한 상태는 이 PC에서 다시 시작할 때 복원합니다. 다른 PC에서 가져온 프리셋은 이 선택을 바꾸지 않습니다.
+
+Panic stays active until explicitly released. All outputs stay silent as the preset changes. A preset can engage panic and stop recording. Releasing panic preserves a manual OUT mute. Input mute persists across local restarts. Imported presets leave the local input mute setting alone.
 
 **전체 출력을 즉시 뮤트**합니다. 갑자기 큰 소리가 나거나 피드백이 발생했을 때 사용하세요.
 
@@ -1296,6 +1310,10 @@ Save/load audio, output, and control settings as `.dpbackup` files. VST chain an
 - **Save Settings** → `.dpbackup` 파일로 저장 (설정만, 플랫폼 정보 포함) / Save to `.dpbackup` file (settings only, includes platform info)
 - **Load Settings** → `.dpbackup` 파일에서 복원 (설정만). **같은 OS끼리만 가능** — 다른 OS에서 만든 백업은 차단됨 / Restore from `.dpbackup` file (settings only). **Same OS only** — backups from a different OS are blocked
 
+**Load Settings**는 적용할 설정이 없거나 오디오 설정에 버전만 있는 파일을 거부합니다. 이 경우 단축키, MIDI, 서버 설정도 바뀌지 않습니다. 슬롯만 복원하려면 **Full Restore**에서 적용 대상을 먼저 확인하세요.
+
+**Load Settings** rejects a file with no applicable settings or a version-only audio section. Your hotkeys, MIDI mappings and server settings stay unchanged. For a slot-only backup, review the affected slots under **Full Restore**.
+
 #### 백업 복원에 실패한 경우 / When backup restore fails
 
 오류창과 로그에는 **실패 단계, 원인, 확인할 항목**이 표시됩니다. 파일 읽기,
@@ -1337,11 +1355,15 @@ View all app events (audio engine, plugins, WebSocket, HTTP, etc.) in real-time.
 | **Update Receiver...** (Windows) | 기존 설치 경로·버전 확인 후 공개판으로 갱신. 사용자 폴더 선택, 사용 중이면 Retry/Later / Review installed paths/versions and update from a public release; custom folder selection and Retry/Later for files in use |
 | **Factory Reset** | 설정, 컨트롤, 프리셋(A–E와 Auto 포함), 플러그인 캐시, 검색 폴더 변경 사항(4.5.4), 녹음 설정과 관련 백업을 지웁니다. 기본 녹음 폴더의 WAV 파일은 유지합니다. / Remove settings, controls, presets (including A–E and Auto), plugin cache, scan folder overrides (4.5.4), recording configuration and associated backups. WAV files in the default recording folder are kept. |
 
-**Windows 시작 복구 / Windows startup recovery (4.5.5)**
+**Full Restore**를 실행하면 적용하거나 지울 슬롯을 먼저 보여 줍니다. 오디오 설정과 슬롯을 함께 복원하면 빠진 슬롯과 백업도 지워집니다. 슬롯만 있는 백업은 명시된 슬롯만 바꿉니다. 사용 중인 슬롯을 이렇게 바꾸면 현재 체인은 유지되고 슬롯과의 연결은 해제됩니다.
 
-4.5.5 본체에서만 사용하세요. 공개판 4.5.4에는 이 옵션이 없습니다. DirectPipe 설치 폴더에서 터미널을 열고 `.\DirectPipe.exe --recovery-safe-mode`를 실행하세요. **Recovery** 창은 플러그인이 없는 별도 설정으로 열리며 출력은 음소거되고 외부 제어와 IPC는 꺼집니다. 창을 닫은 뒤 평소처럼 실행하면 원래 설정으로 돌아갑니다. [Windows 시작 문제 해결](WINDOWS_UPDATE_RECOVERY.md)에서 설정 사본 위치와 업데이트 실패 시 확인할 사항을 볼 수 있습니다.
+**Full Restore** previews affected slots. Restoring audio settings and slots together clears unlisted slots and their backups. A slot-only file changes only listed slots. If it replaces your active slot, the live chain stays open and detaches from that slot.
 
-The public 4.5.4 host does not support this option. With 4.5.5, open a terminal in the DirectPipe folder and run `.\DirectPipe.exe --recovery-safe-mode`. The **Recovery** window starts with separate settings, an empty chain, muted output, external controls off and IPC off. Close that window and launch normally to use your original settings. See [Windows startup and update help](WINDOWS_UPDATE_RECOVERY.md) for backup locations and troubleshooting.
+**Windows 시작 복구 / Windows startup recovery (4.5.5+)**
+
+이 옵션은 Windows 4.5.5부터 지원합니다. DirectPipe 설치 폴더에서 터미널을 열고 `.\DirectPipe.exe --recovery-safe-mode`를 실행하세요. **Recovery** 창은 플러그인이 없는 별도 설정으로 열리며 출력은 음소거되고 외부 제어와 IPC는 꺼집니다. 창을 닫은 뒤 평소처럼 실행하면 원래 설정으로 돌아갑니다. [Windows 시작 문제 해결](WINDOWS_UPDATE_RECOVERY.md)에서 설정 사본 위치와 업데이트 실패 시 확인할 사항을 볼 수 있습니다.
+
+Windows hosts from 4.5.5 support this option. Open a terminal in the DirectPipe folder and run `.\DirectPipe.exe --recovery-safe-mode`. The **Recovery** window starts with separate settings, an empty chain, muted output, external controls off and IPC off. Close that window and launch normally to use your original settings. See [Windows startup and update help](WINDOWS_UPDATE_RECOVERY.md) for backup locations and troubleshooting.
 
 장치가 없어도 **Recovery** 창에서 설정과 로그를 확인할 수 있습니다. 이때는 오디오를 사용할 수 없습니다. 공용 Receiver 업데이트는 평소처럼 실행한 창에서 진행하세요.
 
@@ -1478,11 +1500,11 @@ DirectPipe는 USB 오디오 장치가 분리되면 **자동 재연결**을 시�
 
 ### Windows 소리 속성을 바꾼 뒤 마이크가 멈췄어요 / Mic stopped after changing Windows sound properties
 
-Windows는 마이크가 연결된 상태에서도 속성 변경 알림을 반복해서 보낼 수 있습니다. 4.5.5에서는 입력이 정상일 때 이름 같은 일반 정보의 변경과 같은 값의 반복 알림을 무시합니다. 선택한 입력의 기본 형식이나 시스템 효과 사용 여부가 실제로 바뀌거나 스트림이 중단되면 같은 장치로 복구를 시도합니다. **Voice Clarity**나 **음성 포커스**의 변화가 이 조건에 해당하는지는 드라이버에 따라 다릅니다.
+Windows는 마이크가 연결된 상태에서도 속성 변경 알림을 반복해서 보낼 수 있습니다. 4.5.6에서는 입력이 정상일 때 이름 같은 일반 정보의 변경과 같은 값의 반복 알림을 무시합니다. 선택한 입력의 기본 형식이나 시스템 효과 사용 여부가 실제로 바뀌거나 스트림이 중단되면 같은 장치로 복구를 시도합니다. **Voice Clarity**나 **음성 포커스**의 변화가 이 조건에 해당하는지는 드라이버에 따라 다릅니다.
 
 재연결이 반복되면 **Settings → Audit Mode**를 켜고 문제가 나타난 시각과 [로그](LOGRULE.md)를 확인하세요. 장치가 정상이어도 긴급 음소거와 **OUT** 음소거는 그대로 유지됩니다. 무음이나 마이크의 물리 음소거만으로 재연결하지 않습니다.
 
-Windows can report many property changes while a microphone remains connected. In 4.5.5, metadata notifications and repeated values leave a healthy input running. A confirmed change to the selected input's default format or system effects setting, or a stopped stream, can trigger recovery on the same device. Drivers differ in how they report **Voice Clarity** and **Voice focus**.
+Windows can report many property changes while a microphone remains connected. In 4.5.6, metadata notifications and repeated values leave a healthy input running. A confirmed change to the selected input's default format or system effects setting, or a stopped stream, can trigger recovery on the same device. Drivers differ in how they report **Voice Clarity** and **Voice focus**.
 
 If reconnects continue, enable **Settings → Audit Mode** and note the time in the [log](LOGRULE.md). Panic and **OUT** mute remain in effect after recovery. Silence and hardware mute alone do not trigger a restart.
 

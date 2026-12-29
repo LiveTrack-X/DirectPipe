@@ -391,7 +391,10 @@ TEST_F(SettingsExporterTest, RestoreDiagnosticsIdentifyMalformedInputAndLegacyCo
     EXPECT_FALSE(SettingsExporter::importAll("{\"version\":0}", presetManager, controlStore, &diagnostic));
     EXPECT_EQ(diagnostic.stage, "backup version");
     // Keep the existing permissive positive-version and missing-platform rules.
-    EXPECT_TRUE(SettingsExporter::importAll("{\"version\":999}", presetManager, controlStore, &diagnostic));
+    EXPECT_TRUE(SettingsExporter::importAll(
+        R"({"version":999,"audioSettings":{"version":4,"inputGain":0.75}})",
+        presetManager, controlStore, &diagnostic));
+    EXPECT_FLOAT_EQ(engine.getInputGain(), 0.75f);
     EXPECT_TRUE(diagnostic.message().isEmpty());
 
     EXPECT_FALSE(SettingsExporter::importAll(
@@ -400,6 +403,45 @@ TEST_F(SettingsExporterTest, RestoreDiagnosticsIdentifyMalformedInputAndLegacyCo
     EXPECT_EQ(diagnostic.stage, "platform compatibility");
     EXPECT_FALSE(diagnostic.message().contains("private-platform-payload"));
     EXPECT_FALSE(log.messages.contains("private-platform-payload"));
+}
+
+TEST_F(SettingsExporterTest, SettingsOnlyRequiresApplicableDataBeforeChangingAnyState) {
+    AudioEngine engine;
+    engine.getVSTChain().prepareToPlay(48000.0, 128);
+    PresetManager manager(engine);
+    ControlMappingStore controls;
+    ASSERT_TRUE(controls.save(ControlMappingStore::createDefaults()));
+    const auto file = ControlMappingStore::getDefaultConfigFile();
+    const auto before = file.loadFileAsString();
+    int applications = 0;
+    manager.onImportAppSettings = [&](const juce::DynamicObject&) {
+        ++applications;
+        return true;
+    };
+    engine.setOutputNone(true);
+    manager.setActiveSlot(1);
+
+    for (const juce::String& input : {
+             juce::String(R"({"version":2})"),
+             juce::String(R"({"version":2,"presetSlots":{"A":{"version":4,"plugins":[]}}})"),
+             juce::String(R"({"version":2,"audioSettings":{"version":4,"activeSlot":0,"plugins":[]}})"),
+             juce::String(R"({"version":2,"audioSettings":{"version":4,"unknown":"future setting"}})"),
+             makeExporterBackupJSON(juce::JSON::parse(R"({"version":4})"), makeControlConfig(12345))}) {
+        SettingsExporter::RestoreDiagnostics diagnostic;
+        EXPECT_FALSE(SettingsExporter::importAll(input, manager, controls, &diagnostic));
+        EXPECT_TRUE(diagnostic.nextCheck.isNotEmpty());
+        EXPECT_TRUE(engine.isOutputNone());
+        EXPECT_EQ(1, manager.getActiveSlot());
+        EXPECT_EQ(0, applications);
+        EXPECT_EQ(before, file.loadFileAsString());
+    }
+
+    auto controlOnly = juce::JSON::parse(R"({"version":2})");
+    controlOnly.getDynamicObject()->setProperty("controlConfig", makeControlConfig(12345));
+    ASSERT_TRUE(SettingsExporter::importAll(juce::JSON::toString(controlOnly), manager, controls));
+    EXPECT_EQ(12345, controls.load().server.websocketPort);
+    EXPECT_TRUE(engine.isOutputNone());
+    EXPECT_EQ(0, applications);
 }
 
 TEST_F(SettingsExporterTest, FullRestoreDiagnosticsIdentifyUnstableRuntime) {
@@ -552,6 +594,21 @@ TEST_F(SettingsExporterTest, ImportAllRejectsMalformedControlConfigsBeforeApplyi
     expectOptionalActionFieldRejected();
 }
 
+TEST_F(SettingsExporterTest, CommittedSettingsPanicKeepsExistingManualOutputBlock) {
+    AudioEngine engine;
+    engine.getVSTChain().prepareToPlay(48000.0, 128);
+    PresetManager manager(engine);
+    ControlMappingStore controls;
+    engine.setOutputMuted(true);
+    auto settings = makeAudioSettings(-1, false);
+    settings.getDynamicObject()->setProperty("muted", true);
+    settings.getDynamicObject()->setProperty("outputMuted", false);
+    auto json = makeExporterBackupJSON(settings, makeControlConfig(12345));
+    ASSERT_TRUE(SettingsExporter::importAll(json, manager, controls));
+    EXPECT_TRUE(engine.isMuted());
+    EXPECT_TRUE(engine.isOutputManuallyMuted());
+}
+
 TEST_F(SettingsExporterTest, ImportAllRollsBackAudioWhenControlSaveFails) {
     AudioEngine engine;
     engine.getVSTChain().prepareToPlay(48000.0, 512);
@@ -570,14 +627,85 @@ TEST_F(SettingsExporterTest, ImportAllRollsBackAudioWhenControlSaveFails) {
 
     auto incomingAudio = makeAudioSettings(-1, false);
     incomingAudio.getDynamicObject()->setProperty("inputGain", 0.75);
+    incomingAudio.getDynamicObject()->setProperty("muted", true);
     const auto json = makeExporterBackupJSON(incomingAudio, makeControlConfig(12345));
 
     SettingsExporter::RestoreDiagnostics diagnostic;
     EXPECT_FALSE(SettingsExporter::importAll(json, presetManager, controlStore, &diagnostic));
     EXPECT_EQ(diagnostic.stage, "control write");
+    EXPECT_FALSE(engine.isMuted());
     EXPECT_TRUE(diagnostic.nextCheck.containsIgnoreCase("permission"));
     EXPECT_FLOAT_EQ(engine.getInputGain(), 0.25f);
     EXPECT_EQ(controlStore.load().server.websocketPort, 9001);
+}
+
+TEST_F(SettingsExporterTest, IncompleteBackupCannotEraseOmittedSlotsOrBindTheLiveChain) {
+    AudioEngine engine;
+    engine.getVSTChain().prepareToPlay(48000, 128);
+    PresetManager manager(engine);
+    ControlMappingStore controls;
+    const auto a = PresetManager::getSlotFile(0);
+    const auto b = PresetManager::getSlotFile(1);
+    const auto backup = a.getSiblingFile(a.getFileName() + ".bak");
+    const auto original = juce::JSON::toString(makeSlot("Existing"));
+    for (auto f : {a, b, backup}) ASSERT_TRUE(f.replaceWithText(original));
+    manager.setActiveSlot(0);
+    const auto incoming = juce::JSON::toString(makeSlot("Incoming"));
+    const juce::String prefix = R"({"version":2,"type":"full","presetSlots":{)";
+    const auto unknown = prefix + "\"Auto\":" + incoming + "}}";
+    const juce::String invalid[] = {
+        R"({"version":2,"type":"full"})",
+        R"({"version":2,"type":"full","presetSlots":{}})",
+        R"({"version":2,"type":"full","audioSettings":{"version":4},"presetSlots":{}})",
+        unknown, prefix + "\"A\":" + incoming + ",\"invalid\":" + incoming + "}}"
+    };
+    for (const auto& json : invalid) {
+        SettingsExporter::RestoreDiagnostics diag;
+        EXPECT_FALSE(SettingsExporter::importFullBackup(json, manager, controls, true, &diag));
+        EXPECT_TRUE(diag.stage.isNotEmpty());
+        int calls = 0;
+        SettingsExporter::importFullBackupAsync(json, manager, controls, true, [&](bool ok) {
+            EXPECT_FALSE(ok);
+            ++calls;
+        });
+        EXPECT_EQ(1, calls);
+        EXPECT_EQ(0, manager.getActiveSlot());
+        for (auto f : {a, b, backup}) EXPECT_EQ(original, f.loadFileAsString());
+    }
+    int committed = 0;
+    SettingsExporter::importFullBackupAsync(prefix + "\"A\":" + incoming + "}}",
+        manager, controls, true, [&](bool ok) { if (ok) ++committed; });
+    EXPECT_EQ(1, committed);
+    EXPECT_EQ(-1, manager.getActiveSlot());
+    EXPECT_EQ(original, b.loadFileAsString());
+    EXPECT_TRUE(a.loadFileAsString().contains("Incoming"));
+    EXPECT_EQ(original, backup.loadFileAsString());
+}
+
+TEST_F(SettingsExporterTest, RestorePreviewListsEveryAffectedSlotWithoutMigratingOrWriting) {
+    const auto dir = ControlMappingStore::getConfigDirectory().getChildFile("Slots");
+    ASSERT_TRUE(dir.createDirectory());
+    const auto old = dir.getChildFile("slot_66.dppreset.bak");
+    const auto original = juce::JSON::toString(makeSlot("Keep B"));
+    ASSERT_TRUE(old.replaceWithText(original));
+    const auto a = juce::JSON::toString(makeSlot("Restored"));
+    const juce::String partial = juce::String(R"({"version":2,"type":"full","presetSlots":{"A":)") + a + "}}";
+    juce::String message;
+    SettingsExporter::RestoreDiagnostics diag;
+    EXPECT_TRUE(SettingsExporter::describeFullRestore(partial, message, diag));
+    EXPECT_TRUE(message.contains("Write slots A."));
+    EXPECT_TRUE(message.contains("Keep other slots"));
+    EXPECT_FALSE(message.contains("Clear slots"));
+    auto slots = new juce::DynamicObject();
+    slots->setProperty("A", makeSlot("Restored"));
+    slots->setProperty("*", makeSlot("Auto"));
+    EXPECT_TRUE(SettingsExporter::describeFullRestore(makeFullRestoreJSON(juce::var(slots)), message, diag));
+    EXPECT_TRUE(message.contains("Write slots A, Auto."));
+    EXPECT_TRUE(message.contains("Clear slots B, C, D, E and their backups."));
+    EXPECT_FALSE(SettingsExporter::describeFullRestore(partial.replace("\"A\"", "\"Z\""), message, diag));
+    EXPECT_TRUE(message.isEmpty());
+    EXPECT_EQ(original, old.loadFileAsString());
+    EXPECT_FALSE(dir.getChildFile("slot_B.dppreset").exists());
 }
 
 TEST_F(SettingsExporterTest, ImportFullBackupClearsSlotsMissingFromBackup) {
@@ -757,6 +885,7 @@ TEST_F(SettingsExporterTest, ImportFullBackupRollsBackWholeTransactionAfterLateS
 
     auto restoredAudio = makeAudioSettings(-1, false);
     restoredAudio.getDynamicObject()->setProperty("inputGain", 0.75);
+    restoredAudio.getDynamicObject()->setProperty("muted", true);
 
     auto slots = new juce::DynamicObject();
     slots->setProperty("A", makeSlot("RestoredA"));
@@ -767,6 +896,7 @@ TEST_F(SettingsExporterTest, ImportFullBackupRollsBackWholeTransactionAfterLateS
     SettingsExporter::RestoreDiagnostics diagnostic;
     EXPECT_FALSE(SettingsExporter::importFullBackup(json, presetManager, controlStore, true, &diagnostic));
     EXPECT_EQ(diagnostic.stage, "slot write");
+    EXPECT_FALSE(engine.isMuted());
     EXPECT_TRUE(diagnostic.reason.contains("B"));
 
     EXPECT_FLOAT_EQ(engine.getInputGain(), 0.25f);

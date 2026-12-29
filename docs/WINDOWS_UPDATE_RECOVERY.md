@@ -2,11 +2,28 @@
 
 The November 2026 investigation below covers the 4.5.0 updater. See the [4.5.2 verification record](RELEASE_4_5_2.md) and the [4.5.4 verification record](RELEASE_4_5_4.md).
 
+## DirectPipe 4.5.6 · 개발 버전 / Local development build
+
+업데이트에는 **현재 설치된 버전**의 업데이터가 사용됩니다. 4.5.5에서
+4.5.6으로 처음 이동할 때는 이전 임시 파일이 남을 수 있습니다. 4.5.6
+업데이터는 본체만 교체할 때 ZIP에서 실행 파일 하나만 꺼냅니다. 본체와
+Receiver를 함께 업데이트할 때도 시작과 백업 정리가 확인된 뒤, 이번에
+내려받은 파일의 해시가 맞으면 해당 파일만 지웁니다. 시작 확인에 실패하면
+로그와 복구 파일을 보존하세요. 다운로드가 잠겨 있거나 변경되면
+결과 파일의 `downloadCleanupError`에 이유가 남습니다.
+
+The **installed version** supplies the updater. An initial upgrade from
+4.5.5 can still leave the older updater's temporary files. The 4.5.6 host-only
+path extracts just DirectPipe.exe. Both host-only and paired installs wait for
+verified startup and backup cleanup before deleting their own checksummed
+download. If startup fails, keep the recovery files and log. A locked or
+changed download is retained and recorded in `downloadCleanupError`.
+
 ## DirectPipe 4.5.5
 
 ### Windows에서 설정을 보존하며 시작하기
 
-아래 명령은 4.5.5 본체에서만 확인했습니다. 공개판 4.5.4에는 이 옵션이 없습니다. 4.5.4를 별도 설정으로 시험하려면 새 폴더에 ZIP을 풀고 처음 실행하기 전에 빈 `portable.flag` 파일을 만드세요.
+아래 명령은 Windows 4.5.5에서 추가되었습니다. 4.5.4에는 이 옵션이 없습니다. 4.5.4를 별도 설정으로 시험하려면 새 폴더에 ZIP을 풀고 처음 실행하기 전에 빈 `portable.flag` 파일을 만드세요.
 
 1. 기존 설정을 삭제하거나 Factory Reset을 누르지 마세요. DirectPipe 설치 폴더에서 터미널을 열고 아래 명령을 실행하세요.
 
@@ -25,11 +42,11 @@ The November 2026 investigation below covers the 4.5.0 updater. See the [4.5.2 v
 
 ### Windows startup with separate settings
 
-The public 4.5.4 host does not support this option. To test 4.5.4 separately,
+Windows 4.5.5 introduced this option. To test 4.5.4 separately,
 extract its ZIP into a new folder and create an empty `portable.flag` there
 before opening the host.
 
-For 4.5.5, open a terminal beside the host and run the command above.
+From 4.5.5, open a terminal beside the host and run the command above.
 The **Recovery** window starts with an empty chain, muted output, external
 controls and IPC disabled, and separate settings under
 `%LOCALAPPDATA%\DirectPipe-Recovery`. Close the window to end the session.

@@ -121,6 +121,90 @@ TEST(EndpointChangeWatcherTest, OnlyRealFormatAndEffectsChangesReopenAHealthyStr
     EXPECT_EQ(reasons.size(), 3);
 }
 
+TEST(EndpointChangeWatcherTest, TransientReadFailureRetriesWithoutAnotherEventAndStops)
+{
+    using Access = EndpointChangeWatcherTestAccess;
+    using Event = Access::Event;
+    EndpointChangeWatcher watcher;
+    watcher.setInputDeviceName("Selected interface");
+    int calls = 0, reads = 0;
+    watcher.setCallback([&](const auto&, const auto&) { ++calls; }, [] { return true; });
+    unsigned format = 48000;
+    bool readable = true;
+    Access::setResolvedEndpointId(watcher, kSelectedEndpointId, [&](Event key) {
+        if (key != Event::formatChanged) return juce::MemoryBlock{};
+        ++reads;
+        return readable ? juce::MemoryBlock(&format, sizeof(format)) : juce::MemoryBlock{};
+    });
+
+    format = 44100;
+    readable = false;
+    ASSERT_TRUE(Access::signalEndpointEvent(watcher, kSelectedEndpointId, Event::formatChanged));
+    EXPECT_EQ(Access::drainPendingEvents(watcher), 0);
+    readable = true;
+    EXPECT_EQ(Access::drainPendingEvents(watcher), 1);
+    EXPECT_EQ(Access::drainPendingEvents(watcher), 0);
+    EXPECT_EQ(calls, 1);
+
+    readable = false;
+    const int before = reads;
+    ASSERT_TRUE(Access::signalEndpointEvent(watcher, kSelectedEndpointId, Event::formatChanged));
+    for (int i = 0; i < 100; ++i)
+        EXPECT_EQ(Access::drainPendingEvents(watcher), 0);
+    EXPECT_GT(reads - before, 1);
+    EXPECT_LE(reads - before, 4);
+    EXPECT_EQ(calls, 1);
+}
+
+TEST(EndpointChangeWatcherTest, RecheckAfterReopenUsesLastGoodBaselineOnce)
+{
+    using Access = EndpointChangeWatcherTestAccess;
+    using Event = Access::Event;
+    EndpointChangeWatcher watcher;
+    watcher.setInputDeviceName("Selected interface");
+    bool reopening = true;
+    juce::StringArray reasons;
+    watcher.setCallback([&](const auto&, const auto& reason) { reasons.add(reason); },
+                        [] { return true; }, [&] { return reopening; });
+    unsigned format = 48000, effects = 0;
+    const auto reader = [&](Event key) {
+        const unsigned value = key == Event::formatChanged ? format : effects;
+        return juce::MemoryBlock(&value, sizeof(value));
+    };
+    Access::setResolvedEndpointId(watcher, kSelectedEndpointId, reader);
+    format = 44100;
+    ASSERT_TRUE(Access::signalEndpointEvent(watcher, kSelectedEndpointId, Event::formatChanged));
+    for (int i = 0; i < 50; ++i)
+        EXPECT_EQ(Access::drainPendingEvents(watcher), 0);
+    reopening = false;
+    EXPECT_EQ(Access::drainPendingEvents(watcher), 1);
+    ASSERT_TRUE(Access::signalEndpointEvent(watcher, kSelectedEndpointId, Event::formatChanged));
+    EXPECT_EQ(Access::drainPendingEvents(watcher), 0);
+    ASSERT_EQ(reasons.size(), 1);
+    EXPECT_EQ(reasons[0], "capture endpoint format changed");
+
+    reopening = true;
+    effects = 1;
+    ASSERT_TRUE(Access::signalEndpointEvent(watcher, kSelectedEndpointId, Event::effectsChanged));
+    EXPECT_EQ(Access::drainPendingEvents(watcher), 0);
+    effects = 0; // A transient change during the reopen, already back to normal.
+    reopening = false;
+    EXPECT_EQ(Access::drainPendingEvents(watcher), 0);
+
+    reopening = true;
+    effects = 1;
+    ASSERT_TRUE(Access::signalEndpointEvent(watcher, kSelectedEndpointId, Event::effectsChanged));
+    ASSERT_TRUE(Access::signalEndpointEvent(watcher, kSelectedEndpointId, Event::deviceRemoved));
+    EXPECT_EQ(Access::drainPendingEvents(watcher), 1);
+    ASSERT_EQ(reasons.size(), 2);
+    EXPECT_EQ(reasons[1], "capture endpoint removed");
+    Access::setResolvedEndpointId(watcher, kSameNameOtherEndpointId, reader);
+    effects = 0;
+    reopening = false;
+    EXPECT_EQ(Access::drainPendingEvents(watcher), 0);
+    EXPECT_EQ(reasons.size(), 2);
+}
+
 TEST(EndpointChangeWatcherTest, FirstReadablePropertyEstablishesAnUnknownBaseline)
 {
     using Access = EndpointChangeWatcherTestAccess;

@@ -33,7 +33,7 @@ class RecordingToggleAction extends SingletonAction {
 
     onKeyDown(ev) {
         const { dpClient } = require("../plugin");
-        dpClient.sendAction("recording_toggle");
+        if (dpClient.sendAction("recording_toggle") === false) ev.action.showAlert();
     }
 
     onWillAppear(ev) {

@@ -205,8 +205,8 @@ public:
     void setSafetyHeadroomdB(float dB);
     float getSafetyHeadroomdB() const { return safetyHeadroomdB_.load(std::memory_order_relaxed); }
 
-    void setMuted(bool muted) { muted_.store(muted, std::memory_order_relaxed); }
-    bool isMuted() const { return muted_.load(std::memory_order_relaxed); }
+    void setMuted(bool muted) { muted_.store(muted, std::memory_order_release); }
+    bool isMuted() const { return muted_.load(std::memory_order_acquire); }
 
     void setInputMuted(bool muted) { inputMuted_.store(muted, std::memory_order_relaxed); }
     bool isInputMuted() const { return inputMuted_.load(std::memory_order_relaxed); }
@@ -226,16 +226,25 @@ public:
         return outputMuted_.load(std::memory_order_seq_cst)
             || outputAutoMuted_.load(std::memory_order_seq_cst)
             || outputNone_.load(std::memory_order_seq_cst)
-            || restoringSettings_.load(std::memory_order_acquire);
+            || isRestoringSettings();
     }
 
     /** Message thread. Hold all audio routes silent while device and chain
         settings are being restored, independently of the saved mute intent. */
-    class ScopedSettingsMute final : private AtomicGuard {
+    class ScopedSettingsMute final {
     public:
-        explicit ScopedSettingsMute(AudioEngine& engine)
-            : AtomicGuard(engine.restoringSettings_, std::memory_order_seq_cst) {}
+        explicit ScopedSettingsMute(AudioEngine& engine) : depth_(engine.settingsMuteDepth_)
+        {
+            depth_.fetch_add(1, std::memory_order_acq_rel);
+            engine.restoreRevision_.fetch_add(1, std::memory_order_release);
+        }
+        ~ScopedSettingsMute() { depth_.fetch_sub(1, std::memory_order_acq_rel); }
+        ScopedSettingsMute(const ScopedSettingsMute&) = delete;
+        ScopedSettingsMute& operator=(const ScopedSettingsMute&) = delete;
+    private:
+        std::atomic<unsigned>& depth_;
     };
+    bool isRestoringSettings() const { return settingsMuteDepth_.load(std::memory_order_acquire) != 0; }
 
     /** Output "None" mode: user selected no output device (persists across restart). */
     void setOutputNone(bool none);
@@ -488,7 +497,8 @@ private:
     std::atomic<bool> muted_{false};                    // [Message write, RT read]
     std::atomic<bool> inputMuted_{false};               // [Any thread write, RT read] Independent input mute: silences input, chain keeps running
     std::atomic<bool> outputMuted_{false};              // [Message write, RT read] Manual/settings mute intent only
-    std::atomic<bool> restoringSettings_{false};        // [Message write, RT read] Never persisted
+    std::atomic<unsigned> restoreRevision_{0};          // Detect restores completed inside one callback
+    std::atomic<unsigned> settingsMuteDepth_{0};        // [Message write, RT read] Never persisted
     std::atomic<bool> outputNone_{false};               // [Message write, RT read] "None" output device (persists)
 
     std::atomic<double> currentSampleRate_{48000.0};    // [Message write, RT read]

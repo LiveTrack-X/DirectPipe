@@ -350,7 +350,7 @@ void OutputPanel::updateRecordingState(bool isRecording, double seconds)
         int mm = secs / 60;
         int ss = secs % 60;
         recordTimeLabel_.setText(
-            juce::String(mm).paddedLeft('0', 2) + ":" + juce::String(ss).paddedLeft('0', 2),
+            seconds <= 0.0 ? juce::String("Waiting") : juce::String(mm).paddedLeft('0', 2) + ":" + juce::String(ss).paddedLeft('0', 2),
             juce::dontSendNotification);
         recordTimeLabel_.setColour(juce::Label::textColourId, juce::Colour(kRedColour));
         playLastBtn_.setEnabled(false);
@@ -362,7 +362,7 @@ void OutputPanel::updateRecordingState(bool isRecording, double seconds)
         auto completedFile = engine_.getRecorder().getLastCompletedFile();
         // A completed take from the previously selected folder must not
         // overwrite the Play target after the user switches destinations.
-        if (completedFile.existsAsFile()
+        if (seconds > 0.0 && completedFile.existsAsFile()
             && completedFile.getParentDirectory() == recordingFolder_)
             lastRecordedFile_ = completedFile;
         playLastBtn_.setEnabled(lastRecordedFile_.existsAsFile());

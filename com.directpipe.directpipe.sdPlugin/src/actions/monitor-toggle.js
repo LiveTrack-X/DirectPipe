@@ -30,7 +30,7 @@ class MonitorToggleAction extends SingletonAction {
 
     onKeyDown(ev) {
         const { dpClient } = require("../plugin");
-        dpClient.sendAction("monitor_toggle");
+        if (dpClient.sendAction("monitor_toggle") === false) ev.action.showAlert();
     }
 
     onWillAppear(ev) {

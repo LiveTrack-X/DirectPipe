@@ -4,9 +4,9 @@
 >
 > A reverse-engineered specification documenting the detailed behavior of all currently implemented features. For usage see [User Guide](USER_GUIDE.md), for architecture overview see [Architecture](ARCHITECTURE.md).
 
-> DirectPipe 4.5.5 · [검증 기록 / Release checks](RELEASE_4_5_5.md)
+> DirectPipe 4.5.6 · [로컬 검증 / Local checks](RELEASE_4_5_6.md)
 >
-> See the [4.5.4 release checks](RELEASE_4_5_4.md) for tested behavior and compatibility limits.
+> The [4.5.5 record](RELEASE_4_5_5.md) describes the published baseline. See [4.5.6](RELEASE_4_5_6.md) for local verification.
 
 ---
 
@@ -21,7 +21,7 @@ DAW 없이, 설치 없이, 마이크에 VST 이펙트를 거는 가장 가벼운
 The lightest way to apply VST effects to a microphone — no DAW, no installation (Windows / macOS / Linux)
 
 ### 버전 / Version
-4.5.5 · [검증 기록 / Release checks](RELEASE_4_5_5.md)
+4.5.6 · [로컬 검증 / Local checks](RELEASE_4_5_6.md)
 
 ### 개발 배경 / Background
 - DAW(Reaper, Ableton 등)를 마이크 이펙트 용도로 구동하는 것은 자원 낭비 / Running a DAW (Reaper, Ableton, etc.) just for mic effects is a waste of resources
@@ -227,7 +227,7 @@ All 3 output paths can be **independently toggled**. Main and Monitor have separ
 
 #### 4.1.10 Built-in Processors
 
-4.5.5: [NoiseRemover (DSP)](DSP_NOISE_REMOVAL.md) opens in Simple with Auto and Learn, native 8-192 kHz processing and exact N-sample latency. Its editor plots actual input/estimated noise and applied gain, using bounded coherent telemetry with no extra audio delay. Existing RNNoise/AUTO behavior is retained. Publication and acceptance evidence remain in the release verification record.
+4.5.6: [NoiseRemover (DSP)](DSP_NOISE_REMOVAL.md) opens in Simple with Auto and Learn, native 8-192 kHz processing and exact N-sample latency. Its editor plots actual input/estimated noise and applied gain, using bounded coherent telemetry with no extra audio delay. Existing RNNoise/AUTO behavior is retained. Publication and acceptance evidence remain in the release verification record.
 
 공통 내장 프로세서 4종 중 Auto 기본 구성은 기존 3종입니다. NoiseRemover (DSP)는 수동 추가 전용입니다. DPWIM은 Windows용 별도 VST이며 Auto에 포함되지 않습니다.
 
@@ -509,7 +509,7 @@ Hotkey / MIDI / WebSocket / HTTP → ControlManager → ActionDispatcher
 **테스트 API / Test API:**
 - `injectTestMessage(MidiMessage)` — HTTP API를 통한 MIDI 하드웨어 없이 테스트 / Test without MIDI hardware via HTTP API
 
-#### 4.5.5 Stream Deck 플러그인 / Stream Deck Plugin
+#### 4.5.6 Stream Deck 플러그인 / Stream Deck Plugin
 
 **기본 정보 / Basic Info:**
 | 항목 / Item | 상세 / Details |
@@ -565,7 +565,7 @@ Hotkey / MIDI / WebSocket / HTTP → ControlManager → ActionDispatcher
 | UDP 디스커버리 / UDP Discovery | 포트 / Port 8767, `127.0.0.1`. 메시지 / Message: `"DIRECTPIPE_READY:<actualPort>"`. 서버 시작 즉시 + 실행 중 2초 주기, 플러그인은 첫 WS 연결 전에 bind / Immediate at server start + every 2 seconds while running; plugin binds before first WS attempt |
 | 재연결 / Reconnection | UDP 감지/사용자 액션 시 즉시 재시도 + 일반 연결 해제 후 exponential backoff. 고정 주기 availability polling 없음 / Immediate retry on UDP discovery/user action + exponential backoff after ordinary disconnects. No fixed-interval availability poll |
 | 백오프 / Backoff | 초기 / Initial 2초 / 2s, 최대 / Max 10초 / 10s, 배율 / Multiplier 1.5x |
-| 대기열 / Queue | 연결 끊김 중 최대 50개 메시지 큐잉 / Up to 50 messages queued while disconnected |
+| 명령 처리 / Commands | 새 연결에서 첫 상태를 받기 전의 명령은 버림 / Drop commands until the current socket receives its first state |
 | 킵얼라이브 / Keepalive | 15초 간격 ping/pong / 15-second interval ping/pong |
 
 #### 4.5.6 HTTP REST API
@@ -1453,7 +1453,7 @@ DirectPipe/
 │   ├── package.json                → ws v8.21, @elgato/streamdeck v2.0.1
 │   └── src/
 │       ├── plugin.js               → 진입점, UDP 디스커버리, 상태 관리 / Entry point, UDP discovery, state management
-│       ├── websocket-client.js     → WS 클라이언트, 재연결, 큐잉 / WS client, reconnection, queuing
+│       ├── websocket-client.js     → WS 클라이언트, 재연결, 상태 확인 / WS client, reconnect, state check
 │       └── actions/                → 10개 SingletonAction 클래스 / 10 SingletonAction classes
 │
 ├── tests/                          → Google Test (core + host + endpoint; current count is generated with `ctest -N`)

@@ -337,15 +337,18 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
 
     void setInputDeviceName(const juce::String& deviceName)
     {
+        const bool changed = inputDeviceName_ != deviceName;
         inputDeviceName_ = deviceName;
         if (started_)
-            resolveAndPublishSelectedEndpoint();
+            resolveAndPublishSelectedEndpoint(changed);
     }
 
-    void setCallback(Callback callback, std::function<bool()> isStreamReady)
+    void setCallback(Callback callback, std::function<bool()> isStreamReady,
+                     std::function<bool()> deferProperties)
     {
         callback_ = std::move(callback);
         isStreamReady_ = std::move(isStreamReady);
+        deferProperties_ = std::move(deferProperties);
     }
 
     void start()
@@ -417,6 +420,8 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
 
         callbackState_.reset();
         resolvedEndpointId_.clear();
+        format_ = {};
+        effects_ = {};
         uninitializeComIfNeeded();
     }
 
@@ -459,21 +464,29 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
         return result;
     }
 
+    struct PropertyState {
+        juce::MemoryBlock baseline;
+        int attemptsRemaining = 0;
+    };
+
     void snapshotProperties()
     {
-        format_ = readProperty(PendingEndpointEvent::formatChanged);
-        effects_ = readProperty(PendingEndpointEvent::effectsChanged);
+        format_ = { readProperty(PendingEndpointEvent::formatChanged), 0 };
+        effects_ = { readProperty(PendingEndpointEvent::effectsChanged), 0 };
     }
 
-    bool propertyChanged(std::uint32_t pending, PendingEndpointEvent event, juce::MemoryBlock& previous)
+    bool propertyChanged(PendingEndpointEvent event, PropertyState& property)
     {
-        if ((pending & eventBit(event)) == 0)
-            return false;
+        if (!property.attemptsRemaining) return false;
+        --property.attemptsRemaining;
         auto next = readProperty(event);
-        if (!next.getSize() || next == previous)
-            return false; // A transient read failure must not discard the last good value.
-        const bool hadBaseline = previous.getSize() != 0;
-        previous = std::move(next);
+        // Drivers can briefly reject reads while reconfiguring the endpoint.
+        // Keep the last good value and retry on a later timer tick.
+        if (!next.getSize()) return false;
+        property.attemptsRemaining = 0;
+        if (next == property.baseline) return false;
+        const bool hadBaseline = property.baseline.getSize() != 0;
+        property.baseline = std::move(next);
         return hadBaseline; // The first successful read alone is not a change.
     }
 
@@ -486,7 +499,7 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
         const auto pending = state->pendingEvents.exchange(0, std::memory_order_acq_rel);
         const auto refreshTopology =
             state->topologyRefreshPending.exchange(false, std::memory_order_acq_rel);
-        if (pending == 0 && !refreshTopology)
+        if (pending == 0 && !refreshTopology && !format_.attemptsRemaining && !effects_.attemptsRemaining)
             return 0;
         state->drainPropertyKey(true);
 
@@ -500,14 +513,15 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
             return 0;
 
         int dispatched = 0;
-        const auto dispatch = [&](std::uint32_t bit, const juce::String& reason) {
-            if ((pending & bit) == 0)
-                return;
-
+        const auto notify = [&](const juce::String& reason) {
             Log::audit("AUDIO", "Windows endpoint notification: target='" + deviceName
                 + "' reason='" + reason + "'");
             callback(deviceName, reason);
             ++dispatched;
+        };
+
+        const auto dispatch = [&](std::uint32_t bit, const juce::String& reason) {
+            if ((pending & bit) != 0) notify(reason);
         };
 
         dispatch(eventBit(PendingEndpointEvent::deviceAdded), "capture endpoint added");
@@ -527,21 +541,24 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
             ++dispatched;
         }
 
-        constexpr auto properties = eventBit(PendingEndpointEvent::propertyChanged)
-            | eventBit(PendingEndpointEvent::formatChanged) | eventBit(PendingEndpointEvent::effectsChanged);
-        if ((pending & properties) != 0 && previousEndpointId == resolvedEndpointId_) {
-            // Refresh both baselines when the driver reports a group of changes.
-            const bool format = propertyChanged(pending, PendingEndpointEvent::formatChanged, format_);
-            const bool effects = propertyChanged(pending, PendingEndpointEvent::effectsChanged, effects_);
-            if (dispatched == 0) {
-                if (format || effects)
-                    dispatch(properties, format ? "capture endpoint format changed"
-                                                : "capture endpoint system effects changed");
-                else if (isStreamReady_ && !isStreamReady_())
-                    dispatch(properties, "capture endpoint property changed (stream not ready)");
-                else
-                    Log::audit("AUDIO", "Capture property notification: no stream restart required");
-            }
+        if (previousEndpointId != resolvedEndpointId_) return dispatched;
+        constexpr auto formatBit = eventBit(PendingEndpointEvent::formatChanged);
+        constexpr auto effectsBit = eventBit(PendingEndpointEvent::effectsChanged);
+        constexpr auto properties = eventBit(PendingEndpointEvent::propertyChanged) | formatBit | effectsBit;
+        // An initial attempt and up to three retries per property. The 25 ms
+        // timer continues draining even if Windows never sends a second event.
+        if (pending & formatBit) format_.attemptsRemaining = 4;
+        if (pending & effectsBit) effects_.attemptsRemaining = 4;
+        if (deferProperties_ && deferProperties_()) return dispatched;
+        const bool format = propertyChanged(PendingEndpointEvent::formatChanged, format_);
+        const bool effects = propertyChanged(PendingEndpointEvent::effectsChanged, effects_);
+        if (dispatched == 0) {
+            if (format || effects)
+                notify(format ? "capture endpoint format changed" : "capture endpoint system effects changed");
+            else if ((pending & properties) != 0 && isStreamReady_ && !isStreamReady_())
+                notify("capture endpoint property changed (stream not ready)");
+            else if ((pending & properties) != 0)
+                Log::audit("AUDIO", "Capture property notification: no stream restart required");
         }
         return dispatched;
     }
@@ -636,7 +653,7 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
         if (previousEndpoint != resolvedEndpointId_)
             snapshotProperties();
 
-        if (state && clearPendingEvents) {
+        if (state && (clearPendingEvents || previousEndpoint != resolvedEndpointId_)) {
             state->pendingEvents.store(0, std::memory_order_release);
             state->topologyRefreshPending.store(false, std::memory_order_release);
             state->drainPropertyKey(false);
@@ -669,7 +686,8 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
     juce::String resolvedEndpointId_;
     Callback callback_;
     std::function<bool()> isStreamReady_;
-    juce::MemoryBlock format_, effects_;
+    std::function<bool()> deferProperties_;
+    PropertyState format_, effects_;
 #if defined(DIRECTPIPE_ENABLE_TEST_ACCESS)
     std::function<juce::MemoryBlock(EndpointChangeWatcherTestAccess::Event)> testReader_;
 #endif
@@ -685,7 +703,7 @@ struct EndpointChangeWatcher::Impl : private juce::Timer {
 
 struct EndpointChangeWatcher::Impl {
     void setInputDeviceName(const juce::String&) {}
-    void setCallback(Callback, std::function<bool()>) {}
+    void setCallback(Callback, std::function<bool()>, std::function<bool()>) {}
     void start() {}
     void stop() {}
 };
@@ -704,9 +722,10 @@ void EndpointChangeWatcher::setInputDeviceName(const juce::String& deviceName)
     impl_->setInputDeviceName(deviceName);
 }
 
-void EndpointChangeWatcher::setCallback(Callback callback, std::function<bool()> isStreamReady)
+void EndpointChangeWatcher::setCallback(Callback callback, std::function<bool()> isStreamReady,
+                                        std::function<bool()> deferProperties)
 {
-    impl_->setCallback(std::move(callback), std::move(isStreamReady));
+    impl_->setCallback(std::move(callback), std::move(isStreamReady), std::move(deferProperties));
 }
 
 void EndpointChangeWatcher::start()

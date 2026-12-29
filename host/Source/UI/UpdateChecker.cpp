@@ -518,6 +518,10 @@ void UpdateChecker::pollStartupCompletion()
         auto flag = current.getSiblingFile(kUpdatedFlag);
         if (flag.existsAsFile()) flag.deleteFile();
         juce::Logger::writeToLog("[APP] Updated application startup and executable cleanup confirmed: " + canonical);
+        const auto cleanupError = result.getProperty("downloadCleanupError", "").toString().trim();
+        if (cleanupError.isNotEmpty())
+            juce::Logger::writeToLog("[APP] Update download retained. "
+                                     + cleanupError.replaceCharacters("\r\n", "  ").substring(0, 480));
         if (onPostUpdateNotification) onPostUpdateNotification(canonical);
         return;
     }

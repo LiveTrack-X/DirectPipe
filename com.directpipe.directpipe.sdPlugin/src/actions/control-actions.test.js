@@ -6,6 +6,7 @@ const path = require("node:path");
 const { after, afterEach, test } = require("node:test");
 
 const sentActions = [];
+let connectionChecks = 0;
 let currentState = { data: { volumes: { input: 1.0, output: 1.0, monitor: 1.0 } } };
 let pluginParams = [];
 let pluginParamRequestCount = 0;
@@ -22,8 +23,14 @@ require.cache[pluginModulePath] = {
     loaded: true,
     exports: {
         dpClient: {
+            ensureConnected() {
+                connectionChecks++;
+                return currentState !== null;
+            },
             sendAction(action, params) {
+                if (!currentState?.data) return false;
                 sentActions.push({ action, params });
+                return true;
             },
         },
         getCurrentState() {
@@ -94,6 +101,7 @@ afterEach(() => {
         clearInstanceTimers(instance);
     liveTimers.clear();
     sentActions.length = 0;
+    connectionChecks = 0;
     pluginParams = [];
     pluginParamRequestCount = 0;
     pluginParamRequest = null;
@@ -359,6 +367,48 @@ test("connection transition cancels a queued plugin parameter rotation", async (
 
     assert.equal(sentActions.length, 0);
     assert.equal(action.feedback.at(-1).title, "Disconnected");
+});
+
+test("dial turns before the first state cannot leave a delayed volume send", async () => {
+    const action = createSdkAction("early-volume");
+    const instance = trackTimers(new VolumeControlAction());
+    const settings = { target: "output" };
+    currentState = null;
+    instance.onDialRotate(event(action, settings, -1));
+    instance.onDialRotate(event(action, settings, -1));
+    currentState = { data: { muted: false } };
+    instance.onKeyDown(event(action, { target: "output", mode: "volume_down" }));
+    instance.onDialRotate(event(action, settings, -1));
+    assert.equal(action.alerts, 4);
+    assert.equal(connectionChecks, 4);
+    currentState = { data: { volumes: { output: 0.25 } } };
+    await new Promise(resolve => setTimeout(resolve, 80));
+
+    assert.deepEqual(sentActions, []);
+    assert.equal(instance.getLocalOverrides().size, 0);
+    instance.onDialRotate(event(action, settings, 1));
+    assert.deepEqual(sentActions, [{ action: "set_volume", params: { target: "output", value: 0.3 } }]);
+});
+
+test("parameter rotate and reset before first state expire before their async work", async () => {
+    const action = createSdkAction("early-parameter");
+    const instance = trackTimers(new PluginParamAction());
+    const settings = { pluginIndex: 0, paramIndex: 2, paramName: "Threshold" };
+    pluginParams = [{ index: 2, name: "Threshold", value: 0.51, defaultValue: 0.27 }];
+    currentState = null;
+    const rotate = instance.onDialRotate(event(action, settings, 1));
+    const reset = instance.onDialDown(event(action, settings));
+    currentState = { data: { plugins: [] } };
+    await Promise.all([rotate, reset]);
+    assert.equal(action.alerts, 2);
+    assert.equal(connectionChecks, 2);
+
+    assert.deepEqual(sentActions, []);
+    assert.equal(pluginParamRequestCount, 0);
+    await instance.onDialDown(event(action, settings));
+    assert.deepEqual(sentActions, [{
+        action: "set_plugin_parameter", params: { pluginIndex: 0, paramIndex: 2, value: 0.27 },
+    }]);
 });
 
 test("volume throttle is isolated by action and target", () => {

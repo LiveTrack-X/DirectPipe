@@ -151,3 +151,43 @@ test("a stale socket close cannot disconnect or reschedule a newer connection", 
     assert.equal(client._reconnectTimer, null);
     assert.equal(FakeWebSocket.instances.length, 2);
 });
+
+test("an unavailable encoder can request one reconnect without queuing a message", () => {
+    const client = createClient();
+    assert.equal(client.ensureConnected(), false);
+    assert.equal(client.ensureConnected(), false);
+    assert.equal(FakeWebSocket.instances.length, 1);
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    assert.equal(client.ensureConnected(), true);
+    socket.emit("message", JSON.stringify({ type: "state", data: { muted: false } }));
+    assert.deepEqual(socket.sent, []);
+    client.disconnect();
+    assert.equal(client.ensureConnected(), false);
+    assert.equal(FakeWebSocket.instances.length, 1);
+});
+
+test("offline actions expire and only the current endpoint's state enables new commands", () => {
+    const client = createClient();
+    assert.equal(client.sendAction("recording_toggle"), false);
+    const first = FakeWebSocket.instances[0];
+    assert.equal(client.sendAction("monitor_toggle"), false);
+    assert.equal(client.sendAction("switch_preset_slot", { slot: 3 }), false);
+    client.reconnectNow("ws://localhost:9001");
+    const current = FakeWebSocket.instances[1];
+    current.open();
+    assert.deepEqual(current.sent, []);
+    const state = JSON.stringify({ type: "state", data: { muted: false } });
+    first.emit("message", state);
+    assert.equal(client.sendAction("recording_toggle"), false);
+    current.emit("message", state);
+    assert.deepEqual(current.sent, []);
+    assert.equal(client.sendAction("recording_toggle"), true);
+    assert.equal(current.sent.length, 1);
+    client.reconnectNow("ws://localhost:9002");
+    const next = FakeWebSocket.instances[2];
+    next.open();
+    assert.equal(client.sendAction("next_preset"), false);
+    next.emit("message", state);
+    assert.deepEqual(next.sent, []);
+});

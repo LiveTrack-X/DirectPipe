@@ -44,6 +44,7 @@ private:
     int nyquist_ = 0;
     float layoutScale_ = 1.0f;
     bool advanced_ = false, auditioning_ = false;
+    double lastLearnSeconds_ = -1, lastProgressMs_ = 0;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DspNoiseRemovalEditPanel)
 };
 }

@@ -4,7 +4,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%20|%20macOS%20|%20Linux-0078d4?style=flat-square" alt="Platform">
-  <img src="https://img.shields.io/badge/version-v4.5.5-blue?style=flat-square" alt="DirectPipe 4.5.5">
+  <img src="https://img.shields.io/badge/version-v4.5.6--dev-orange?style=flat-square" alt="DirectPipe 4.5.6 development build">
   <img src="https://img.shields.io/badge/C%2B%2B17-JUCE%207-00599C?style=flat-square&logo=cplusplus" alt="C++17">
   <img src="https://img.shields.io/badge/license-GPL--3.0-green?style=flat-square" alt="License">
   <img src="https://img.shields.io/badge/VST2%20%2B%20VST3%20%2B%20AU-supported-ff6f00?style=flat-square" alt="VST">
@@ -22,7 +22,9 @@
 
 <h3 align="center">📖 <a href="docs/QUICKSTART.md">Quick Start</a> · <a href="docs/USER_GUIDE.md">User Guide</a> · <a href="#faq">FAQ</a> · 💬 <a href="https://litt.ly/livetrack">Contact</a></h3>
 
-> [**4.5.4 다운로드 / Download 4.5.4**](https://github.com/LiveTrack-X/DirectPipe/releases/tag/v4.5.4) · [변경 사항 / Changes](docs/ReleaseNote.md) · [검증 기록 / Release checks](docs/RELEASE_4_5_4.md) · [VirusTotal](docs/RELEASE_4_5_4.md#virustotal)
+> [**4.5.5 다운로드 / Download 4.5.5**](https://github.com/LiveTrack-X/DirectPipe/releases/tag/v4.5.5) · [검증 기록 / Release checks](docs/RELEASE_4_5_5.md) · [4.5.6 로컬 변경 사항 / Local changes](docs/ReleaseNote.md)
+
+> **4.5.6 개발 중 / In development** · 아래 4.5.6 변경 사항은 로컬 빌드에 적용됩니다. 공개된 4.5.5 패키지는 그대로입니다. / The 4.5.6 changes below apply to the development build. The published 4.5.5 packages are unchanged.
 
 ## 다운로드 / Download
 
@@ -388,6 +390,8 @@ thirdparty/               VST2 SDK, ASIO SDK (not included), RNNoise (BSD-3, inc
 - **[Quick Start](docs/QUICKSTART.md) — USB 마이크 5분 설정 가이드 / 5-minute USB mic setup guide**
 - [Platform Guide](docs/PLATFORM_GUIDE.md) — 플랫폼별 가이드 (Windows/macOS/Linux) / Platform-specific setup, features, and limitations
 - [Release Notes](docs/ReleaseNote.md) — 변경 이력 / Changelog and version history
+- [4.5.6 Local checks](docs/RELEASE_4_5_6.md) — 로컬 개발 상태와 검증 범위 / Local build and verification scope
+- [4.5.5 Verification](docs/RELEASE_4_5_5.md) — 공개 버전과 검사 기록 / Published version and checks
 - [4.5.4 Verification](docs/RELEASE_4_5_4.md) — 릴리스 검증과 제한사항 / Release checks and limits
 - [4.5.2 Verification](docs/RELEASE_4_5_2.md) — 공개판 검증과 제한사항 / Published release checks and limits
 - [4.5.2 Documentation Audit](docs/DOCUMENTATION_AUDIT_4_5_2.md) — 4.5.2 문서 검토 / Documentation review for 4.5.2
@@ -484,7 +488,7 @@ Chrome/Brave/SmartScreen 경고를 코드만으로 없앨 수는 없습니다. �
 
 **macOS (Gatekeeper)**
 
-4.5.4 앱은 임시 서명되었으며 Apple 공증을 받지 않았습니다. 공식 DMG를 `checksums.sha256`과 대조하고 [Apple의 앱 실행 안내](https://support.apple.com/ko-kr/102445)를 확인하세요.
+4.5.5 앱은 임시 서명되었으며 Apple 공증을 받지 않았습니다. 공식 DMG를 `checksums.sha256`과 대조하고 [Apple의 앱 실행 안내](https://support.apple.com/ko-kr/102445)를 확인하세요.
 
 운영체제와 파일 평판에 따라 이후 버전에서도 경고가 다시 나타날 수 있습니다.
 
@@ -505,7 +509,7 @@ binary.
 
 **macOS (Gatekeeper)**
 
-The 4.5.4 app is ad-hoc signed and has no Apple notarization. Verify the official DMG against `checksums.sha256` and review [Apple’s guidance on opening apps](https://support.apple.com/en-us/102445).
+The 4.5.5 app is ad-hoc signed and has no Apple notarization. Verify the official DMG against `checksums.sha256` and review [Apple’s guidance on opening apps](https://support.apple.com/en-us/102445).
 
 The warning can reappear for a later version depending on OS and file reputation.
 </details>

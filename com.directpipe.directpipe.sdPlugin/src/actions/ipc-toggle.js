@@ -30,7 +30,7 @@ class IpcToggleAction extends SingletonAction {
 
     onKeyDown(ev) {
         const { dpClient } = require("../plugin");
-        dpClient.sendAction("ipc_toggle");
+        if (dpClient.sendAction("ipc_toggle") === false) ev.action.showAlert();
     }
 
     onWillAppear(ev) {

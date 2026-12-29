@@ -1,6 +1,6 @@
 # DirectPipe 테스트 가이드
 
-> [4.5.4 검증 / Release checks](docs/RELEASE_4_5_4.md) · [4.5.2 공개판 검증 / Published release](docs/RELEASE_4_5_2.md) · [4.4.0 다중 Receiver 검증 / Earlier Receiver checks](docs/MULTI_RECEIVER_4_4_0.md)
+> [4.5.6 로컬 검증 / Local checks](docs/RELEASE_4_5_6.md) · [4.5.5 공개판 / Published](docs/RELEASE_4_5_5.md) · [4.5.4 검증 / Release checks](docs/RELEASE_4_5_4.md) · [4.5.2 공개판 검증 / Published release](docs/RELEASE_4_5_2.md) · [4.4.0 다중 Receiver 검증 / Earlier Receiver checks](docs/MULTI_RECEIVER_4_4_0.md)
 >
 > 자동 검사 결과와 실제 OBS·DAW, 오디오 장치, 청취 및 대화형 UAC 검증은 따로 기록합니다. / Record OBS and DAW sessions, physical device checks, listening and interactive UAC separately from automated results.
 
@@ -107,6 +107,22 @@ final-file identity/checksums and exact-hash scan evidence are separate release
 gates; keep the release as draft until they pass. See [current evidence](docs/RELEASE_4_5_4.md).
 
 ---
+
+## 4.5.6 regression checks / 회귀 검증
+
+Use a new portable test folder and disposable backups. Keep the regular
+installation, saved slots and external controls separate. Windows startup
+tests launch an audio-free probe below the desktop user's temporary directory.
+
+- During plugin preparation, toggle panic, attempt bypass and request exit. Check silence on every path, one recorder stop and a coherent previous or committed snapshot. Confirm a manually muted OUT stays muted.
+- Interrupt a restore after pressing panic and input mute. Verify both on restart, together with the old gain and slot. Force a control or slot write failure during an import that requests panic. Verify the original latch, OUT state and controls.
+- Try Load Settings with a version-only file and a version-only audio section paired with valid control mappings. Both must fail before changing controls. A control-only backup and valid positive-version data without a platform field must work.
+- With a missing plug-in array, check the fallback chain. Try invalid slot files, a full backup with an unknown key, an empty backup and an A-only merge. Check old copies after failures and the scope listed in the restore dialog.
+- Restart with input muted. Test REC with a disconnected device, no frames and actual silent frames. Only the last of these should become a playable take.
+- Start Learn, pause callbacks and press Finish. Save immediately and compare the learned state after audio resumes. Test a silent or interrupted replacement.
+- Replay metadata and format changes during a simulated Windows reopen. Confirm one real change after the suppression window and bounded retries when reads fail.
+- Verify fresh state, silence and single fader steps. Run the Stream Deck tests with Node.js 24. Drop the connection before a press and verify no command reappears at the new endpoint. Turn the volume encoder twice and reset a parameter before the first state. Check for rejected gestures, then verify that the first fresh volume step uses the host value.
+- Check Windows host and paired updates with ready, missing and stale acknowledgements. Inspect retained files on failure and the cleanup warning for a locked ZIP.
 
 ## 4.5.4 안정화 회귀 검사 / Stabilization regressions
 

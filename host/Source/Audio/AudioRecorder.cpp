@@ -23,6 +23,9 @@
 
 #include "AudioRecorder.h"
 #include "../Control/Log.h"
+#include <algorithm>
+#include <utility>
+#include <vector>
 
 namespace directpipe {
 
@@ -247,6 +250,9 @@ void AudioRecorder::finishRecording(bool onlyIfFailed)
                 pendingLossWarnings_.push_back("Recording lost " + juce::String(completedDroppedBlocks)
                     + (completedDroppedBlocks == 1 ? " audio block in " : " audio blocks in ")
                     + completedFile.getFileName());
+            } else if (completedSamples == 0) {
+                pendingLossWarnings_.push_back("Recording received no audio frames. Check your device: "
+                    + completedFile.getFileName());
             }
         }
     }
@@ -259,7 +265,9 @@ void AudioRecorder::finishRecording(bool onlyIfFailed)
             : 0.0;
         auto fileSize = completedFile.getSize();
         auto summary = "Stopped. File: " + completedFile.getFullPathName() + " (" + juce::String(seconds, 1) + "s)";
-        if (completedDroppedBlocks > 0)
+        if (completedSamples == 0 && completedDroppedBlocks == 0)
+            Log::warn("REC", summary + " no audio frames");
+        else if (completedDroppedBlocks > 0)
             Log::warn("REC", summary + " droppedBlocks=" + juce::String(completedDroppedBlocks));
         else
             Log::info("REC", summary);
@@ -336,17 +344,24 @@ juce::File AudioRecorder::findLatestRecordingFile(const juce::File& folder)
     juce::Array<juce::File> recordings;
     folder.findChildFiles(recordings, juce::File::findFiles, false, "DirectPipe_*.wav");
 
-    juce::File latest;
-    for (const auto& candidate : recordings) {
-        if (!latest.existsAsFile()
-            || candidate.getLastModificationTime().toMilliseconds()
-                   > latest.getLastModificationTime().toMilliseconds()
-            || (candidate.getLastModificationTime() == latest.getLastModificationTime()
-                && candidate.getFileName().compareNatural(latest.getFileName()) > 0)) {
-            latest = candidate;
-        }
+    // Read headers newest first, stopping at the first playable take. An
+    // interrupted, header-only file must not hide the previous recording.
+    std::vector<std::pair<juce::Time, juce::File>> candidates;
+    candidates.reserve(static_cast<size_t>(recordings.size()));
+    for (const auto& file : recordings)
+        candidates.emplace_back(file.getLastModificationTime(), file);
+    std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
+        return a.first != b.first ? a.first > b.first
+                                  : a.second.getFileName().compareNatural(b.second.getFileName()) > 0;
+    });
+    juce::WavAudioFormat wav;
+    for (const auto& candidate : candidates) {
+        auto input = candidate.second.createInputStream();
+        if (!input) continue;
+        std::unique_ptr<juce::AudioFormatReader> reader(wav.createReaderFor(input.release(), true));
+        if (reader && reader->lengthInSamples > 0) return candidate.second;
     }
-    return latest;
+    return {};
 }
 
 double AudioRecorder::getRecordedSeconds() const

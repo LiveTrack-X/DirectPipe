@@ -330,7 +330,14 @@ void DspNoiseRemovalEditPanel::refresh()
     // is still picking up a mode change or the start/end of learning.
     if (copied && (snapshot.realtime != !manual || snapshot.learning != learning))
         snapshot.active = false;
-    spectrumView_.updateSnapshot(copied ? &snapshot : nullptr, juce::Time::getMillisecondCounterHiRes());
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    spectrumView_.updateSnapshot(copied ? &snapshot : nullptr, now);
+    const double seconds = learning ? processor_.getLearnSeconds() : -1;
+    if (seconds != lastLearnSeconds_) {
+        lastProgressMs_ = now;
+        lastLearnSeconds_ = seconds;
+    }
+    const bool waiting = learning && now - lastProgressMs_ >= 750;
     const bool active = processor_.isActive();
     const bool ready = processor_.hasLearnedProfile();
     autoMode_.setToggleState(!manual, juce::dontSendNotification);
@@ -354,14 +361,16 @@ void DspNoiseRemovalEditPanel::refresh()
     status_.setText(!active ? "Audio unavailable" : zero ? "Reduction is off"
         : emptyBand ? "No frequencies in range"
         : !manual ? "Automatic noise reduction"
-        : learning ? "Learning background noise   " + juce::String(processor_.getLearnSeconds(), 1) + " s"
+        : waiting ? "Waiting for audio"
+                    : learning ? "Learning background noise   " + juce::String(seconds, 1) + " s"
         : rejected ? "No usable audio captured" : ready ? "Using learned noise" : "Learn your background noise",
         juce::dontSendNotification);
     detail_.setText(!active ? processor_.getStatusText().upToFirstOccurrenceOf(";", false, false)
         : zero ? (advanced_ ? "Raise Reduction to remove noise." : "Open Advanced and raise Reduction to remove noise.")
         : emptyBand ? (advanced_ ? "Choose Full band or widen the frequency range." : "Open Advanced and choose Full band.")
         : !manual ? "Adapts automatically as background noise changes."
-        : learning ? "Stay quiet. Choose Finish Learning when ready."
+        : waiting ? "Check input or turn bypass off. Finish uses captured audio."
+                    : learning ? "Stay quiet. Choose Finish Learning when ready."
         : rejected ? (ready ? "Previous settings kept. Check your input and retry." : "Check the input and try again.")
         : ready ? "Relearn if your background changes." : "Start when only background noise is audible.",
         juce::dontSendNotification);

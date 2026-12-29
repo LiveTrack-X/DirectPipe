@@ -49,25 +49,36 @@ ActionHandler::ActionHandler(AudioEngine& engine, PresetManager& presetMgr,
 // OFF (mute=false): Restore monitor/output/IPC to saved states.
 // Recording does NOT auto-restart on unmute — intentional design.
 // The user may have lost the take during panic and should consciously re-engage.
+void ActionHandler::engagePanicMute()
+{
+    auto& router = engine_.getOutputRouter();
+    engine_.setMuted(true);
+    auto& recorder = engine_.getRecorder();
+    if (!panicRestorePending_) {
+        preMuteMonitorEnabled_ = router.isEnabled(OutputRouter::Output::Monitor);
+        preMuteOutputMuted_ = engine_.isOutputManuallyMuted();
+        preMuteVstEnabled_ = engine_.isIpcEnabled();
+        preMuteRecordingActive_ = recorder.isRecording();
+        panicRestorePending_ = true;
+    } else {
+        // An import cannot undo a local manual block while panic is latched.
+        preMuteOutputMuted_ = preMuteOutputMuted_ || engine_.isOutputManuallyMuted();
+    }
+    router.setEnabled(OutputRouter::Output::Monitor, false);
+    engine_.setMonitorEnabled(false);
+    if (engine_.isIpcEnabled()) engine_.setIpcEnabled(false);
+    if (recorder.isRecording()) {
+        const auto lastFile = recorder.getRecordingFile();
+        recorder.stopRecording();
+        if (onRecordingStopped) onRecordingStopped(lastFile);
+    }
+}
+
 void ActionHandler::doPanicMute(bool mute)
 {
     auto& router = engine_.getOutputRouter();
     if (mute) {
-        engine_.setMuted(true);
-        preMuteMonitorEnabled_ = router.isEnabled(OutputRouter::Output::Monitor);
-        preMuteOutputMuted_ = engine_.isOutputManuallyMuted();
-        preMuteVstEnabled_ = engine_.isIpcEnabled();
-        preMuteRecordingActive_ = engine_.getRecorder().isRecording();
-        panicRestorePending_ = true;
-        router.setEnabled(OutputRouter::Output::Monitor, false);
-        engine_.setMonitorEnabled(false);
-        if (preMuteVstEnabled_) engine_.setIpcEnabled(false);
-        auto& recorder = engine_.getRecorder();
-        if (recorder.isRecording()) {
-            auto lastFile = recorder.getRecordingFile();
-            recorder.stopRecording();
-            if (onRecordingStopped) onRecordingStopped(lastFile);
-        }
+        engagePanicMute();
     } else {
         bool restoreMuted = engine_.isOutputNone() ? true : preMuteOutputMuted_;
         engine_.setOutputMuted(restoreMuted);
@@ -93,16 +104,10 @@ void ActionHandler::doPanicMute(bool mute)
 
 void ActionHandler::restorePanicMuteFromSettings()
 {
-    if (!engine_.isMuted()) return;
-    auto& router = engine_.getOutputRouter();
-    preMuteMonitorEnabled_ = router.isEnabled(OutputRouter::Output::Monitor);
-    preMuteOutputMuted_ = engine_.isOutputManuallyMuted();
-    preMuteVstEnabled_ = engine_.isIpcEnabled();
-    preMuteRecordingActive_ = false;
-    panicRestorePending_ = true;
-    router.setEnabled(OutputRouter::Output::Monitor, false);
-    engine_.setMonitorEnabled(false);
-    if (preMuteVstEnabled_) engine_.setIpcEnabled(false);
+    if (engine_.isMuted())
+        engagePanicMute();
+    else
+        panicRestorePending_ = false;
 }
 
 // ─── Button Toggle Methods ───────────────────────────────────────────────────
@@ -137,7 +142,7 @@ void ActionHandler::toggleIpcMute()
 
 void ActionHandler::togglePanicMute()
 {
-    doPanicMute(!(engine_.isMuted() || panicRestorePending_));
+    doPanicMute(!engine_.isMuted());
 }
 
 // ─── Action Dispatch ─────────────────────────────────────────────────────────
@@ -153,13 +158,13 @@ void ActionHandler::handle(const ActionEvent& event)
 {
     switch (event.action) {
         case Action::PluginBypass: {
-            if (engine_.isMuted()) break;
+            if (engine_.isMuted() || loadingSlot_.load()) break;
             engine_.getVSTChain().togglePluginBypassed(event.intParam);
             break;
         }
 
         case Action::MasterBypass: {
-            if (engine_.isMuted()) break;
+            if (engine_.isMuted() || loadingSlot_.load()) break;
             bool anyActive = false;
             for (int i = 0; i < engine_.getVSTChain().getPluginCount(); ++i) {
                 if (!engine_.getVSTChain().isPluginBypassed(i)) { anyActive = true; break; }
@@ -202,7 +207,7 @@ void ActionHandler::handle(const ActionEvent& event)
                 if (targetMuted != engine_.isMuted() || (!targetMuted && panicRestorePending_))
                     doPanicMute(targetMuted);
             } else {
-                doPanicMute(!(engine_.isMuted() || panicRestorePending_));
+                doPanicMute(!engine_.isMuted());
             }
             break;
 
@@ -262,7 +267,7 @@ void ActionHandler::handle(const ActionEvent& event)
             } else {
                 auto& monitor = engine_.getLatencyMonitor();
                 double sr = monitor.getSampleRate();
-                if (sr <= 0.0) {
+                if (sr <= 0.0 || !engine_.isCurrentAudioDeviceReady() || engine_.isRestoringSettings()) {
                     juce::Logger::writeToLog("Recording: no audio device active");
                     if (onNotification)
                         onNotification("Recording failed - no audio device is active",
@@ -327,6 +332,7 @@ void ActionHandler::handle(const ActionEvent& event)
         }
 
         case Action::AutoProcessorsAdd: {
+            if (loadingSlot_.load()) break;
             if (onAutoPresetSwitch) {
                 onAutoPresetSwitch();
             } else {

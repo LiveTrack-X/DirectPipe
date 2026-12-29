@@ -3,6 +3,29 @@
 Date: 2026-11-12
 Status: Current backup/restore behavior, introduced in 4.5.0; diagnostic checkpoints below are historical. See [4.5.4 checks](RELEASE_4_5_4.md), [4.5.2 published verification](RELEASE_4_5_2.md) and [historical 4.5.0 verification](RELEASE_4_5_0.md).
 
+## Local 4.5.6 changes
+
+Load Settings checks for applicable audio, application or control fields
+before writing any files. A control-only backup is valid. A supplied audio
+section with only a version, a slot number or a plug-in array is insufficient.
+An interrupted settings transaction preserves the previous complete chain.
+Only new local requests to engage panic or input mute can be added to
+shutdown recovery while that transaction is pending.
+
+Full Restore validates before displaying a confirmation. The preview lists
+slots to write and slots to clear, including Auto. The reader accepts A–E
+and the Auto key `*`. An unknown slot, empty full backup, invalid chain or
+version-only audio section stops the restore before any file change.
+Audio plus slots describes a complete replacement. Slot-only files merge
+the named slots and keep a readable previous copy. Replacing an active slot
+this way leaves the current chain detached.
+
+Load Preset ignores an imported slot number. An empty chain does not erase a
+saved slot or its fallback files during autosave. A local startup snapshot
+must contain a plug-in array, which may be empty. A complete fallback takes
+precedence over legacy device-only files. A failed recovery keeps autosave
+paused. Input mute belongs to local startup state.
+
 ## Requested behavior
 
 When loading a settings (`.dpbackup`) or full (`.dpfullbackup`) backup fails,

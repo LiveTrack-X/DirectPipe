@@ -27,9 +27,10 @@ public:
     ~EndpointChangeWatcher();
 
     void setInputDeviceName(const juce::String& deviceName);
-    // Both functions run on the message thread. A property notification by
-    // itself is only a hint, so also check the current stream before recovery.
-    void setCallback(Callback callback, std::function<bool()> isStreamReady = {});
+    // All callbacks run on the message thread. During an intentional reopen
+    // retain format/effects hints without advancing the comparison baseline.
+    void setCallback(Callback callback, std::function<bool()> isStreamReady = {},
+                     std::function<bool()> deferProperties = {});
     void start();
     void stop();
 

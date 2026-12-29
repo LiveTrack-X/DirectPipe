@@ -618,7 +618,7 @@ TEST_F(StateSerializationTest, StateContainsBooleanFlags) {
 TEST_F(StateSerializationTest, StateContainsAudioParams) {
     broadcaster->updateState([](AppState& state) {
         state.latencyMs = 5.2f;
-        state.inputLevelDb = -12.5f;
+        state.inputLevelDb = 0.125f;
         state.cpuPercent = 3.7f;
         state.sampleRate = 48000.0;
         state.bufferSize = 128;
@@ -631,7 +631,7 @@ TEST_F(StateSerializationTest, StateContainsAudioParams) {
     ASSERT_NE(data, nullptr);
 
     EXPECT_NEAR(static_cast<double>(data->getProperty("latency_ms")), 5.2, 0.1);
-    EXPECT_NEAR(static_cast<double>(data->getProperty("level_db")), -12.5, 0.1);
+    EXPECT_NEAR(static_cast<double>(data->getProperty("level_db")), 0.125, 1.0e-6);
     EXPECT_NEAR(static_cast<double>(data->getProperty("cpu_percent")), 3.7, 0.1);
     EXPECT_DOUBLE_EQ(static_cast<double>(data->getProperty("sample_rate")), 48000.0);
     EXPECT_EQ(static_cast<int>(data->getProperty("buffer_size")), 128);
@@ -662,6 +662,25 @@ TEST_F(StateSerializationTest, AudioRunningSerializesTypedActualStateInsteadOfSa
         EXPECT_EQ(static_cast<bool>(data->getProperty("audio_running")), running);
         EXPECT_DOUBLE_EQ(static_cast<double>(data->getProperty("sample_rate")), 48000.0);
     }
+}
+
+TEST_F(StateSerializationTest, SmallControlStepsAndLinearRmsIncludingSilenceReachListeners) {
+    juce::MessageManager::getInstance();
+    struct Listener final : StateListener {
+        void onStateChanged(const AppState& s) override { volumes.push_back(s.outputVolume); level = s.inputLevelDb; }
+        std::vector<float> volumes;
+        float level = 0.0f;
+    } listener;
+    broadcaster->addListener(&listener);
+    for (float step : {0.50f, 0.51f, 0.52f, 0.52f})
+        broadcaster->updateState([step](AppState& s) { s.outputVolume = step; });
+    EXPECT_EQ(listener.volumes, (std::vector<float>{0.50f, 0.51f, 0.52f}));
+    for (float level : {0.01f, 0.125f, 0.4f, 0.0f}) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(280));
+        broadcaster->updateState([level](AppState& s) { s.inputLevelDb = level; });
+        EXPECT_FLOAT_EQ(listener.level, level);
+    }
+    broadcaster->removeListener(&listener);
 }
 
 TEST_F(StateSerializationTest, AudioRunningChangesBroadcastImmediatelyWithoutOtherStateChanges) {

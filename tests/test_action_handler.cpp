@@ -114,6 +114,51 @@ TEST_F(ActionHandlerTest, SetInputVolumeSynchronizesAcceptedEngineGain) {
 }
 
 // Test 1: Panic mute engage — engine becomes muted, callback fired
+TEST_F(ActionHandlerTest, ImportedPanicStopsRecordingAndKeepsManualOutputBlocked) {
+    auto& recorder = engine_->getRecorder();
+    const auto take = configDir_.getChildFile("take.wav");
+    ASSERT_TRUE(recorder.startRecording(take, 48000.0, 2));
+    int stops = 0;
+    handler_->onRecordingStopped = [&](const juce::File& file) { EXPECT_EQ(take, file); ++stops; };
+    engine_->setOutputMuted(true);
+    engine_->setMuted(true);
+    handler_->restorePanicMuteFromSettings();
+    handler_->restorePanicMuteFromSettings();
+    EXPECT_FALSE(recorder.isRecording());
+    EXPECT_EQ(1, stops);
+    handler_->togglePanicMute();
+    EXPECT_FALSE(engine_->isMuted());
+    EXPECT_TRUE(engine_->isOutputManuallyMuted());
+    EXPECT_FALSE(recorder.isRecording());
+    handler_->togglePanicMute();
+    EXPECT_TRUE(engine_->isMuted());
+}
+
+TEST_F(ActionHandlerTest, BypassDuringLoadCannotDropTheOuterGuardOrWriteSlots) {
+    auto a = PresetManager::getSlotFile(0);
+    ASSERT_TRUE(a.replaceWithText(R"({"version":4,"plugins":[]})"));
+    presetMgr_->setActiveSlot(0);
+    loadingSlot_ = true;
+    ActionEvent ev;
+    ev.action = Action::MasterBypass;
+    handler_->handle(ev);
+    EXPECT_TRUE(loadingSlot_.load());
+    EXPECT_TRUE(a.existsAsFile());
+}
+
+TEST_F(ActionHandlerTest, NoDeviceCannotStartAZeroLengthTake) {
+    ASSERT_EQ(nullptr, engine_->getDeviceManager().getCurrentAudioDevice());
+    int warnings = 0;
+    handler_->onNotification = [&](const juce::String&, NotificationLevel) { ++warnings; };
+    handler_->getRecordingFolder = [this] { return configDir_; };
+    ActionEvent ev;
+    ev.action = Action::RecordingToggle;
+    handler_->handle(ev);
+    EXPECT_FALSE(engine_->getRecorder().isRecording());
+    EXPECT_EQ(1, warnings);
+    EXPECT_EQ(0, configDir_.getNumberOfChildFiles(juce::File::findFiles, "*.wav"));
+}
+
 TEST_F(ActionHandlerTest, PanicMuteEngage) {
     bool callbackFired = false;
     handler_->onPanicStateChanged = [&](bool muted) {

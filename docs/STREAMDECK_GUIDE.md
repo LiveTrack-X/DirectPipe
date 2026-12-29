@@ -1,6 +1,6 @@
 # DirectPipe Stream Deck Plugin / 스트림 덱 플러그인
 
-> **DirectPipe 4.5.5 · Stream Deck 4.5.5.0** · [검증 기록 / Release checks](RELEASE_4_5_5.md)
+> **DirectPipe 4.5.6 · Stream Deck 4.5.6.0** · [로컬 검증 / Local checks](RELEASE_4_5_6.md)
 
 > **4.4.0.0** — Action IDs, saved settings and the control protocol are unchanged. Receiver upkeep is available through the Windows host **Settings > Update Receiver...**, separately from Stream Deck installation. The 4.3.0 host updater replaces only the host; update Receivers after launching 4.4.0. / 액션·설정·프로토콜은 유지합니다. 4.3.0 자동 갱신은 본체만 교체하므로 4.4.0 실행 후 Windows Settings에서 Receiver도 갱신하세요.
 
@@ -28,7 +28,7 @@ DirectPipe Stream Deck 플러그인은 WebSocket으로 호스트에 연결하여
 ## Prerequisites / 요구 사항
 
 - **DirectPipe** running with WebSocket server enabled (port 8765) / DirectPipe 실행 중 (WebSocket 서버 활성화)
-- **Elgato Stream Deck** software v7.1+ for the 4.5.5.0 plug-in / 4.5.5.0 플러그인은 Stream Deck 소프트웨어 v7.1+ 필요
+- **Elgato Stream Deck** software v7.1+ for the 4.5.6.0 plug-in / 4.5.6.0 플러그인은 Stream Deck 소프트웨어 v7.1+ 필요
 - **Node.js** v24 (runtime provided by Stream Deck) / Node.js v24 (Stream Deck이 런타임 제공)
 
 ---
@@ -67,9 +67,10 @@ Connects via WebSocket on `ws://localhost:8765`. / WebSocket으로 연결.
 Discovery and user actions trigger immediate retries; ordinary disconnects use exponential backoff rather than fixed-interval availability polling. / discovery와 사용자 조작은 즉시 재시도를 트리거하고, 일반 연결 해제는 고정 주기 availability polling 대신 exponential backoff를 사용합니다.
 
 - **UDP Discovery**: The plugin binds UDP 8767 before its first WebSocket attempt. DirectPipe announces `DIRECTPIPE_READY:<actualPort>` immediately and every 2 seconds while running, so plugin restarts still discover fallback ports 8766-8770. / 플러그인은 첫 WebSocket 연결 전에 UDP 8767을 bind합니다. DirectPipe는 시작 즉시, 그리고 실행 중 2초마다 실제 포트를 알려 플러그인을 나중에 재시작해도 fallback 포트 8766-8770을 찾습니다.
-- **User action trigger**: Pressing any button or rotating a dial while disconnected triggers an immediate reconnection attempt. / 연결 해제 상태에서 버튼/다이얼 조작 시 즉시 재연결 시도.
+- **Reconnect on input** · When the host is unavailable, a button or dial can request an immediate retry. The plug-in drops the command. / 연결이 끊겼을 때 버튼이나 다이얼을 조작하면 즉시 재연결을 시도할 수 있습니다. 그때 입력한 명령은 저장하지 않습니다.
+- Wait for a volume reading before turning its dial. Early turns and parameter resets cannot change a new connection. / 볼륨 값이 표시된 후 다이얼을 돌리세요. 그 전에 돌린 값이나 파라미터 초기화 요청은 새 연결로 전달되지 않습니다.
 - **Startup**: Initial `connect()` on plugin load — connects immediately if DirectPipe is already running. / 플러그인 시작 시 1회 연결 시도 — DirectPipe가 이미 실행 중이면 즉시 연결.
-- Pending message queue (cap 50) while disconnected / 연결 해제 중 대기 큐 (최대 50)
+- Commands expire while disconnected or awaiting fresh state. Press again when status returns. / 연결이 끊겼거나 새 상태를 받기 전에는 명령을 버립니다. 상태가 표시되면 다시 누르세요.
 
 While disconnected, all buttons show an alert indicator. / 연결 해제 시 모든 버튼에 경고 표시.
 
@@ -303,13 +304,13 @@ Dual-app setup with VB-Cable (Discord) + DirectPipe Receiver (OBS) + Monitor (he
 
 ### SDK Version / SDK 버전
 
-Built with `@elgato/streamdeck` v2.0.1 (npm), SDKVersion 3 in manifest, plugin version 4.5.5.0. Uses `SingletonAction` class-based architecture. / `@elgato/streamdeck` v2.0.1 (npm), manifest SDKVersion 3, 플러그인 버전 4.5.5.0. SingletonAction 클래스 기반 아키텍처.
+Built with `@elgato/streamdeck` v2.0.1 (npm), SDKVersion 3 in manifest, plugin version 4.5.6.0. Uses `SingletonAction` class-based architecture. / `@elgato/streamdeck` v2.0.1 (npm), manifest SDKVersion 3, 플러그인 버전 4.5.6.0. SingletonAction 클래스 기반 아키텍처.
 
 ### WebSocket 클라이언트 / WebSocket Client (`websocket-client.js`)
 
 - EventEmitter-based: `connected`, `disconnected`, `state`, `error`, `message` events / 이벤트 기반
 - Ping keepalive every 15s / 15초마다 핑 유지
-- Pending message queue (cap 50) during disconnection / 연결 해제 중 대기 큐 (최대 50)
+- Commands expire while disconnected or awaiting fresh state. Press again when status returns. / 연결이 끊겼거나 새 상태를 받기 전에는 명령을 버립니다. 상태가 표시되면 다시 누르세요.
 - Immediate `reconnectNow()` on UDP discovery or user action, plus 2-10s exponential-backoff retries after ordinary disconnects / UDP discovery 또는 사용자 조작 시 즉시 `reconnectNow()`, 일반 연결 해제 후에는 2-10초 exponential-backoff 재시도
 
 ### Settings Cache / 설정 캐시

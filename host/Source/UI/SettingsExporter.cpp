@@ -38,6 +38,23 @@ void stripSettingsOnlyPresetState(juce::DynamicObject& audioObj)
     audioObj.removeProperty("activeSlot");
 }
 
+bool hasApplicableSettings(const juce::DynamicObject& audio)
+{
+    // Check for a field the settings importer actually consumes. Unknown
+    // additions alongside a known setting are fine across app versions.
+    static constexpr const char* keys[] = {
+        "sampleRate", "bufferSize", "inputGain", "muted", "deviceType",
+        "inputDevice", "outputDevice", "outputNone", "outputMuted",
+        "inputChannelMask", "outputChannelMask", "outputs", "channelMode",
+        "monoInputEnabled", "ipcEnabled", "auditMode", "safetyLimiter",
+        "startMinimizedToTray", "windowsMicLevelHold", "recordingFolder"
+    };
+    for (const auto* key : keys)
+        if (!audio.getProperty(key).isVoid())
+            return true;
+    return false;
+}
+
 juce::File slotBakFileFor(const juce::File& file)
 {
     return file.getSiblingFile(file.getFileName() + ".bak");
@@ -373,36 +390,98 @@ bool parseBackup(const juce::String& json, juce::var& parsed,
     return true;
 }
 
-bool buildSlotRestorePlan(const juce::DynamicObject& slots,
-                          std::vector<SlotRestoreEntry>& plan,
-                          SettingsExporter::RestoreDiagnostics& diagnostic)
+bool buildFullRestorePlan(const juce::String& json, juce::var& parsed,
+                          std::vector<SlotRestoreEntry>& plan, SettingsExporter::RestoreDiagnostics& diagnostic)
 {
     plan.clear();
-    plan.reserve(PresetManager::kNumSlots);
+    if (!parseBackup(json, parsed, diagnostic)) return false;
+    auto& root = *parsed.getDynamicObject();
+    if (root.hasProperty("type") && root.getProperty("type").toString() != "full")
+        return diagnostic.fail("backup format", "This file is not a full backup.",
+                               "Choose a DirectPipe full backup or use Load Settings.");
+    if (!propertyIsObjectIfPresent(root, "audioSettings", "audio settings", diagnostic)
+        || !propertyIsObjectIfPresent(root, "controlConfig", "control settings", diagnostic)
+        || !propertyIsObjectIfPresent(root, "presetSlots", "preset slots", diagnostic))
+        return false;
+    if (root.hasProperty("controlConfig") && !isValidControlConfig(root.getProperty("controlConfig")))
+        return diagnostic.fail("control settings", "The control configuration has invalid fields.",
+                               "Check the backup's hotkey, MIDI and server settings, or export it again.");
 
+    const auto audio = root.getProperty("audioSettings");
+    const auto slots = root.getProperty("presetSlots");
+    const auto* object = slots.getDynamicObject();
+    if (!root.hasProperty("audioSettings") && !root.hasProperty("controlConfig")
+        && (!object || object->getProperties().size() == 0))
+        return diagnostic.fail("backup format", "There are no settings or slots to restore.",
+                               "Choose a complete backup or export the source settings again.");
+
+    if (auto* settings = audio.getDynamicObject()) {
+        // A version alone cannot authorize erasure. Legacy settings-only
+        // snapshots include the device timing pair instead of a plug-in list.
+        const auto rate = settings->getProperty("sampleRate");
+        const bool hasTiming = (rate.isDouble() || rate.isInt() || rate.isInt64())
+            && std::isfinite(static_cast<double>(rate)) && static_cast<double>(rate) > 0
+            && isIntegralInRange(settings->getProperty("bufferSize"), 1, (std::numeric_limits<int>::max)());
+        if ((!settings->hasProperty("plugins") && !hasTiming)
+            || !PresetManager::isPresetJSONStructurallyValid(juce::JSON::toString(audio)))
+            return diagnostic.fail("audio settings", "The audio settings or saved plug-in list are incomplete.",
+                                   "Choose an intact backup or export it again.");
+        // Never bind the live chain to an omitted slot on the next autosave.
+        const int index = static_cast<int>(audio.getProperty("activeSlot", -1));
+        if (!isIntegralInRange(settings->getProperty("activeSlot"), 0, PresetManager::kNumSlots - 1)
+            || !settings->hasProperty("plugins")
+            || !slots.hasProperty(juce::String::charToString(PresetManager::slotLabel(index))))
+            settings->setProperty("activeSlot", -1);
+    }
+    if (!object) return true;
+    int recognized = 0;
+    plan.reserve(PresetManager::kNumSlots);
     for (int i = 0; i < PresetManager::kNumSlots; ++i) {
         SlotRestoreEntry entry;
         entry.slotIndex = i;
         entry.key = juce::String::charToString(PresetManager::slotLabel(i));
-
-        if (slots.hasProperty(entry.key)) {
-            auto slotVar = slots.getProperty(entry.key);
-            if (!slotVar.isObject()) {
-                return diagnostic.fail("preset slots", "Slot " + entry.key + " is not an object.",
-                                       "Use an intact full backup or re-export the affected slot.");
-            }
-
+        if (object->hasProperty(entry.key)) {
+            ++recognized;
             entry.presentInBackup = true;
-            entry.json = juce::JSON::toString(slotVar, true);
-            if (!PresetManager::isChainJSONStructurallyValid(entry.json)) {
+            entry.json = juce::JSON::toString(object->getProperty(entry.key), true);
+            if (!PresetManager::isChainJSONStructurallyValid(entry.json))
                 return diagnostic.fail("preset slots", "Slot " + entry.key + " has invalid chain data.",
-                                       "Use an intact full backup; check the slot's plug-in list and saved state.");
-            }
+                                       "Check the slot's plug-in list and saved state.");
+        } else if (!audio.isObject()) {
+            // Slot-only imports merge. Exclude untouched slots even from rollback.
+            continue;
         }
-
         plan.push_back(std::move(entry));
     }
+    if (recognized != object->getProperties().size())
+        return diagnostic.fail("preset slots", "The backup contains an unknown slot name.",
+                               "Use A through E and * for Auto. No slots were changed.");
+    return true;
+}
 
+bool replacesActiveSlot(const std::vector<SlotRestoreEntry>& plan, int active)
+{
+    for (const auto& entry : plan)
+        if (entry.presentInBackup && entry.slotIndex == active) return true;
+    return false;
+}
+
+bool commitSlotRestore(const std::vector<SlotRestoreEntry>& plan, bool replaceAll,
+                       SettingsExporter::RestoreDiagnostics& diagnostics)
+{
+    for (const auto& entry : plan) {
+        if (!entry.presentInBackup) {
+            if (replaceAll && !deleteSlotRestoreFileFamily(entry.slotIndex))
+                return diagnostics.fail("slot write", "Slot " + entry.key + " could not be cleared.",
+                                        "Check Slots-folder write permissions and locked preset files.");
+            continue;
+        }
+        if (!atomicWriteFile(PresetManager::getSlotFile(entry.slotIndex), entry.json,
+                             PresetManager::isChainJSONStructurallyValid)
+            || (replaceAll && !deleteSlotRestoreBackups(entry.slotIndex)))
+            return diagnostics.fail("slot write", "Slot " + entry.key + " or its restore files could not be written.",
+                                    "Check Slots-folder write permissions, free disk space and file locks.");
+    }
     return true;
 }
 
@@ -574,6 +653,20 @@ bool SettingsExporter::importAll(const juce::String& json,
 
     const bool hasAudioSettings = root->hasProperty("audioSettings");
     const bool hasControlConfig = root->hasProperty("controlConfig");
+    if (!hasAudioSettings && !hasControlConfig)
+        return diagnostic.fail("backup format", "There are no settings to load.",
+                               "Use Full Restore for slots or select a settings backup.");
+
+    juce::String audioJson;
+    if (hasAudioSettings) {
+        auto audio = root->getProperty("audioSettings");
+        auto& settings = *audio.getDynamicObject(); // checked above
+        stripSettingsOnlyPresetState(settings);
+        audioJson = juce::JSON::toString(audio, false);
+        if (!hasApplicableSettings(settings) || !PresetManager::isPresetJSONStructurallyValid(audioJson))
+            return diagnostic.fail("audio settings", "The audio settings section is empty or invalid.",
+                                   "Select an intact settings backup or export the source settings again.");
+    }
 
     juce::String stagedControlJson;
     ControlConfig stagedControlConfig;
@@ -619,23 +712,17 @@ bool SettingsExporter::importAll(const juce::String& json,
         return false;
     };
 
-    // Import audio/output settings (strip plugins to avoid overwriting VST chain)
-    if (hasAudioSettings) {
-        auto audioSettings = root->getProperty("audioSettings");
-        if (auto* audioObj = audioSettings.getDynamicObject())
-            stripSettingsOnlyPresetState(*audioObj);
-        auto audioJson = juce::JSON::toString(audioSettings, false);
-        if (!presetManager.importFromJSON(audioJson)) {
-            return failImport("audio settings", "Audio or application settings could not be restored.",
-                              "Check the backup format and earlier audio-device or application-settings log entries.");
-        }
-    }
+    PresetManager::PendingPanic panic;
+    if (hasAudioSettings && !presetManager.importFromJSON(audioJson, nullptr, &panic))
+        return failImport("audio settings", "Audio or application settings could not be restored.",
+                          "Check the backup format and earlier audio-device or application-settings log entries.");
 
     // Import control config
     if (hasControlConfig && !controlStore.save(stagedControlConfig))
         return failImport("control write", "The restored control configuration could not be saved.",
                           "Check configuration-folder write permissions, free disk space and file locks.");
 
+    presetManager.commitImportedPanic(panic);
     // Settings-only imports leave A–E and Auto slot files untouched,
     // including when a v1 settings backup contains presetSlots.
 
@@ -728,41 +815,15 @@ bool SettingsExporter::importFullBackup(const juce::String& json,
 
     juce::Logger::writeToLog("[PRESET] Import: tier=full, platform=" + getCurrentPlatform());
     juce::var parsed;
-    if (!parseBackup(json, parsed, diagnostic))
-        return false;
+    std::vector<SlotRestoreEntry> slotPlan;
+    if (!buildFullRestorePlan(json, parsed, slotPlan, diagnostic)) return false;
     auto* root = parsed.getDynamicObject();
-
-    if (!propertyIsObjectIfPresent(*root, "audioSettings", "audio settings", diagnostic)
-        || !propertyIsObjectIfPresent(*root, "controlConfig", "control settings", diagnostic))
-        return false;
-    if (root->hasProperty("controlConfig")
-        && !isValidControlConfig(root->getProperty("controlConfig"))) {
-        return diagnostic.fail("control settings", "The control configuration has invalid fields.",
-                               "Check the backup's hotkey, MIDI and server settings, or export it again.");
-    }
-
     const bool hasAudioSettings = root->hasProperty("audioSettings");
     const bool hasControlConfig = root->hasProperty("controlConfig");
-
-    if (hasAudioSettings) {
-        auto* audioRoot = root->getProperty("audioSettings").getDynamicObject();
-        if (audioRoot && audioRoot->hasProperty("plugins")) {
-            return diagnostic.fail("restore method", "This backup contains a plug-in chain and needs asynchronous restoration.",
-                                   "Use Full Restore in DirectPipe settings to restore this backup.");
-        }
-    }
-
-    std::vector<SlotRestoreEntry> slotPlan;
-    const bool hasPresetSlots = root->hasProperty("presetSlots");
-    if (hasPresetSlots) {
-        auto* slots = root->getProperty("presetSlots").getDynamicObject();
-        if (!slots) {
-            return diagnostic.fail("preset slots", "The slot section must be an object.",
-                                   "Use an intact full backup or export its slots again.");
-        }
-        if (!buildSlotRestorePlan(*slots, slotPlan, diagnostic))
-            return false;
-    }
+    const bool hasPresetSlots = !slotPlan.empty();
+    if (root->getProperty("audioSettings").hasProperty("plugins"))
+        return diagnostic.fail("restore method", "This backup contains a plug-in chain and needs asynchronous restoration.",
+                               "Use Full Restore in DirectPipe settings to restore this backup.");
 
     std::vector<FileSnapshot> slotSnapshots;
     if (hasPresetSlots && !captureSlotRestoreSnapshots(slotPlan, slotSnapshots))
@@ -819,10 +880,11 @@ bool SettingsExporter::importFullBackup(const juce::String& json,
         return false;
     };
 
-    // Import audio settings (including VST chain)
+    PresetManager::PendingPanic panic;
+    // Apply the synchronous audio section. Graph restores use the async path.
     if (hasAudioSettings) {
         auto audioJson = juce::JSON::toString(root->getProperty("audioSettings"), false);
-        if (!presetManager.importFromJSON(audioJson))
+        if (!presetManager.importFromJSON(audioJson, nullptr, &panic))
             return failImport("audio settings", "Audio or application settings could not be restored.",
                               "Check the backup format and earlier audio-device or application-settings log entries.");
     }
@@ -845,45 +907,18 @@ bool SettingsExporter::importFullBackup(const juce::String& json,
         tempFile.deleteFile();
     }
 
-    // Import preset slots. Full restore is exact: slots missing from the
-    // backup are removed from disk instead of leaving stale local slots behind.
-    bool ok = true;
     if (hasPresetSlots) {
-        for (const auto& entry : slotPlan) {
-            auto slotFile = PresetManager::getSlotFile(entry.slotIndex);
-
-            if (!entry.presentInBackup) {
-                if (!deleteSlotRestoreFileFamily(entry.slotIndex)) {
-                    ok = false;
-                    diagnostic.fail("slot write", "Slot " + entry.key + " could not be cleared.",
-                                    "Check Slots-folder write permissions and locked preset files.");
-                }
-                continue;
-            }
-
-            if (!atomicWriteFile(slotFile, entry.json)) {
-                ok = false;
-                diagnostic.fail("slot write", "Slot " + entry.key + " could not be written.",
-                                "Check Slots-folder write permissions, free disk space and file locks.");
-                continue;
-            }
-
-            if (!deleteSlotRestoreBackups(entry.slotIndex)) {
-                ok = false;
-                diagnostic.fail("slot write", "Old restore files for slot " + entry.key + " could not be cleared.",
-                                "Check Slots-folder write permissions and locked preset files.");
-            }
-        }
-
-        if (!ok)
+        if (!commitSlotRestore(slotPlan, hasAudioSettings, diagnostic))
             return failImport("slot write", "Preset slots could not be restored completely.",
                               "Check Slots-folder write permissions, free disk space and file locks.");
-
+        if (!hasAudioSettings && replacesActiveSlot(slotPlan, presetManager.getActiveSlot()))
+            presetManager.setActiveSlot(-1);
         presetManager.refreshSlotOccupancy();
         presetManager.loadSlotNames();
         presetManager.clearPreloadCache();
     }
 
+    presetManager.commitImportedPanic(panic);
     return true;
 }
 
@@ -919,54 +954,18 @@ void SettingsExporter::importFullBackupAsync(
     juce::Logger::writeToLog(
         "[PRESET] Import: tier=full-transactional, platform=" + getCurrentPlatform());
     juce::var parsed;
-    if (!parseBackup(json, parsed, *diagnostics)) {
+    std::vector<SlotRestoreEntry> slotPlan;
+    if (!buildFullRestorePlan(json, parsed, slotPlan, *diagnostics)) {
         complete(false);
         return;
     }
     auto* root = parsed.getDynamicObject();
-    if (!propertyIsObjectIfPresent(*root, "audioSettings", "audio settings", *diagnostics)
-        || !propertyIsObjectIfPresent(*root, "controlConfig", "control settings", *diagnostics)) {
-        complete(false);
-        return;
-    }
-
-    if (root->hasProperty("controlConfig")
-        && !isValidControlConfig(root->getProperty("controlConfig"))) {
-        diagnostics->fail("control settings", "The control configuration has invalid fields.",
-                          "Check the backup's hotkey, MIDI and server settings, or export it again.");
-        complete(false);
-        return;
-    }
-
     const bool hasAudioSettings = root->hasProperty("audioSettings");
     const bool hasControlConfig = root->hasProperty("controlConfig");
-    const bool hasPresetSlots = root->hasProperty("presetSlots");
-
-    juce::String audioJson;
-    if (hasAudioSettings) {
-        audioJson = juce::JSON::toString(root->getProperty("audioSettings"), false);
-        if (!PresetManager::isPresetJSONStructurallyValid(audioJson)) {
-            diagnostics->fail("audio settings", "The audio settings or saved plug-in list are malformed.",
-                              "Select an intact full backup or export it again; check saved plug-in state.");
-            complete(false);
-            return;
-        }
-    }
-
-    std::vector<SlotRestoreEntry> slotPlan;
-    if (hasPresetSlots) {
-        auto* slots = root->getProperty("presetSlots").getDynamicObject();
-        if (!slots) {
-            diagnostics->fail("preset slots", "The slot section must be an object.",
-                              "Use an intact full backup or export its slots again.");
-            complete(false);
-            return;
-        }
-        if (!buildSlotRestorePlan(*slots, slotPlan, *diagnostics)) {
-            complete(false);
-            return;
-        }
-    }
+    const bool hasPresetSlots = !slotPlan.empty();
+    const bool detach = !hasAudioSettings && replacesActiveSlot(slotPlan, presetManager.getActiveSlot());
+    const auto audioJson = hasAudioSettings ? juce::JSON::toString(root->getProperty("audioSettings"), false)
+                                            : juce::String{};
 
     std::vector<FileSnapshot> slotSnapshots;
     if (hasPresetSlots && !captureSlotRestoreSnapshots(slotPlan, slotSnapshots)) {
@@ -1004,31 +1003,13 @@ void SettingsExporter::importFullBackupAsync(
     auto* controlStorePtr = &controlStore;
     auto commitExternalState =
         [diagnostics, hasControlConfig, stagedControlConfig, controlStorePtr,
-         hasPresetSlots, slotPlan]() mutable {
+         hasAudioSettings, slotPlan = std::move(slotPlan)]() mutable {
             if (hasControlConfig && !controlStorePtr->save(stagedControlConfig)) {
                 return diagnostics->fail("control write", "The restored control configuration could not be saved.",
                                          "Check configuration-folder write permissions, free disk space and file locks.");
             }
 
-            if (hasPresetSlots) {
-                for (const auto& entry : slotPlan) {
-                    const auto slotFile = PresetManager::getSlotFile(entry.slotIndex);
-                    if (!entry.presentInBackup) {
-                        if (!deleteSlotRestoreFileFamily(entry.slotIndex)) {
-                            return diagnostics->fail("slot write", "Slot " + entry.key + " could not be cleared.",
-                                                     "Check Slots-folder write permissions and locked preset files.");
-                        }
-                        continue;
-                    }
-
-                    if (!atomicWriteFile(slotFile, entry.json)
-                        || !deleteSlotRestoreBackups(entry.slotIndex)) {
-                        return diagnostics->fail("slot write", "Slot " + entry.key + " or its restore files could not be written.",
-                                                 "Check Slots-folder write permissions, free disk space and file locks.");
-                    }
-                }
-            }
-            return true;
+            return commitSlotRestore(slotPlan, hasAudioSettings, *diagnostics);
         };
 
     auto rollbackExternalState =
@@ -1050,9 +1031,11 @@ void SettingsExporter::importFullBackupAsync(
         };
 
     auto finishRestore =
-        [presetManagerPtr, hasPresetSlots,
+        [presetManagerPtr, hasPresetSlots, detach,
          complete = std::move(complete)](bool ok) mutable {
             if (ok && hasPresetSlots) {
+                if (detach)
+                    presetManagerPtr->setActiveSlot(-1);
                 presetManagerPtr->refreshSlotOccupancy();
                 presetManagerPtr->loadSlotNames();
                 presetManagerPtr->clearPreloadCache();
@@ -1137,6 +1120,35 @@ void SettingsExporter::showLoadDialog(const juce::String& filter,
     });
 }
 
+bool SettingsExporter::describeFullRestore(const juce::String& json, juce::String& message,
+                                           RestoreDiagnostics& diagnostics)
+{
+    diagnostics.clear();
+    message.clear();
+    juce::var parsed;
+    std::vector<SlotRestoreEntry> plan;
+    if (!buildFullRestorePlan(json, parsed, plan, diagnostics)) return false;
+
+    // Describe all affected destinations, including backup-only slots. Looking
+    // them up with getSlotFile here could migrate a legacy slot before consent.
+    juce::StringArray lines, write, clear;
+    const auto audio = parsed.getProperty("audioSettings", {});
+    if (audio.isObject())
+        lines.add(audio.hasProperty("plugins") ? "Replace audio settings and the current plug-in chain."
+                                               : "Replace audio settings. Keep the current plug-in chain.");
+    if (parsed.hasProperty("controlConfig")) lines.add("Replace control mappings and server settings.");
+    for (const auto& entry : plan)
+        (entry.presentInBackup ? write : clear).add(entry.key == "*" ? juce::String("Auto") : entry.key);
+    if (!write.isEmpty()) lines.add("Write slots " + write.joinIntoString(", ") + ".");
+    if (!clear.isEmpty()) lines.add("Clear slots " + clear.joinIntoString(", ") + " and their backups.");
+    if (!plan.empty() && audio.isObject() && !write.isEmpty())
+        lines.add("Previous backups of the replaced slots will also be removed.");
+    if (!plan.empty() && !audio.isObject())
+        lines.add("Keep other slots and the current chain. Replacing its slot detaches the chain from that slot.");
+    message = lines.joinIntoString("\n");
+    return true;
+}
+
 void SettingsExporter::showLoadDialogAsync(
     const juce::String& filter,
     std::function<void(const juce::String& json,
@@ -1162,11 +1174,23 @@ void SettingsExporter::showLoadDialogAsync(
             return;
         }
 
-        importer(json, [diagnostics](bool ok) {
-            if (ok)
-                return;
+        juce::String message;
+        if (!describeFullRestore(json, message, *diagnostics)) {
             showRestoreFailure(*diagnostics);
-        });
+            return;
+        }
+        const auto options = juce::MessageBoxOptions()
+            .withIconType(juce::MessageBoxIconType::WarningIcon)
+            .withTitle("Restore this backup?")
+            .withMessage(message)
+            .withButton("Restore").withButton("Cancel");
+        juce::AlertWindow::showAsync(options,
+            [diagnostics, importer = std::move(importer), json = std::move(json)](int choice) {
+                if (choice != 1) return;
+                importer(json, [diagnostics](bool ok) {
+                    if (!ok) showRestoreFailure(*diagnostics);
+                });
+            });
     });
 }
 

@@ -59,7 +59,8 @@ public:
      *
      * A complete persisted plugin chain is merged when available. Otherwise a
      * separate recovery sidecar is written; the main preset is never replaced
-     * by an incomplete chain.
+     * by an incomplete chain. A pending settings import may persist only
+     * additional local panic or input mute requests to the sidecar.
      */
     [[nodiscard]] bool flushForShutdown();
 

@@ -37,11 +37,11 @@ class PresetSwitchAction extends SingletonAction {
         const settings = ev.payload.settings ?? {};
 
         if (settings.slotIndex !== undefined && settings.slotIndex !== "cycle") {
-            dpClient.sendAction("switch_preset_slot", { slot: Number(settings.slotIndex) });
+            if (dpClient.sendAction("switch_preset_slot", { slot: Number(settings.slotIndex) }) === false) ev.action.showAlert();
         } else if (settings.presetIndex !== undefined) {
-            dpClient.sendAction("load_preset", { index: settings.presetIndex });
+            if (dpClient.sendAction("load_preset", { index: settings.presetIndex }) === false) ev.action.showAlert();
         } else {
-            dpClient.sendAction("next_preset");
+            if (dpClient.sendAction("next_preset") === false) ev.action.showAlert();
         }
     }
 

@@ -15,6 +15,14 @@ using namespace directpipe;
 
 namespace {
 
+void writeSilentFrames(AudioRecorder& recorder)
+{
+    juce::AudioBuffer<float> samples(2, 256);
+    samples.clear();
+    std::thread writer([&] { recorder.writeBlock(samples, samples.getNumSamples()); });
+    writer.join();
+}
+
 class AudioRecorderTest : public ::testing::Test {
 protected:
     void SetUp() override
@@ -112,6 +120,7 @@ TEST_F(AudioRecorderTest, BackgroundDiskFailureStopsTakePreservesPartialAndRepor
     EXPECT_EQ(recorder.getDroppedBlockCount(), 1u);
     // A new clean take must not inherit or consume the preceding error.
     ASSERT_TRUE(recorder.startRecording(tempDir_.getChildFile("clean.wav"), 48000.0, 2));
+    writeSilentFrames(recorder);
     recorder.stopIfWriteFailed();
     EXPECT_TRUE(recorder.isRecording());
     recorder.stopRecording();
@@ -154,6 +163,24 @@ TEST_F(AudioRecorderTest, UnwritableInitialHeaderDoesNotPublishRecording)
     EXPECT_EQ(recorder.getLastCompletedFile(), juce::File{});
 }
 
+TEST_F(AudioRecorderTest, EmptyTakeReportsOnceAndSilentBlocksCountAsRealFrames)
+{
+    AudioRecorder recorder;
+    const auto empty = tempDir_.getChildFile("DirectPipe_empty.wav");
+    const auto silent = tempDir_.getChildFile("DirectPipe_silence.wav");
+    ASSERT_TRUE(recorder.startRecording(empty, 48000, 2));
+    recorder.stopRecording();
+    const auto warning = recorder.takeNextRecordingLossWarning();
+    EXPECT_TRUE(warning.contains("no audio frames"));
+    EXPECT_TRUE(warning.contains(empty.getFileName()));
+    EXPECT_TRUE(recorder.takeNextRecordingLossWarning().isEmpty());
+    ASSERT_TRUE(recorder.startRecording(silent, 48000, 2));
+    writeSilentFrames(recorder);
+    recorder.stopRecording();
+    EXPECT_GT(recorder.getRecordedSeconds(), 0);
+    EXPECT_TRUE(recorder.takeNextRecordingLossWarning().isEmpty());
+}
+
 TEST_F(AudioRecorderTest, DirectStopPublishesCompletedRecording)
 {
     AudioRecorder recorder;
@@ -161,7 +188,7 @@ TEST_F(AudioRecorderTest, DirectStopPublishesCompletedRecording)
 
     EXPECT_FALSE(recorder.getLastCompletedFile().existsAsFile());
     ASSERT_TRUE(recorder.startRecording(output, 48000.0, 2));
-
+    writeSilentFrames(recorder);
     recorder.stopRecording();
 
     EXPECT_EQ(recorder.getLastCompletedFile(), output);
@@ -348,6 +375,7 @@ TEST_F(AudioRecorderTest, LossWarningsSurviveRestartAndDeviceStopUntilConsumed)
 
     // Starting again finalises the first take. A few takes may end between UI ticks.
     ASSERT_TRUE(recorder.startRecording(tempDir_.getChildFile("clean.wav"), 48000.0, 2));
+    writeSilentFrames(recorder);
     recorder.stopRecording();
     ASSERT_TRUE(recorder.startRecording(tempDir_.getChildFile("second.wav"), 48000.0, 2));
     std::thread secondWriter([&] { writeOversized(); writeOversized(); });
@@ -367,9 +395,17 @@ TEST_F(AudioRecorderTest, FindsNewestDirectPipeRecordingForStartupRestore)
     auto older = tempDir_.getChildFile("DirectPipe_20260711_120000.wav");
     auto newer = tempDir_.getChildFile("DirectPipe_20260711_120100.wav");
     auto unrelated = tempDir_.getChildFile("other.wav");
-    ASSERT_TRUE(older.replaceWithText("older"));
-    ASSERT_TRUE(newer.replaceWithText("newer"));
-    ASSERT_TRUE(unrelated.replaceWithText("unrelated"));
+    AudioRecorder recorder;
+    for (const auto& file : { older, newer, unrelated }) {
+        ASSERT_TRUE(recorder.startRecording(file, 48000.0, 2));
+        writeSilentFrames(recorder);
+        recorder.stopRecording();
+    }
+    const auto empty = tempDir_.getChildFile("DirectPipe_20260711_120200.wav");
+    ASSERT_TRUE(recorder.startRecording(empty, 48000.0, 2));
+    recorder.stopRecording();
+    const auto invalid = tempDir_.getChildFile("DirectPipe_invalid.wav");
+    ASSERT_TRUE(invalid.replaceWithText("incomplete"));
     ASSERT_TRUE(older.setLastModificationTime(juce::Time(1000)));
     ASSERT_TRUE(newer.setLastModificationTime(juce::Time(3000)));
     ASSERT_TRUE(unrelated.setLastModificationTime(juce::Time(5000)));

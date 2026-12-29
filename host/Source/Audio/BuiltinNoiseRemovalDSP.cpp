@@ -122,7 +122,7 @@ void BuiltinNoiseRemovalDSP::ProfileMailbox::publish(const Profile& profile) noe
     // Sequential consistency makes observing the same even sequence around
     // atomic payload reads a coherent snapshot. Each mailbox has one writer.
     sequence.fetch_add(1);
-    generation.store(profile.generation);
+    captureBlock.store(profile.captureBlock);
     rate.store(profile.rate);
     fftSize.store(profile.fftSize);
     bins.store(profile.bins);
@@ -137,7 +137,7 @@ bool BuiltinNoiseRemovalDSP::ProfileMailbox::read(Profile& profile, uint64_t& ob
 {
     const auto before = sequence.load();
     if ((before & 1u) != 0) return false;
-    profile.generation = generation.load();
+    profile.captureBlock = captureBlock.load();
     profile.rate = rate.load();
     profile.fftSize = fftSize.load();
     profile.bins = bins.load();
@@ -178,20 +178,6 @@ bool BuiltinNoiseRemovalDSP::compatible(const Profile& profile) const noexcept
     return profile.bins > 0 && profile.rate == preparedRate_ && profile.fftSize == preparedFft_;
 }
 
-BuiltinNoiseRemovalDSP::Profile BuiltinNoiseRemovalDSP::snapshotProfile() const
-{
-    // Control/lifecycle only, with stateMutex_ held by the caller. This retry
-    // loop must never be called by processBlock or another render-thread path.
-    // The completed mailbox writer needs no control mutex, so saving cannot
-    // prevent an in-progress publication from finishing. RT below instead makes
-    // one bounded read attempt and defers contention to a later callback.
-    Profile pending, completed;
-    uint64_t unused = 0;
-    while (!pendingRestore_.read(pending, unused)) {}
-    while (!completed_.read(completed, unused)) {}
-    return pending.generation > completed.generation ? pending : completed;
-}
-
 void BuiltinNoiseRemovalDSP::prepareToPlay(double rate, int)
 {
     std::lock_guard<std::mutex> stateGuard(stateMutex_);
@@ -210,7 +196,7 @@ void BuiltinNoiseRemovalDSP::prepareToPlay(double rate, int)
     spectrumCountdown_ = 0;
     publishSpectrum(false);
     if (preparedFft_ == 0) return;
-    manual_ = snapshotProfile();
+    manual_ = savedProfile_;
     seenRestoreSequence_ = pendingRestore_.sequence.load();
     appliedReduction_ = getReductionDb();
     for (auto& core : cores_) core.prepare(rate, preparedFft_, appliedReduction_);
@@ -248,7 +234,12 @@ void BuiltinNoiseRemovalDSP::setMode(Mode mode)
 
 void BuiltinNoiseRemovalDSP::startLearning()
 {
+    std::lock_guard<std::mutex> stateGuard(stateMutex_);
     if (!isActive() || getMode() != Mode::Learn || isLearning()) return;
+    {
+        const juce::SpinLock::ScopedLockType lock(captureLock_);
+        captureSnapshot_ = {};
+    }
     setNoiseOnly(false);
     seconds_.store(0);
     learnState_.store(LearnState::Starting);
@@ -256,16 +247,38 @@ void BuiltinNoiseRemovalDSP::startLearning()
 
 void BuiltinNoiseRemovalDSP::finishLearning() noexcept
 {
+    std::lock_guard<std::mutex> stateGuard(stateMutex_);
     // A click before the first callback must not commit the previous capture.
     auto state = LearnState::Starting;
     if (learnState_.compare_exchange_strong(state, LearnState::Rejected)) return;
     state = LearnState::Capturing;
-    learnState_.compare_exchange_strong(state, LearnState::Finishing);
+    if (!learnState_.compare_exchange_strong(state, LearnState::Finishing)) return;
+
+    // Bypass, a device change or an immediate save can precede the next
+    // callback. Commit the last complete estimate now, without touching the
+    // live analysis cores or including any samples after Finish.
+    Profile candidate;
+    {
+        const juce::SpinLock::ScopedLockType lock(captureLock_);
+        candidate = captureSnapshot_;
+    }
+    bool hasAudio = false;
+    if (validProfile(candidate))
+        for (const auto& channel : candidate.spectra)
+            hasAudio |= std::any_of(channel.begin(), channel.begin() + candidate.bins,
+                                    [](float power) { return power > 1e-12f; });
+    if (hasAudio) {
+        savedProfile_ = candidate;
+        pendingRestore_.publish(savedProfile_);
+        compatibleProfile_.store(compatible(savedProfile_), std::memory_order_release);
+    }
+    // An invalid capture leaves both the saved state and rendered profile intact.
+    learnState_.store(hasAudio ? LearnState::Idle : LearnState::Rejected);
 }
 
 void BuiltinNoiseRemovalDSP::discardLearning() noexcept
 {
-    // A confirmed Finish survives closing the editor before the next block.
+    // Closing the editor may discard an unconfirmed capture only.
     auto state = learnState_.load();
     while (state != LearnState::Finishing && state != LearnState::Idle)
         if (learnState_.compare_exchange_strong(state, LearnState::Idle)) break;
@@ -345,39 +358,25 @@ void BuiltinNoiseRemovalDSP::processChannels(juce::AudioBuffer<float>& buffer) n
     }
 }
 
-void BuiltinNoiseRemovalDSP::completeLearning() noexcept
+void BuiltinNoiseRemovalDSP::snapshotCapture() noexcept
 {
-    Profile candidate;
-    candidate.generation = manual_.generation;
+    const juce::SpinLock::ScopedTryLockType lock(captureLock_);
+    if (!lock.isLocked() || learnState_.load() != LearnState::Capturing) return;
+    auto& candidate = captureSnapshot_;
+    candidate.captureBlock = captureBlock_;
     candidate.rate = preparedRate_;
     candidate.fftSize = preparedFft_;
     candidate.bins = preparedFft_ / 2 + 1;
     for (size_t channel = 0; channel < cores_.size(); ++channel)
         if (cores_[channel].copyNoiseProfile(candidate.spectra[channel].data(), kMaxBins) != candidate.bins)
             candidate.bins = 0;
-    capturing_ = false;
-    bool hasAudio = false;
-    for (const auto& channel : candidate.spectra)
-        hasAudio |= std::any_of(channel.begin(), channel.end(), [](float power) { return power > 1e-12f; });
-    const bool usable = hasAudio && validProfile(candidate);
-    if (usable) {
-        manual_ = candidate;
-        completed_.publish(manual_);
-        compatibleProfile_.store(true, std::memory_order_release);
-    } else {
-        // A silent, too-short or invalid capture never replaces the last good one.
-        loadManualIntoCores();
-        compatibleProfile_.store(compatible(manual_), std::memory_order_release);
-    }
-    auto state = LearnState::Finishing;
-    learnState_.compare_exchange_strong(state, usable ? LearnState::Idle : LearnState::Rejected);
+    seconds_.store(static_cast<double>(captured_) / preparedRate_, std::memory_order_relaxed);
 }
 
 void BuiltinNoiseRemovalDSP::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     if (!isActive()) return;
-    // Observe a mode switch before reading Learn so a preceding Finish cannot
-    // be missed when the switch clears the renderer's capture state.
+    // Observe a mode switch before reading Learn and pending profile updates.
     const auto requestedMode = requestedMode_.load(std::memory_order_acquire);
     // Read Start before the restore mailbox so a capture requested just after
     // loading a preset cannot begin on the old state and be lost a block later.
@@ -389,18 +388,18 @@ void BuiltinNoiseRemovalDSP::processBlock(juce::AudioBuffer<float>& buffer, juce
         // One bounded attempt; contended restores wait for the next callback.
         if (pendingRestore_.read(pending, observed)) {
             seenRestoreSequence_ = observed;
+            // When Finish accepted the exact block still in the cores, keep
+            // the live spectrum and smoothing. A restore or a racing callback
+            // must instead load the committed estimate, excluding later audio.
+            const bool alreadyLoaded = capturing_ && pending.captureBlock != 0
+                                     && pending.captureBlock == captureBlock_;
             manual_ = pending;
             capturing_ = false;
-            compatibleProfile_.store(compatible(manual_), std::memory_order_release);
-            if (requestedMode == Mode::Learn) loadManualIntoCores();
+            if (!alreadyLoaded && requestedMode == Mode::Learn) loadManualIntoCores();
+            spectrumCountdown_ = 0;
         }
     }
-    // Apply Finish before processing any samples of the next callback. Only
-    // complete windows from the selected interval contribute to the estimate.
-    if (capturing_ && learn == LearnState::Finishing) {
-        completeLearning();
-        spectrumCountdown_ = 0;
-    } else if (capturing_ && learn != LearnState::Capturing) {
+    if (capturing_ && learn != LearnState::Capturing) {
         capturing_ = false;
         if (renderMode_ == Mode::Learn) loadManualIntoCores();
         spectrumCountdown_ = 0;
@@ -442,7 +441,8 @@ void BuiltinNoiseRemovalDSP::processBlock(juce::AudioBuffer<float>& buffer, juce
     processChannels(buffer);
     if (capturing_) {
         captured_ += static_cast<uint64_t>(buffer.getNumSamples());
-        seconds_.store(static_cast<double>(captured_) / preparedRate_, std::memory_order_relaxed);
+        ++captureBlock_;
+        snapshotCapture();
     }
     // Metering reuses existing analysis; no transform, audio queue or clock call.
     // The audio thread never waits for UI readers, even with the editor closed.
@@ -483,7 +483,7 @@ juce::AudioProcessorEditor* BuiltinNoiseRemovalDSP::createEditor()
 void BuiltinNoiseRemovalDSP::getStateInformation(juce::MemoryBlock& destination)
 {
     std::lock_guard<std::mutex> stateGuard(stateMutex_);
-    const auto profile = snapshotProfile();
+    const auto& profile = savedProfile_;
     auto object = std::make_unique<juce::DynamicObject>();
     object->setProperty("version", 2);
     object->setProperty("mode", static_cast<int>(getMode()));
@@ -567,7 +567,7 @@ void BuiltinNoiseRemovalDSP::setStateInformation(const void* data, int bytes)
     }
     if (!validProfile(profile)) profile = Profile{};
     std::lock_guard<std::mutex> stateGuard(stateMutex_);
-    profile.generation = ++nextRestoreGeneration_;
+    savedProfile_ = profile;
     learnState_.store(LearnState::Idle);
     pendingRestore_.publish(profile);
     setNoiseOnly(false);

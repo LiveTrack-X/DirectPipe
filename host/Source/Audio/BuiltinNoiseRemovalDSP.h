@@ -102,19 +102,18 @@ private:
     int spectrumCountdown_ = 0;
     static constexpr int kMaxBins = 513;
     struct Profile {
-        uint64_t generation = 0;
+        uint64_t captureBlock = 0; // Local render identity only, never serialized.
         double rate = 0;
         int fftSize = 0, bins = 0;
         std::array<std::array<float, kMaxBins>, 2> spectra{};
     };
-    // Two separate single-writer atomic seqlocks: restore writer is serialized
-    // on the control side; completed writer is exclusively RT (or lifecycle with
-    // rendering excluded). Atomic payloads prevent C++ data races on retries.
+    // Commits and restores are serialized on the control thread. Rendering
+    // takes at most one coherent read and never waits for a concurrent update.
     struct ProfileMailbox {
         ProfileMailbox() noexcept;
         void publish(const Profile&) noexcept;
         bool read(Profile&, uint64_t& sequence) const noexcept;
-        std::atomic<uint64_t> sequence{0}, generation{0};
+        std::atomic<uint64_t> sequence{0}, captureBlock{0};
         std::atomic<double> rate{0};
         std::atomic<int> fftSize{0}, bins{0};
         std::array<std::array<std::atomic<float>, kMaxBins>, 2> spectra;
@@ -122,17 +121,18 @@ private:
     static int fftSizeForRate(double) noexcept;
     static bool validProfile(const Profile&) noexcept;
     bool compatible(const Profile&) const noexcept;
-    Profile snapshotProfile() const;
     void loadManualIntoCores() noexcept;
     void processChannels(juce::AudioBuffer<float>&) noexcept;
-    void completeLearning() noexcept;
+    void snapshotCapture() noexcept;
 
     std::array<StreamingStftDenoiser, 2> cores_;
-    Profile manual_;
-    ProfileMailbox pendingRestore_, completed_;
+    Profile manual_; // Render thread or lifecycle with rendering excluded.
+    ProfileMailbox pendingRestore_;
     mutable std::mutex stateMutex_; // Never used by processBlock.
-    uint64_t nextRestoreGeneration_ = 0; // Protected by stateMutex_.
-    uint64_t seenRestoreSequence_ = 0, captured_ = 0;
+    Profile savedProfile_; // Last committed profile, protected by stateMutex_.
+    juce::SpinLock captureLock_; // Render only tries once, control reads on Finish.
+    Profile captureSnapshot_;
+    uint64_t seenRestoreSequence_ = 0, captured_ = 0, captureBlock_ = 0;
     double preparedRate_ = 0;
     int preparedFft_ = 0;
     float appliedReduction_ = 12;

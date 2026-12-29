@@ -554,7 +554,11 @@ bool AudioEngine::initialize(bool isolatedRecovery)
                 return;
             handleInputEndpointChanged(deviceName, reason);
         });
-    }, [this] { return isCurrentAudioDeviceReady(); });
+    }, [this] { return isCurrentAudioDeviceReady(); }, [this] {
+        return intentionalChange_.load(std::memory_order_acquire)
+            || audio_device_recovery_detail::endpointEventIsSuppressed(
+                juce::Time::getMillisecondCounterHiRes(), endpointEventSuppressedUntilMs_);
+    });
     {
         juce::AudioDeviceManager::AudioDeviceSetup setup;
         deviceManager_.getAudioDeviceSetup(setup);
@@ -3229,11 +3233,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
 
     latencyMonitor_.markCallbackStart();
 
-    const int chMode = channelMode_.load(std::memory_order_relaxed);
-    const bool monoInput = monoInputEnabled_.load(std::memory_order_relaxed);
-    const float gain = inputGain_.load(std::memory_order_relaxed);
-    const bool muted = muted_.load(std::memory_order_relaxed);
-    const bool outputMuted = isOutputMuted();
+    const auto revision = restoreRevision_.load(std::memory_order_acquire);
 
     const int callbackSamples = numSamples;
     numSamples = juce::jlimit(0, workBuffer_.getNumSamples(), numSamples);
@@ -3246,9 +3246,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
                             sizeof(float) * static_cast<size_t>(samplesToClear));
     };
 
-    // During restore, skip the monitor and IPC paths too, even when the
-    // incoming preset explicitly requests an unmuted output.
-    if (muted || restoringSettings_.load(std::memory_order_acquire)) {
+    const auto silenceCallback = [&]() {
         clearOutputRange(0, callbackSamples);
         inputLevel_.store(0.0f, std::memory_order_relaxed);
         outputLevel_.store(0.0f, std::memory_order_relaxed);
@@ -3257,6 +3255,11 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
         outputLevelL_.store(0.0f, std::memory_order_relaxed);
         outputLevelR_.store(0.0f, std::memory_order_relaxed);
         latencyMonitor_.markCallbackEnd();
+    };
+    // Observe the end of the restore before reading the committed panic
+    // state and other settings. No audio route may consume a staged graph.
+    if (isRestoringSettings() || isMuted()) {
+        silenceCallback();
         return;
     }
 
@@ -3273,6 +3276,9 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
         return;
     }
 
+    const int chMode = channelMode_.load(std::memory_order_relaxed);
+    const bool monoInput = monoInputEnabled_.load(std::memory_order_relaxed);
+    const float gain = inputGain_.load(std::memory_order_relaxed);
     const bool measureThisCallback = (++rmsDecimationCounter_ & 3) == 0;
     const bool inputLost = inputDeviceLost_.load(std::memory_order_relaxed);
     const bool inputMuted = inputMuted_.load(std::memory_order_relaxed);
@@ -3409,6 +3415,14 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
     if (safetyHeadroomEnabled && safetyHeadroomGain < 0.9999f)
         buffer.applyGain(safetyHeadroomGain);
 
+    // An import or panic can begin while a plug-in is rendering. Drop the
+    // old block even if the entire restore finished during processBlock().
+    if (isRestoringSettings() || isMuted()
+        || revision != restoreRevision_.load(std::memory_order_acquire)) {
+        silenceCallback();
+        return;
+    }
+
     // 2.5. Recorder: nonblocking writer try-lock, then ThreadedWriter FIFO.
     recorder_.writeBlock(buffer, numSamples);
 
@@ -3423,6 +3437,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
 
     // 4. Apply output volume & copy to main output (AudioSettings Output device)
     float outVol = outputRouter_.getVolume(OutputRouter::Output::Main);
+    const bool outputMuted = isOutputMuted();
     int internalOutputChannel = 0;
     for (int ch = 0; ch < numOutputChannels; ++ch) {
         if (!outputChannelData[ch]) continue;

@@ -176,6 +176,29 @@ TEST_F(SettingsAutosaverTest, MicEndpointPreferencesRoundTripAndLegacyDefaultsTh
     EXPECT_EQ(0, writes);
 }
 
+TEST_F(SettingsAutosaverTest, IncompleteStartupUsesTheValidBackupBeforeRotatingIt) {
+    const auto primary = getAutoSaveFile();
+    const auto backup = primary.getSiblingFile(primary.getFileName() + ".bak");
+    ASSERT_TRUE(primary.replaceWithText(R"({"version":4,"activeSlot":-1,"outputMuted":true})"));
+    ASSERT_TRUE(backup.replaceWithText(R"({"version":4,"plugins":[{"type":"builtin_filter","name":"Filter"}]})"));
+    autosaver_->loadFromFile();
+    EXPECT_FALSE(partialLoad_.load());
+    EXPECT_EQ(1, engine_->getVSTChain().getPluginCount());
+    ASSERT_TRUE(autosaver_->flushForShutdown());
+    for (const auto& file : {primary, backup})
+        EXPECT_TRUE(file.loadFileAsString().contains("builtin_filter"));
+}
+
+TEST_F(SettingsAutosaverTest, LocalInputMuteSurvivesRestartAndIgnoresExternalUnmute) {
+    engine_->setInputMuted(true);
+    ASSERT_TRUE(autosaver_->flushForShutdown());
+    engine_->setInputMuted(false);
+    autosaver_->loadFromFile();
+    EXPECT_TRUE(engine_->isInputMuted());
+    ASSERT_TRUE(presetMgr_->importFromJSON(R"({"version":4,"inputMuted":false})"));
+    EXPECT_TRUE(engine_->isInputMuted());
+}
+
 TEST_F(SettingsAutosaverTest, DirtyFlagReset) {
     auto file = getAutoSaveFile();
     file.deleteFile();

@@ -119,7 +119,11 @@ public:
                                 std::function<bool(const juce::String& json)> importer,
                                 std::shared_ptr<RestoreDiagnostics> diagnostics = {});
 
-    /** Show a load dialog for an importer that completes asynchronously. */
+    /** Validate a full backup and describe all proposed changes without writing files. */
+    static bool describeFullRestore(const juce::String& json, juce::String& message,
+                                    RestoreDiagnostics& diagnostics);
+
+    /** Confirm a full restore before claiming the live graph or touching settings. */
     static void showLoadDialogAsync(
         const juce::String& filter,
         std::function<void(const juce::String& json,

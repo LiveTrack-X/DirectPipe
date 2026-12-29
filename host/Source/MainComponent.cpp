@@ -370,6 +370,7 @@ MainComponent::MainComponent(bool enableExternalControls)
                     }
                     if (safeThis->windowsMicLevelKeeper_)
                         safeThis->windowsMicLevelKeeper_->setStartupReady(false);
+                    const AudioEngine::ScopedSettingsMute silence(safeThis->audioEngine_);
                     if (!SettingsExporter::importAll(json, *safeThis->presetManager_,
                                                      safeThis->controlManager_->getConfigStore(),
                                                      diagnostics.get())) {
@@ -379,6 +380,7 @@ MainComponent::MainComponent(bool enableExternalControls)
                         safeThis->syncWindowsMicLevelKeeper();
                         return false;
                     }
+                    safeThis->actionHandler_->restorePanicMuteFromSettings();
                     safeThis->controlManager_->reloadConfig();
                     safeThis->loadingSlot_.store(false, std::memory_order_release);
                     safeThis->micLevelRestoreIncomplete_ = false;
@@ -458,6 +460,7 @@ MainComponent::MainComponent(bool enableExternalControls)
                                 return;
                             }
                             safeThis->loadingSlot_.store(false, std::memory_order_release);
+                            safeThis->actionHandler_->restorePanicMuteFromSettings();
                             safeThis->savePresetBtn_.setEnabled(true);
                             safeThis->loadPresetBtn_.setEnabled(true);
                             if (safeThis->presetSlotBar_)
@@ -714,7 +717,7 @@ MainComponent::MainComponent(bool enableExternalControls)
                 juce::File::userDocumentsDirectory).getChildFile("DirectPipe Recordings");
     };
     actionHandler_->onRecordingStopped = [this](const juce::File& file) {
-        if (outputPanelPtr_)
+        if (outputPanelPtr_ && audioEngine_.getRecorder().getRecordedSeconds() > 0.0)
             outputPanelPtr_->setLastRecordedFile(file);
     };
     actionHandler_->onAutoPresetSwitch = [this] {

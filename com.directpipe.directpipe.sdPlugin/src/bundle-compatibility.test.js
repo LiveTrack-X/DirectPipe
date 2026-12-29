@@ -136,3 +136,123 @@ test("actual bundle routes all existing actions from the SDK to DirectPipe", { t
         });
     }
 });
+
+test("the bundled client never replays a previous endpoint's disconnected keys", { timeout: 9500 }, async (t) => {
+    const events = new EventEmitter();
+    const local = { host: "127.0.0.1", port: 0 };
+    const deck = new WebSocketServer(local);
+    const slow = new WebSocketServer({
+        ...local,
+        verifyClient: (_info, respond) => events.emit("handshake", respond),
+    });
+    const next = new WebSocketServer(local);
+    let rejectHandshake;
+    let client;
+    t.after(() => {
+        client?.disconnect();
+        rejectHandshake?.(false, 400);
+        for (const server of [next, slow, deck]) {
+            for (const socket of server.clients) socket.terminate();
+            server.close();
+        }
+    });
+    await Promise.all([deck, slow, next].map(server => once(server, "listening")));
+    const deckConnected = once(deck, "connection");
+    const instance = fixture(t, manifest, deck.address().port);
+    instance.execute();
+    client = instance.context.module.exports.dpClient;
+    const [deckSocket] = await deckConnected;
+    const [register] = await once(deckSocket, "message");
+    assert.equal(JSON.parse(register).event, "registerPlugin");
+
+    const announce = server => instance.udp.emit("message", Buffer.from("DIRECTPIPE_READY:" + server.address().port));
+    const handshake = once(events, "handshake");
+    announce(slow);
+    [rejectHandshake] = await handshake;
+
+    const press = (id, settings = {}) => {
+        const message = {
+            action: manifest.UUID + "." + id, context: "test-" + id, device: "owned-device",
+            payload: { controller: "Keypad", settings, state: 0, isInMultiAction: false,
+                coordinates: { column: 0, row: 0 } },
+        };
+        for (const event of ["willAppear", "keyDown", "keyUp", "willDisappear"]) {
+            deckSocket.send(JSON.stringify({ ...message, event }));
+        }
+    };
+    const attempts = [];
+    const send = client.sendAction.bind(client);
+    client.sendAction = (name, params) => {
+        const sent = send(name, params);
+        attempts.push({ name, sent });
+        if (attempts.length === 3) events.emit("attempted");
+        return sent;
+    };
+    const attempted = once(events, "attempted");
+    const rejected = once(events, "panicRejected", { signal: t.signal });
+    deckSocket.on("message", data => {
+        const { event, context } = JSON.parse(data);
+        if (event === "showAlert" && context === "test-panic-mute") events.emit("panicRejected");
+    });
+    press("recording-toggle");
+    press("monitor-toggle");
+    press("preset-switch", { slotIndex: "2" });
+    press("panic-mute");
+    await Promise.all([attempted, rejected]);
+    assert.deepEqual(attempts.map(entry => entry.name), ["recording_toggle", "monitor_toggle", "switch_preset_slot"]);
+    assert.ok(attempts.every(entry => !entry.sent));
+
+    const nextConnection = once(next, "connection");
+    announce(next);
+    const [host] = await nextConnection;
+    const received = [];
+    host.on("message", data => received.push(JSON.parse(data.toString())));
+    await t.test("encoder events expire before initial state", { timeout: 3000 }, async (scenario) => {
+        const volume = {
+            action: manifest.UUID + ".volume-control", context: "test-volume", device: "owned-device",
+            payload: { controller: "Encoder", settings: { target: "output" }, ticks: 1, pressed: false,
+                coordinates: { column: 0, row: 0 }, state: 0, isInMultiAction: false },
+        };
+        const param = {
+            ...volume, action: manifest.UUID + ".plugin-param", context: "test-param",
+            payload: { ...volume.payload, settings: { pluginIndex: 2, paramIndex: 3 } },
+        };
+        instance.context.fetch = async () => ({
+            ok: true, json: async () => [{ index: 3, value: 0.5, defaultValue: 0.25 }],
+        });
+        const alerts = [];
+        const rejectedDials = once(events, "dialsRejected", { signal: scenario.signal });
+        deckSocket.on("message", data => {
+            const message = JSON.parse(data);
+            if (message.event === "showAlert" && ["test-volume", "test-param"].includes(message.context)) {
+                alerts.push(message.context);
+                if (alerts.length === 4) events.emit("dialsRejected");
+            }
+        });
+        for (const [message, last] of [[volume, "dialRotate"], [param, "dialDown"]]) {
+            for (const event of ["willAppear", "dialRotate", last])
+                deckSocket.send(JSON.stringify({ ...message, event }));
+        }
+        await rejectedDials;
+        assert.deepEqual(alerts.sort(), ["test-param", "test-param", "test-volume", "test-volume"]);
+        const state = once(client, "state", { signal: scenario.signal });
+        host.send(JSON.stringify({ type: "state", data: { muted: false, volumes: { output: 0.25 } } }));
+        await state;
+        await new Promise(resolve => setTimeout(resolve, 90));
+        assert.deepEqual(received, []);
+        const command = once(host, "message", { signal: scenario.signal });
+        deckSocket.send(JSON.stringify({ ...volume, event: "dialRotate" }));
+        const [request] = await command;
+        assert.deepEqual(JSON.parse(request), {
+            type: "action", action: "set_volume", params: { target: "output", value: 0.3 },
+        });
+        for (const message of [param, volume])
+            deckSocket.send(JSON.stringify({ ...message, event: "willDisappear" }));
+    });
+    for (const id of ["recording-toggle", "monitor-toggle"]) {
+        const command = once(host, "message", { signal: t.signal });
+        press(id);
+        await command;
+    }
+    assert.deepEqual(received.map(msg => msg.action), ["set_volume", "recording_toggle", "monitor_toggle"]);
+});

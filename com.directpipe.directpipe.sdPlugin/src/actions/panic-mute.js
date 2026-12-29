@@ -62,7 +62,8 @@ class PanicMuteAction extends SingletonAction {
         const state = getCurrentState();
         const hasCurrentState = !!(state?.data && state.data.muted !== undefined);
         const currentMuted = hasCurrentState ? state.data.muted === true : this._lastKnownMuted;
-        if (currentMuted === null) {
+        if (!dpClient.ensureConnected() || currentMuted === null) {
+            ev.action.showAlert();
             streamDeck.logger.warn(
                 `[panic-mute] ignore keyDown due unknown mute state action=${ev?.action?.id || "n/a"} context=${context}`
             );
@@ -74,11 +75,16 @@ class PanicMuteAction extends SingletonAction {
         this._inFlight = true;
         this._expectedMuted = targetMuted;
 
-        this._sendPanicSet(
+        const sent = this._sendPanicSet(
             dpClient,
             targetMuted,
             `source=${source} current=${String(currentMuted)} target=${String(targetMuted)}`
         );
+        if (!sent) {
+            this._inFlight = false;
+            this._expectedMuted = null;
+            ev.action.showAlert();
+        }
     }
 
     onKeyUp(ev) {
@@ -188,8 +194,9 @@ class PanicMuteAction extends SingletonAction {
     _sendPanicSet(dpClient, targetMuted, context) {
         const sent = dpClient.sendAction("panic_mute", { muted: targetMuted });
         streamDeck.logger.info(
-            `[panic-mute] panic_mute set=${targetMuted} ${context} sent=${sent ? "immediate" : "queued"}`
+            `[panic-mute] panic_mute set=${targetMuted} ${context} sent=${sent ? "immediate" : "dropped"}`
         );
+        return sent;
     }
 
     _resetTransientState() {

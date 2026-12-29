@@ -1,16 +1,16 @@
 # Building DirectPipe / 빌드 가이드
 
-> **DirectPipe 4.5.5** · [검증 기록 / Release checks](RELEASE_4_5_5.md)
+> **DirectPipe 4.5.6** · [로컬 검증 / Local checks](RELEASE_4_5_6.md)
 > Historical v4.3.0 release results below are separate from [4.4.0 validation](MULTI_RECEIVER_4_4_0.md). / 아래 v4.3.0 검증 수치는 당시 기록이며 현재 소스의 검증과 구분합니다.
 
-> 지난 정식판의 [4.5.4 릴리스 빌드](https://github.com/LiveTrack-X/DirectPipe/actions/runs/49120908388)는 Windows·macOS·Linux와 Stream Deck 패키지를 생성했습니다. 정확한 배포 소스를 빌드하려면 `v4.5.4` 태그를 사용하세요. 이후 `main`에는 문서와 주석 변경이 포함됩니다.
-> The [4.5.4 release workflow](https://github.com/LiveTrack-X/DirectPipe/actions/runs/49120908388) built Windows, macOS, Linux and Stream Deck packages. Use tag `v4.5.4` for the exact release source. Later commits on `main` include documentation and comment updates.
+> 공개 4.5.5와 같은 소스를 빌드하려면 [태그 v4.5.5](https://github.com/LiveTrack-X/DirectPipe/releases/tag/v4.5.5)를 사용하세요. 4.5.6은 로컬 개발 버전입니다.
+> Use tag v4.5.5 to reproduce the [4.5.5 release build](https://github.com/LiveTrack-X/DirectPipe/actions/runs/52077529180). Version 4.5.6 is in local development.
 
 ## Support Status / 지원 상태
 
 | Platform | Release status | CI target | Audio backend | Notes |
 |---|---|---|---|---|
-| Windows 10/11 x64 | Stable release / 안정 릴리즈 | `windows-latest` | WASAPI Shared/Low Latency/Exclusive, ASIO when SDK is available | 4.5.4 ships unsigned. CI checks the signing configuration and staged binaries. / 4.5.4는 미서명이며 CI에서 서명 설정과 패키지에 담을 파일을 확인합니다. |
+| Windows 10/11 x64 | Stable release / 안정 릴리즈 | `windows-latest` | WASAPI Shared/Low Latency/Exclusive, ASIO when SDK is available | 4.5.5 ships unsigned. CI checks the signing configuration and staged binaries. / 4.5.4는 미서명이며 CI에서 서명 설정과 패키지에 담을 파일을 확인합니다. |
 | macOS 10.15+ universal | Beta / 베타 | `macos-15` | CoreAudio | CI-generated DMG; ad-hoc signed, not treated as fully field-validated. |
 | Linux x86_64 | Experimental / 실험적 | `ubuntu-24.04` | ALSA, JACK | CI-generated tarball; desktop/audio-device behavior can vary by distro. |
 | Stream Deck plugin | Separate cross-platform package / 별도 크로스 플랫폼 패키지 | `ubuntu-latest` | WebSocket/UDP control client | Manifest targets Windows 10+, macOS 13+, Stream Deck 7.1+. |

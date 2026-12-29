@@ -45,11 +45,11 @@ class BypassToggleAction extends SingletonAction {
         this._keyDownTimes.delete(ev.action.id);
 
         if (duration >= LONG_PRESS_THRESHOLD_MS) {
-            dpClient.sendAction("master_bypass");
+            if (dpClient.sendAction("master_bypass") === false) ev.action.showAlert();
         } else {
             const settings = ev.payload.settings ?? {};
             const index = (Number(settings.pluginNumber) || 1) - 1;
-            dpClient.sendAction("plugin_bypass", { index });
+            if (dpClient.sendAction("plugin_bypass", { index }) === false) ev.action.showAlert();
         }
     }
 

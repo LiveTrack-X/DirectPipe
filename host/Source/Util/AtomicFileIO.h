@@ -10,16 +10,32 @@ namespace directpipe {
 /**
  * Stage content in .tmp, move an existing target to .bak, then move .tmp into place.
  * If the final move fails, try to restore .bak and return false. The target
- * may still be absent if restoration also fails.
+ * may still be absent if restoration also fails. For validated imports, check
+ * the staged bytes before rotation and never replace a good .bak with a
+ * primary that the same reader rejects.
  */
-[[nodiscard]] inline bool atomicWriteFile(const juce::File& targetFile, const juce::String& content)
+[[nodiscard]] inline bool atomicWriteFile(const juce::File& targetFile, const juce::String& content,
+                                          bool (*validate)(const juce::String&) = nullptr)
 {
     auto tmpFile = targetFile.getSiblingFile(targetFile.getFileName() + ".tmp");
-    if (!tmpFile.replaceWithText(content))
+    if (!tmpFile.replaceWithText(content, false, false, validate ? nullptr : "\r\n"))
         return false;
+    if (validate) {
+        const auto staged = tmpFile.loadFileAsString();
+        if (staged != content || !validate(staged)) {
+            tmpFile.deleteFile();
+            return false;
+        }
+    }
 
     auto bakFile = targetFile.getSiblingFile(targetFile.getFileName() + ".bak");
     if (targetFile.existsAsFile()) {
+        if (validate && bakFile.existsAsFile() && !validate(targetFile.loadFileAsString())
+            && validate(bakFile.loadFileAsString())) {
+            if (tmpFile.replaceFileIn(targetFile)) return true;
+            tmpFile.deleteFile();
+            return false;
+        }
         if (!targetFile.moveFileTo(bakFile)) {
             tmpFile.deleteFile();
             return false;

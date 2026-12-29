@@ -43,7 +43,17 @@ class PluginParamAction extends SingletonAction {
     _lastStateSignature = null;
     _renderCache = new RenderCache();
 
+    // Check at gesture time, before a promise or an HTTP read can defer
+    // the action until after the first state of a new connection.
+    _hasHostState(action) {
+        const { dpClient, getCurrentState } = require("../plugin");
+        if (dpClient.ensureConnected() && getCurrentState()?.data) return true;
+        action.showAlert?.();
+        return false;
+    }
+
     onDialRotate(ev) {
+        if (!this._hasHostState(ev.action)) return;
         const settings = this._resolveSettings(ev);
         const { pluginIndex, paramIndex } = this._parameterIndices(settings);
         const ticks = ev.payload.ticks || 0;
@@ -113,6 +123,7 @@ class PluginParamAction extends SingletonAction {
     }
 
     onDialDown(ev) {
+        if (!this._hasHostState(ev.action)) return;
         const settings = this._resolveSettings(ev);
         const { pluginIndex, paramIndex } = this._parameterIndices(settings);
         const sendKey = this._sendKey(ev.action.id, pluginIndex, paramIndex);

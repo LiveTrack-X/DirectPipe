@@ -5,7 +5,18 @@ DirectPipe의 주요 변경 사항을 기록합니다. 이 저장소에서 관�
 
 ---
 
-## [4.5.5] - Unreleased / 미공개
+## [4.5.6] - Unreleased / 미공개
+
+- Panic persists through preset changes and imported panic stops recording. The engine blocks all paths during asynchronous graph replacement. Input mute is saved locally.
+- 패닉 중에는 프리셋을 바꿔도 차단 상태를 유지합니다. 설정에서 패닉을 불러오면 녹음을 멈춥니다. 비동기 전환 중에는 출력을 차단하고 입력 뮤트는 로컬에 저장합니다.
+- Detached Load Preset, validated slot writes and startup chain fallback protect saved work. Full Restore previews affected slots. Partial slot imports merge only named entries.
+- 일반 프리셋은 슬롯과 분리해서 열고, 슬롯을 쓰기 전에 검증하며, 시작 체인이 누락되면 유효한 백업을 찾습니다. 전체 복원은 적용 범위를 먼저 보여 주고 슬롯만 담긴 파일은 해당 슬롯에만 적용합니다.
+- Recording requires a ready stream. Empty takes warn once. DSP Finish Learning commits immediately. Stream Deck waits for fresh state. Fader steps and silence propagate to listeners.
+- 장치 준비 상태를 녹음 전에 검사하고 빈 녹음은 한 번 경고합니다. Learn 종료 즉시 결과를 저장하고 Stream Deck은 새 연결의 상태를 기다립니다. 외부 표시에 한 단계 볼륨 변화와 무음이 반영됩니다.
+- Windows defers input format checks during reopen and retries transient read failures. The updater extracts only the host for host-only installs and removes its verified download after successful startup and backup cleanup.
+- Windows 입력을 다시 여는 동안 형식 변화를 보류하고 일시적인 읽기 실패는 재확인합니다. 본체만 업데이트할 때는 실행 파일만 추출하고 시작 확인과 백업 정리가 끝나면 검증된 다운로드를 정리합니다.
+
+## [4.5.5] - 2026-12-28
 
 - NoiseRemover (DSP)는 간단한 Auto와 Learn 화면으로 열립니다. 학습 시작과 종료를 직접 정할 수 있고, Advanced에서 음성 보호와 주파수 범위 등을 조절합니다.
 - NoiseRemover (DSP) opens in Simple with Auto and manual Start/Finish learning. Advanced adds sensitivity, tracking speed, voice and transient protection, band limits, live reduction and a hold-to-audition Noise Only control.

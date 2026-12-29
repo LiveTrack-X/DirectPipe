@@ -1459,6 +1459,133 @@ TEST_F(PresetManagerPortableTest, ActiveImportCommitsFileOnlyAfterPreparedChainC
 }
 
 #if JUCE_WINDOWS
+TEST_F(PresetManagerPortableTest, InactiveImportRejectsUnreadableChainBeforeReplacingAnyCopy) {
+    AudioEngine engine;
+    engine.getVSTChain().prepareToPlay(48000, 128);
+    PresetManager manager(engine);
+    manager.setActiveSlot(1);
+    const auto file = PresetManager::getSlotFile(0);
+    const auto backup = file.getSiblingFile(file.getFileName() + ".bak");
+    const auto legacy = file.getSiblingFile(file.getFileName() + ".backup");
+    const juce::String valid = R"({"version":4,"plugins":[{"type":"builtin_filter","name":"Filter"}]})";
+    for (auto f : {file, backup, legacy}) ASSERT_TRUE(f.replaceWithText(valid));
+    const auto bad = configDir_.getChildFile("missing-version.dppreset");
+    ASSERT_TRUE(bad.replaceWithText(R"({"plugins":[]})"));
+    EXPECT_FALSE(manager.importSlotFromFile(0, bad));
+    manager.setActiveSlot(0);
+    int failed = 0;
+    manager.importSlotFromFileAsync(0, bad, [&](bool ok) { if (!ok) ++failed; });
+    EXPECT_EQ(1, failed);
+    for (auto f : {file, backup, legacy}) EXPECT_EQ(valid, f.loadFileAsString());
+    manager.setActiveSlot(1);
+    ASSERT_TRUE(bad.replaceWithText(R"({"version":4,"plugins":[]})"));
+    EXPECT_TRUE(manager.importSlotFromFile(0, bad));
+    EXPECT_EQ(valid, backup.loadFileAsString());
+    ASSERT_TRUE(file.replaceWithText("incomplete primary"));
+    ASSERT_TRUE(manager.importSlotFromFile(0, bad));
+    EXPECT_EQ(valid, backup.loadFileAsString());
+    EXPECT_TRUE(PresetManager::isChainJSONStructurallyValid(file.loadFileAsString()));
+}
+
+TEST_F(PresetManagerPortableTest, InterruptedRestorePersistsOnlyLocalMuteRequests) {
+    AudioEngine engine;
+    engine.setIpcAllowed(false);
+    engine.getVSTChain().prepareToPlay(48000, 128);
+    PresetManager manager(engine);
+    std::atomic<bool> loading{false}, partial{false};
+    SettingsAutosaver saver(manager, engine, loading, partial);
+    auto file = PresetManager::getAutoSaveFile();
+    engine.setInputGain(0.25f);
+    manager.setActiveSlot(-1);
+    ASSERT_TRUE(manager.savePreset(file));
+    const auto original = file.loadFileAsString();
+    {
+        const AudioEngine::ScopedSettingsMute restoring(engine);
+        loading = true;
+        engine.setInputGain(0.75f);
+        engine.setMuted(true);
+        engine.setInputMuted(true);
+        manager.setActiveSlot(1);
+        EXPECT_TRUE(saver.flushForShutdown());
+        EXPECT_EQ(original, file.loadFileAsString());
+    }
+    loading = false;
+    manager.setActiveSlot(-1);
+    engine.setMuted(false);
+    engine.setInputMuted(false);
+    saver.loadFromFile();
+    EXPECT_TRUE(engine.isMuted());
+    EXPECT_TRUE(engine.isInputMuted());
+    EXPECT_FLOAT_EQ(0.25f, engine.getInputGain());
+    EXPECT_EQ(-1, manager.getActiveSlot());
+}
+
+#if JUCE_WINDOWS
+TEST_F(PresetManagerPortableTest, CommittedPresetPanicKeepsExistingManualOutputBlock) {
+    juce::MessageManager::getInstance();
+    AudioEngine engine;
+    engine.setIpcAllowed(false);
+    engine.getVSTChain().prepareToPlay(48000, 128);
+    PresetManager manager(engine);
+    engine.setOutputMuted(true);
+    bool ok = false;
+    std::atomic<bool> done{false};
+    manager.importFromJSONTransactionalAsync(
+        R"({"version":4,"muted":true,"outputMuted":false,"plugins":[]})",
+        nullptr, nullptr, [&](bool success) { ok = success; done = true; });
+    ASSERT_TRUE(pumpMessagesUntil(done));
+    ASSERT_TRUE(ok);
+    EXPECT_TRUE(engine.isMuted());
+    EXPECT_TRUE(engine.isOutputManuallyMuted());
+}
+#endif
+
+#if JUCE_WINDOWS
+TEST_F(PresetManagerPortableTest, UserPresetStaysSilentUntilCommitAndCannotClearPanicOrAdoptSlots) {
+    juce::MessageManager::getInstance();
+    AudioEngine engine;
+    engine.setIpcAllowed(false);
+    engine.getVSTChain().prepareToPlay(48000, 128);
+    PresetManager manager(engine);
+    std::atomic<bool> loading{false}, partial{false};
+    SettingsAutosaver saver(manager, engine, loading, partial);
+    const auto a = PresetManager::getSlotFile(0);
+    const auto backup = a.getSiblingFile(a.getFileName() + ".bak");
+    const auto legacy = a.getSiblingFile(a.getFileName() + ".backup");
+    const juce::String original = R"({"version":4,"plugins":[{"type":"builtin_auto_gain","name":"Auto Gain"}]})";
+    for (auto f : {a, backup, legacy}) ASSERT_TRUE(f.replaceWithText(original));
+    const auto source = configDir_.getChildFile("external.dppreset");
+    manager.setActiveSlot(0);
+    engine.setOutputMuted(false);
+    ASSERT_TRUE(manager.savePreset(source));
+    manager.setActiveSlot(1);
+    ASSERT_TRUE(engine.getVSTChain().addBuiltinProcessor(PluginSlot::Type::BuiltinFilter).success);
+    const auto settings = PresetManager::getAutoSaveFile();
+    ASSERT_TRUE(manager.savePreset(settings));
+    const auto before = settings.loadFileAsString();
+    engine.setMuted(true);
+    engine.setOutputMuted(true);
+    bool ok = false;
+    std::atomic<bool> done{false};
+    ASSERT_TRUE(saver.loadUserPresetAsync(source, nullptr, [&](bool success) {
+        ok = success;
+        done = true;
+    }));
+    EXPECT_TRUE(loading.load());
+    EXPECT_TRUE(engine.isOutputMuted());
+    EXPECT_TRUE(engine.isMuted());
+    EXPECT_TRUE(saver.flushForShutdown());
+    EXPECT_EQ(before, settings.loadFileAsString());
+    ASSERT_TRUE(pumpMessagesUntil(done));
+    EXPECT_TRUE(ok);
+    EXPECT_EQ(-1, manager.getActiveSlot());
+    EXPECT_TRUE(engine.isMuted());
+    EXPECT_FALSE(loading.load());
+    for (int i = 0; i < 30; ++i) saver.tick();
+    for (auto f : {a, backup, legacy}) EXPECT_EQ(original, f.loadFileAsString());
+}
+#endif
+
 TEST_F(PresetManagerPortableTest, StartupRetryCommitsOnlyACompleteDetachedMutedPreset) {
     AudioEngine engine;
     engine.setIpcAllowed(false);

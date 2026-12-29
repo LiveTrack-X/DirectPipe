@@ -1,16 +1,15 @@
 # DirectPipe 4.5.5
 
-Status: Preparing an unpublished draft / 미공개 릴리스 준비 중
+Status: Published 2026-12-28 UTC / 2026-12-28 정식 공개
 
-The [public release](RELEASE_4_5_4.md) remains 4.5.4. The candidate uses
-version 4.5.5 for the host and 4.5.5.0 for Stream Deck. The previous draft
-included a separate recovery tool. Its files and checksums are obsolete.
+[GitHub v4.5.5](https://github.com/LiveTrack-X/DirectPipe/releases/tag/v4.5.5) · [Build 52077529180](https://github.com/LiveTrack-X/DirectPipe/actions/runs/52077529180)
 
-## Local fixes pending review
+The public source is 9f3b0a45142ea6c84fdc5e83f5b4b1f011538930. The release uses the host
+and Receiver at 4.5.5 and Stream Deck at 4.5.5.0. The separate recovery
+program from a superseded draft is absent from the public packages.
+Use the checksums attached to this release for those downloads.
 
-The following changes are in the working source. The unpublished draft and
-its tag predate them. Prior binary checks and scan results cover only the
-files originally tested.
+## Changes included in the final build
 
 - Windows keeps a healthy capture stream open across repeated property
   notifications. Audit Mode records a property key and the reason for recovery.
@@ -22,7 +21,7 @@ files originally tested.
 - Noise Only requires a left mouse hold. Enter and right-click preserve
   normal audio.
 
-## Windows rollback
+## Windows rollback during development
 
 The Windows package has the same file list as 4.5.4. It contains the host,
 Receiver VST2, Receiver VST3 and VST3 module metadata. The separate recovery
@@ -57,7 +56,7 @@ in each mode with the new controls at their defaults. Protection can also
 preserve background tones or clicks. These tests did not cover live microphone
 input, broadcast, listening quality or hardware latency.
 
-## Local Windows checks after rollback
+## Historical local Windows checks after rollback
 
 - All 916 Windows Release CTest cases passed with no skips. The first run
   lacked the eight input WAV files for one rate test. After staging those
