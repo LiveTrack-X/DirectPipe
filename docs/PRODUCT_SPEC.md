@@ -229,9 +229,9 @@ All 3 output paths can be **independently toggled**. Main and Monitor have separ
 
 4.5.6: [NoiseRemover (DSP)](DSP_NOISE_REMOVAL.md) opens in Simple with Auto and Learn, native 8-192 kHz processing and exact N-sample latency. Its editor plots actual input/estimated noise and applied gain, using bounded coherent telemetry with no extra audio delay. Existing RNNoise/AUTO behavior is retained. Publication and acceptance evidence remain in the release verification record.
 
-공통 내장 프로세서 4종 중 Auto 기본 구성은 Filter, Noise Removal, Auto Gain입니다. NoiseRemover (DSP), LiveTrack RNNoise와 DPWIM은 별도로 추가합니다.
+지원 환경에서 Auto를 처음 만들거나 초기화하면 LiveTrack RNNoise가 적용됩니다. DPWIM은 직접 추가할 때만 들어갑니다. 저장된 Auto 체인은 그대로 불러옵니다. NoiseRemover (DSP)도 수동으로 추가합니다.
 
-Auto retains Filter, Noise Removal and Auto Gain. NoiseRemover (DSP) remains a manual native effect. The original LiveTrack RNNoise and DPWIM VST3s are additional manual choices on supported platforms.
+New or reset Auto chains use LiveTrack RNNoise where supported. DPWIM is manual only. Saved Auto chains keep their original effects. Unsupported platforms use the original Noise Removal. NoiseRemover (DSP) remains a manual effect.
 
 | 프로세서 / Processor | 클래스 / Class | 상세 / Details |
 |---------|--------|------|
@@ -240,9 +240,9 @@ Auto retains Filter, Noise Removal and Auto Gain. NoiseRemover (DSP) remains a m
 | **Noise Removal** | `BuiltinNoiseRemoval` | RNNoise AI 기반 노이즈 제거 / RNNoise AI-based noise removal. 480-sample FIFO priming + 960-sample RNNoise intrinsic delay = 1440 samples (30 ms at 48 kHz). 8-192 kHz via internal low-pass conversion; native 48 kHz retains the original path. 듀얼 모노 / Dual mono (2 RNNoise 인스턴스 / instances). x32767 스케일링 전처리, /32767 후처리 / x32767 scaling before, /32767 after. 2-pass FIFO (in-place 버퍼 안전 / in-place buffer safety). 링 버퍼 출력 FIFO (modulo wrapping). 게이트 초기 / Gate starts CLOSED (0.0), 5프레임 워밍업 / 5-frame warmup. VAD 게이트 홀드 타임 / VAD gate hold time 300ms (`holdSamples_`, 내부 48 kHz 기준 / internal 48 kHz timing). 게이트 스무딩 / Gate smoothing 20ms (`gateSmooth_`, 내부 48 kHz 기준 / internal 48 kHz timing). `getLatencySamples()` = 1440 at native 48 kHz; other rates include host-rate FIFO and conversion latency. VAD 임계값 / VAD thresholds: Light 0.50, Standard 0.70 (기본값 / default), Aggressive 0.90 |
 | **Auto Gain** | `BuiltinAutoGain` | LUFS 기반 AGC / LUFS-based AGC (WebRTC-inspired dual-envelope). Target LUFS -15.0 기본 / default (범위 / range -24~-6, 내부적으로 -6dB 오프셋 적용하여 오픈루프 오버슈트 보정 / internal -6dB offset for open-loop overshoot compensation). Low Correct 0.50 기본 / default (hold↔full correction 블렌드, 부스트 / blend, boost). High Correct 0.90 기본 / default (hold↔full correction 블렌드, 컷 / blend, cut). Max Gain 22 dB 기본 / default. ITU-R BS.1770 K-weighting 사이드체인 / sidechain (copy, 실제 오디오 미적용 / not applied to actual audio). Dual-envelope level detection: fast envelope (~10ms attack, ~200ms release) + slow LUFS window (0.4s EBU Momentary), effective = max(fast, slow). Direct gain computation (IIR gain envelope 없음 / none), per-block linear ramp으로 click-free 전환 / for click-free transitions. Freeze Level -45 dBFS (per-block RMS, NOT LUFS): freeze 시 현재 게인 유지 / holds current gain on freeze (0dB 리셋 아님 / NOT reset to 0dB), -65 dBFS 미만 시 바이패스 / bypassed below -65 dBFS. Incremental `runningSquareSum_` (O(blockSize)). lowCorr/hiCorr = hold↔full correction 블렌드 비율 (엔벨로프 속도 아님) / blend ratio between hold and full correction (NOT envelope speed). Fixed post limiter: limiter ceiling only user-facing (default -1.0 dBTP), fixed internal lookahead 1ms + release 50ms, constant latency path, final hard clamp. |
 
-**[Auto] 버튼 / [Auto] Button**: 입력 게인 슬라이더 옆 특수 프리셋 슬롯 (A-E 바와 별도 위치, 인덱스 5 `PresetSlotBar::kAutoSlotIndex`). 활성 시 초록색 (green when active). 첫 클릭 시 Filter + Noise Removal + Auto Gain 기본 체인 생성, 이후 마지막 저장 상태 로드. 우클릭 → Reset to Defaults. Auto Gain 내부에는 고정 post limiter가 포함됩니다.
+**[Auto] 버튼 / [Auto] Button**: 입력 게인 슬라이더 옆 특수 프리셋 슬롯 (A-E 바와 별도 위치, 인덱스 5 `PresetSlotBar::kAutoSlotIndex`). 활성 시 초록색 (green when active). 첫 클릭 시 Filter + LiveTrack RNNoise + Auto Gain 기본 체인 생성, 이후 마지막 저장 상태 로드. 우클릭 → Reset to Defaults. Auto Gain 내부에는 고정 post limiter가 포함됩니다.
 
-Special preset slot next to input gain slider (separate from A-E bar, index 5 `PresetSlotBar::kAutoSlotIndex`). Green when active. First click creates default chain (Filter + Noise Removal + Auto Gain), subsequent clicks load last saved state. Right-click → Reset to Defaults. Auto Gain includes a fixed post limiter internally.
+Special preset slot next to input gain slider (separate from A-E bar, index 5 `PresetSlotBar::kAutoSlotIndex`). Green when active. First click creates default chain (Filter + LiveTrack RNNoise + Auto Gain), subsequent clicks load last saved state. Right-click → Reset to Defaults. Auto Gain includes a fixed post limiter internally.
 
 **NoiseRemover (DSP), manual only:** `builtin_noise_removal_dsp` is a separate
 processor/preset/API type. Fresh additions start in Auto. The editor always
@@ -270,9 +270,9 @@ shaded. Stale curves expire after 750 ms. Viewing adds no FFT, queue or audio
 latency. Statistical tracking can damage weak/sustained voice; software tests do
 not establish vocal quality or real-device acceptance. See the [DSP guide](DSP_NOISE_REMOVAL.md).
 
-**Auto 프리셋 슬롯 / Auto Preset Slot**: 6번째 프리셋 슬롯 (인덱스 5). 이름 변경 불가, Next/Previous 사이클에서 제외. Reset 시 Filter + NoiseRemoval + AutoGain 기본값 복원. Factory Reset 시 Auto 슬롯도 포함 삭제 (`slot_Auto.dppreset` 와일드카드 삭제, 메시지 "(A-E + Auto)").
+**Auto 프리셋 슬롯 / Auto Preset Slot**: 6번째 프리셋 슬롯 (인덱스 5). 이름 변경 불가, Next/Previous 사이클에서 제외. Reset 시 Filter + LiveTrack RNNoise + Auto Gain 기본값 복원. Factory Reset 시 Auto 슬롯도 포함 삭제 (`slot_Auto.dppreset` 와일드카드 삭제, 메시지 "(A-E + Auto)").
 
-6th preset slot (index 5). Cannot be renamed, excluded from Next/Previous cycling. Reset restores Filter + NoiseRemoval + AutoGain defaults. Factory Reset also deletes the Auto slot (`slot_Auto.dppreset` wildcard deletion, message "(A-E + Auto)").
+6th preset slot (index 5). Cannot be renamed, excluded from Next/Previous cycling. Reset restores Filter + LiveTrack RNNoise + Auto Gain defaults. Factory Reset also deletes the Auto slot (`slot_Auto.dppreset` wildcard deletion, message "(A-E + Auto)").
 
 ---
 
@@ -317,7 +317,7 @@ AudioProcessorGraph:
 #### 4.2.4 프리셋 슬롯 (A-E + Auto) / Preset Slots (A-E + Auto)
 | 항목 / Item | 상세 / Details |
 |------|------|
-| 슬롯 수 / Slot Count | 5개 사용자 슬롯 / 5 user slots (A=0, B=1, C=2, D=3, E=4) + 1개 Auto 슬롯 / 1 Auto slot (인덱스 / index 5, 이름 변경 불가 / cannot rename, Next/Previous 사이클 제외 / excluded from Next/Previous cycling, Reset 시 Filter+NoiseRemoval+AutoGain 기본값 복원 / Reset restores Filter+NoiseRemoval+AutoGain defaults) |
+| 슬롯 수 / Slot Count | 5개 사용자 슬롯 / 5 user slots (A=0, B=1, C=2, D=3, E=4) + 1개 Auto 슬롯 / 1 Auto slot (인덱스 / index 5, 이름 변경 불가 / cannot rename, Next/Previous 사이클 제외 / excluded from Next/Previous cycling, Reset 시 Filter + LiveTrack RNNoise + Auto Gain 기본값 복원 / Reset restores Filter + LiveTrack RNNoise + Auto Gain defaults) |
 | 저장 내용 / Stored Content | VST 체인만 / VST chain only — 플러그인 이름, 경로 / plugin name, path, PluginDescription, 바이패스 상태 / bypass state, 내부 상태(base64 인코딩) / internal state (base64 encoded) |
 | 저장 위치 / Storage Location | 앱 데이터 디렉토리 / App data directory `Slots/slot_A.dppreset` ~ `slot_E.dppreset` (Windows: `%AppData%/DirectPipe/`, macOS/Linux: see platform paths above) |
 | 전환 속도 / Switch Speed | 프리로드는 재생성 부담을 줄이지만 상태 복원·교체 시간은 플러그인과 시스템에 따라 다름. 고정 시간·무중단 보장 없음 / Preloading avoids construction work; restore/commit duration depends on plugins and system load, with no fixed or gap-free guarantee |

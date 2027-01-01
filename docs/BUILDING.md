@@ -485,7 +485,7 @@ For future promotions from preview to stable:
 
 ## Bundled VST3s / 내장 VST3
 
-DirectPipe keeps its existing Noise Removal and Auto chain. The host embeds a separate VST3 directory, license, notices and source reference for each supported effect. This also covers Windows updates that replace only `DirectPipe.exe`. The host verifies the files on first use and before loading them from the configuration folder. No system VST installation is needed. The plug-ins keep their own editors, including any upstream links.
+New or reset Auto chains use LiveTrack RNNoise where supported. DPWIM is manual only. Saved Auto chains keep their original effects. The host embeds a separate VST3 directory, license, notices and source reference for each supported effect. This also covers Windows updates that replace only `DirectPipe.exe`. The host verifies the files on first use and before loading them from the configuration folder. No system VST installation is needed. The plug-ins keep their own editors, including any upstream links.
 
 | Host | Build inputs |
 | --- | --- |
@@ -503,4 +503,4 @@ CMake downloads and verifies the inputs during configuration. See [archive names
 
 For distribution keep the GPL license, third-party notices and corresponding source available for [LiveTrack RNNoise](https://github.com/LiveTrack-X/LiveTrack-RNNoise/tree/v0.0.1) and [DPWIM](https://github.com/LiveTrack-X/DPWIM/tree/v0.3.5). Verify the final host's embedded files against the selected inputs and Linux build output. Test loading, saved state and bypass on each supported platform.
 
-Windows와 macOS에는 공식 VST3 파일을 그대로 넣습니다. Linux x64는 Ubuntu 24.04의 기본 glibc에서 열리도록 v0.0.1 소스를 별도 빌드합니다. 배포판의 시스템 라이브러리를 직접 바꿀 필요가 없습니다. 기존 Auto와 Noise Removal은 그대로 유지됩니다. [DPWIM 사용법과 이전 프리셋](DPWIM_WINDOWS_SETUP.md)을 참고하세요.
+Windows와 macOS에는 공식 VST3 파일을 그대로 넣습니다. Linux x64는 Ubuntu 24.04의 기본 glibc에서 열리도록 v0.0.1 소스를 별도 빌드합니다. 배포판의 시스템 라이브러리를 직접 바꿀 필요가 없습니다. 지원 환경에서 Auto를 처음 만들거나 초기화하면 LiveTrack RNNoise가 적용됩니다. DPWIM은 직접 추가할 때만 들어갑니다. 저장된 Auto 체인은 그대로 불러옵니다. [DPWIM 사용법과 이전 프리셋](DPWIM_WINDOWS_SETUP.md)을 참고하세요.

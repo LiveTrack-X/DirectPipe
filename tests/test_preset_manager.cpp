@@ -4,6 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <filesystem>
 #include <thread>
 
 #include "UI/PresetManager.h"
@@ -155,14 +156,27 @@ protected:
             ASSERT_TRUE(portableFlag_.create());
 
         configDir_ = exeDir.getChildFile("config");
-        configDir_.deleteRecursively();
+        clearTestConfig();
         ASSERT_TRUE(configDir_.createDirectory());
     }
 
     void TearDown() override {
-        configDir_.deleteRecursively();
+        clearTestConfig();
         if (!hadPortableFlag_)
             portableFlag_.deleteFile();
+    }
+
+    void clearTestConfig() {
+        // A Windows module may stay mapped until the test process exits.
+        // The next test must also be able to remove a deeply nested DLL.
+       #if JUCE_WINDOWS
+        const auto path = configDir_.getFullPathName();
+        if (path.substring(1, 3) == ":\\") {
+            juce::File("\\\\?\\" + path).deleteRecursively();
+            return;
+        }
+       #endif
+        configDir_.deleteRecursively();
     }
 
     juce::File portableFlag_;
@@ -1860,7 +1874,7 @@ juce::AudioProcessorParameter* namedParameter(juce::AudioProcessor& proc, const 
 }
 }
 
-TEST_F(PresetManagerPortableTest, BundlesHaveSeparateStableIdsAndDoNotChangeAuto) {
+TEST_F(PresetManagerPortableTest, AutoPrefersLiveTrackAndKeepsSeparateStableIds) {
     juce::MessageManager::getInstance();
     EXPECT_STREQ(PluginSlot::typeId(liveTrack), "builtin_livetrack_rnnoise");
     EXPECT_STREQ(PluginSlot::typeId(dpwimType), "builtin_dpwim");
@@ -1871,15 +1885,71 @@ TEST_F(PresetManagerPortableTest, BundlesHaveSeparateStableIdsAndDoNotChangeAuto
     AudioEngine engine;
     auto& chain = engine.getVSTChain();
     chain.prepareToPlay(48000, 128);
+    juce::ScopedValueSetter<juce::File> isolate(bundled::cacheOverrideForTest(),
+        configDir_.getChildFile("Auto-" + juce::Uuid().toString()));
+    ASSERT_TRUE(chain.addBuiltinProcessor(Builtin::BuiltinNoiseRemoval).success);
     ASSERT_TRUE(chain.addAutoProcessors().success);
+    ASSERT_EQ(chain.getPluginCount(), 3);
+    EXPECT_EQ(chain.getPluginSlot(2)->type, Builtin::BuiltinNoiseRemoval);
+    ASSERT_TRUE(chain.replaceWithAutoProcessors().success);
     ASSERT_TRUE(chain.addAutoProcessors().success);
     ASSERT_EQ(chain.getPluginCount(), 3);
     EXPECT_EQ(chain.getPluginSlot(0)->type, Builtin::BuiltinFilter);
-    EXPECT_EQ(chain.getPluginSlot(1)->type, Builtin::BuiltinNoiseRemoval);
-    EXPECT_NE(dynamic_cast<BuiltinNoiseRemoval*>(chain.getPluginSlot(1)->getProcessor()), nullptr);
+    const auto expected = bundled::available(liveTrack) ? liveTrack : Builtin::BuiltinNoiseRemoval;
+    EXPECT_EQ(chain.getPluginSlot(1)->type, expected);
     EXPECT_EQ(chain.getPluginSlot(2)->type, Builtin::BuiltinAutoGain);
-    EXPECT_FALSE(configDir_.getChildFile("BundledPlugins").exists());
+    if (expected == liveTrack)
+        EXPECT_NE(namedParameter(*chain.getPluginSlot(1)->getProcessor(), "Mix"), nullptr);
+    else
+        EXPECT_NE(dynamic_cast<BuiltinNoiseRemoval*>(chain.getPluginSlot(1)->getProcessor()), nullptr);
 }
+
+TEST_F(PresetManagerPortableTest, AutoLoadFailureKeepsOriginalGraph) {
+    juce::MessageManager::getInstance();
+    if (!bundled::available(liveTrack)) return;
+    const auto blocked = configDir_.getChildFile("blocked");
+    ASSERT_TRUE(blocked.replaceWithText("original"));
+    juce::ScopedValueSetter<juce::File> isolate(bundled::cacheOverrideForTest(), blocked);
+    AudioEngine engine;
+    auto& chain = engine.getVSTChain();
+    chain.prepareToPlay(48000, 128);
+    ASSERT_TRUE(chain.addBuiltinProcessor(Builtin::BuiltinAutoGain).success);
+    const auto id = chain.getPluginSlot(0)->instanceId;
+    EXPECT_FALSE(chain.replaceWithAutoProcessors().success);
+    EXPECT_FALSE(chain.addAutoProcessors().success);
+    ASSERT_EQ(chain.getPluginCount(), 1);
+    EXPECT_EQ(chain.getPluginSlot(0)->instanceId, id);
+    EXPECT_EQ(blocked.loadFileAsString(), "original");
+}
+
+#if JUCE_WINDOWS && JUCE_INTEL && JUCE_64BIT
+TEST_F(PresetManagerPortableTest, BundledDpwimLoadsBeyondWindowsPathLimit) {
+    juce::MessageManager::getInstance();
+    // Keep the cache under the test profile and force the final DLL past 260.
+    auto cache = configDir_.getChildFile("Long path " + juce::Uuid().toString());
+    while (cache.getFullPathName().length() < 163)
+        cache = cache.getChildFile("cache 0123456789");
+    juce::ScopedValueSetter<juce::File> isolate(bundled::cacheOverrideForTest(), cache);
+    juce::File bundle;
+    const auto ready = bundled::prepareForTest(dpwimType, cache, bundle);
+    ASSERT_TRUE(ready.wasOk()) << ready.getErrorMessage();
+    const auto dll = bundle.getChildFile("Contents/x86_64-win").getChildFile(bundle.getFileName());
+    EXPECT_GT(dll.getFullPathName().length(), 264);
+    ASSERT_TRUE(dll.existsAsFile());
+    const auto stamp = dll.getLastModificationTime();
+    {
+        AudioEngine engine;
+        auto& chain = engine.getVSTChain();
+        chain.prepareToPlay(48000, 128);
+        const auto added = chain.addBuiltinProcessor(dpwimType);
+        ASSERT_TRUE(added.success) << added.message;
+        EXPECT_EQ(chain.getPluginSlot(0)->type, dpwimType);
+        EXPECT_EQ(dll.getLastModificationTime(), stamp);
+    }
+    // Use the same extended root to clean up the long files.
+    bundle.getParentDirectory().deleteRecursively();
+}
+#endif
 
 TEST_F(PresetManagerPortableTest, OriginalBundlesArePrivateCompleteAndVerifiedBeforeUse) {
     const auto cache = configDir_.getChildFile("Originals");
@@ -1892,7 +1962,12 @@ TEST_F(PresetManagerPortableTest, OriginalBundlesArePrivateCompleteAndVerifiedBe
             continue;
         }
         ASSERT_TRUE(ready.wasOk()) << ready.getErrorMessage();
-        EXPECT_TRUE(bundle.isAChildOf(cache));
+        // The same cache may have an extended Windows path prefix. Compare
+        // the actual directory identity rather than the spelling of the path.
+        std::error_code error;
+        EXPECT_TRUE(std::filesystem::equivalent(
+            std::filesystem::u8path(bundle.getParentDirectory().getParentDirectory().getFullPathName().toRawUTF8()),
+            std::filesystem::u8path(cache.getFullPathName().toRawUTF8()), error)) << error.message();
         EXPECT_TRUE(bundle.getSiblingFile("LICENSE").existsAsFile());
         EXPECT_TRUE(bundle.getSiblingFile("THIRD_PARTY_NOTICES.md").existsAsFile());
         EXPECT_TRUE(bundle.getSiblingFile("SOURCE.txt").loadFileAsString().contains("https://github.com/LiveTrack-X/"));

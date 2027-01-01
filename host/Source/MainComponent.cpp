@@ -140,7 +140,7 @@ MainComponent::MainComponent(bool enableExternalControls)
     // It is NOT part of the A-E preset bar (indices 0-4). Key differences:
     //
     // 1. First click: If no Auto preset file exists yet, creates a DEFAULT chain
-    //    with 3 built-in processors (Filter + Noise Removal + Auto Gain) and saves it.
+    //    with Filter, LiveTrack RNNoise (native Noise Removal if unsupported) and Auto Gain.
     //    This provides instant "one-click audio improvement" for new users.
     //
     // 2. Subsequent clicks: Loads the saved Auto preset (which may have been customized
@@ -193,20 +193,11 @@ MainComponent::MainComponent(bool enableExternalControls)
         if (!presetManager_->isSlotOccupied(autoIdx) && !autoFile.existsAsFile()) {
             loadingSlot_ = true;
             if (windowsMicLevelKeeper_) windowsMicLevelKeeper_->setStartupReady(false);
-            // Clear chain and add auto processors
             auto& chain = audioEngine_.getVSTChain();
             const VSTChain::ScopedPresetGapMeasurement gap(chain, "first Auto setup");
-            while (chain.getPluginCount() > 0) {
-                if (!chain.removePlugin(chain.getPluginCount() - 1)) {
-                    showNotification("Auto setup: failed to remove plugin", NotificationLevel::Error);
-                    loadingSlot_ = false;
-                    return;
-                }
-            }
-            auto result = chain.addAutoProcessors();
+            auto result = chain.replaceWithAutoProcessors();
             if (!result.success) {
                 showNotification("Auto setup failed: " + result.message, NotificationLevel::Error);
-                partialLoad_ = true;
                 loadingSlot_ = false;
                 return;
             }
@@ -215,8 +206,6 @@ MainComponent::MainComponent(bool enableExternalControls)
             if (!partialLoad_.load() && !presetManager_->saveSlot(autoIdx))
                 showNotification("Auto preset could not be saved", NotificationLevel::Error);
             loadingSlot_ = false;
-
-            // Native/converted/inactive RNNoise status is shown in its chain row.
 
             // Deselect A-E, highlight Auto button
             if (presetSlotBar_)
@@ -1076,24 +1065,11 @@ void MainComponent::mouseDown(const juce::MouseEvent& e)
                             + " -> " + PresetManager::formatSlotForLog(PresetSlotBar::kAutoSlotIndex));
                     }
 
-                    // Reset: clear chain, add default processors, save
                     auto& chain = safeThis->audioEngine_.getVSTChain();
                     const VSTChain::ScopedPresetGapMeasurement gap(chain, "Auto reset to defaults");
-
-                    // Remove all plugins from chain
-                    while (chain.getPluginCount() > 0) {
-                        if (!chain.removePlugin(0)) {
-                            safeThis->showNotification("Auto reset: failed to remove plugin", NotificationLevel::Error);
-                            safeThis->loadingSlot_ = false;
-                            return;
-                        }
-                    }
-
-                    // Add default built-in processors
-                    auto result = chain.addAutoProcessors();
+                    auto result = chain.replaceWithAutoProcessors();
                     if (!result.success) {
                         safeThis->showNotification("Auto reset failed: " + result.message, NotificationLevel::Error);
-                        safeThis->partialLoad_ = true;
                         safeThis->loadingSlot_ = false;
                         return;
                     }
@@ -1109,8 +1085,6 @@ void MainComponent::mouseDown(const juce::MouseEvent& e)
                     }
 
                     safeThis->loadingSlot_ = false;
-
-                    // The chain row reports actual RNNoise processing status.
 
                     safeThis->refreshUI();
                     safeThis->markSettingsDirty();

@@ -617,15 +617,17 @@ Slots store **chain data + name** (plugins, order, bypass, parameters, slot name
 
 ## Auto 모드 (내장 프로세서) / Auto Mode (Built-in Processors)
 
-VST 플러그인 없이 마이크 처리를 제공하는 내장 프로세서 4종 중 Auto는 기존 3종을 구성합니다. NoiseRemover (DSP)는 수동 추가 전용입니다. / Four built-in processors are available; AUTO configures Filter, RNNoise Noise Removal and Auto Gain. NoiseRemover (DSP) is added manually.
+지원 환경에서 Auto를 처음 만들거나 초기화하면 LiveTrack RNNoise가 적용됩니다. DPWIM은 직접 추가할 때만 들어갑니다. 저장된 Auto 체인은 그대로 불러옵니다. 미지원 환경에서는 기존 Noise Removal을 사용합니다.
 
-Auto chain order: Filter -> Noise Removal -> Auto Gain -> Post Limiter -> Global Safety Guard -> Safety Volume -> Output.
+New or reset Auto chains use LiveTrack RNNoise where supported. DPWIM is manual only. Saved Auto chains keep their original effects. Unsupported platforms use the original Noise Removal.
+
+Auto chain order: Filter -> LiveTrack RNNoise -> Auto Gain -> Post Limiter -> Global Safety Guard -> Safety Volume -> Output.
 
 ### [Auto] 버튼 / Auto Button
 
 입력 게인 슬라이더 옆의 **[Auto]** 버튼은 A-E와 별도인 **특수 프리셋 슬롯**(인덱스 5)입니다. / The **[Auto]** button next to input gain is a **special preset slot** (index 5), separate from A-E.
 
-- **첫 클릭**: Filter + Noise Removal + Auto Gain(내부 Post Limiter 포함) 기본 체인 생성 / First click: creates default chain with Auto Gain (including internal post limiter)
+- **첫 클릭**: Filter + LiveTrack RNNoise + Auto Gain(내부 Post Limiter 포함) 기본 체인 생성 / First click: creates default chain with Auto Gain (including internal post limiter)
 - **이후 클릭**: 마지막 저장된 Auto 슬롯 상태 로드 / Subsequent: loads saved Auto preset
 - **우클릭 → Reset to Defaults**: 기본 3개 프로세서로 초기화 / Right-click to reset
 - **활성 시 녹색** 표시, A-E 슬롯은 비선택 상태로 전환 / Green when active, A-E deselected
@@ -649,7 +651,7 @@ Auto chain order: Filter -> Noise Removal -> Auto Gain -> Post Limiter -> Global
 - **LiveTrack RNNoise**는 음성의 잡음을 줄입니다. 기존 Noise Removal과 겹쳐 소리가 답답해지면 한쪽만 켜고 비교하세요. Windows x64, Apple Silicon의 macOS 13 이상, Linux x64에서 지원합니다.
 - **DPWIM (Windows Input Mixer)**은 Windows x64에서 마이크에 앱 소리를 더합니다. 말소리에만 효과를 적용하려면 마이크 이펙트 뒤에 놓으세요. 같은 앱을 OBS에서도 따로 잡으면 소리가 겹칩니다. [설정과 이전 설치본](DPWIM_WINDOWS_SETUP.md).
 
-Choose **+ Add Plugin → Built-in**, then **Edit**. Both effects open their own editors without a separate install or scan. Use **LiveTrack RNNoise** to try a different denoiser. Use **DPWIM** after your microphone effects to mix Windows playback into the chain. Existing external presets still use the original installed files. Auto keeps its original three processors.
+Choose **+ Add Plugin → Built-in**, then **Edit**. Both effects open their own editors without a separate install or scan. Use **DPWIM** after your microphone effects to mix Windows playback into the chain. Existing external presets still use the original installed files. DPWIM is only added manually.
 
 ### Noise Removal 강도 프리셋 / Strength Presets
 

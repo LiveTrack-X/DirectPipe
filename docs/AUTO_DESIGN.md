@@ -77,7 +77,7 @@ The **3 commonly needed processes** across these 4 scenarios became the Auto cha
 ## 2. 체인 구성과 순서 / Chain Composition and Order
 
 ```
-Input → [1. Filter] → [2. Noise Removal] → [3. Auto Gain / Limiter] → [Global Safety Guard] → [Safety Volume] → Output
+Input → [1. Filter] → [2. LiveTrack RNNoise] → [3. Auto Gain / Limiter] → [Global Safety Guard] → [Safety Volume] → Output
                                                                                   ↑
                                                                       글로벌 (Auto 체인 외부)
                                                                       Global (outside Auto chain)
@@ -95,7 +95,11 @@ Input → [1. Filter] → [2. Noise Removal] → [3. Auto Gain / Limiter] → [G
 - Auto Gain 전에 제거해야 LUFS 측정이 험에 의해 왜곡되지 않음 / Must be removed before Auto Gain so LUFS measurement is not skewed by hum
 - 가장 가벼운 처리(IIR 필터)이며 보고 알고리즘 레이턴시 0 samples / Lightest processing (IIR filter), with zero reported algorithmic-latency samples
 
-#### 2번: Noise Removal (RNNoise) / Stage 2: Noise Removal (RNNoise)
+#### 2번 / Stage 2 — LiveTrack RNNoise
+
+지원 환경에서 Auto를 처음 만들거나 초기화하면 LiveTrack RNNoise가 적용됩니다. DPWIM은 직접 추가할 때만 들어갑니다. 저장된 Auto 체인은 그대로 불러옵니다.
+
+New or reset Auto chains use LiveTrack RNNoise where supported. DPWIM is manual only. Saved Auto chains keep their original effects. On unsupported platforms and in older chains using native Noise Removal, the native parameters described below still apply.
 
 **필터 후, AGC 전에 위치하는 이유**: 깨끗한 신호에서 LUFS를 측정해야 정확합니다.
 
@@ -362,4 +366,4 @@ Trade-offs to be aware of when customizing parameters:
 
 ## Manual effects
 
-Auto still adds Filter, Noise Removal (RNNoise) and Auto Gain. A saved Auto slot retains its own chain. Choose LiveTrack RNNoise or DPWIM under **+ Add Plugin → Built-in** to add either original VST3 explicitly. Their settings are independent of the native Noise Removal controls. [DPWIM setup](DPWIM_WINDOWS_SETUP.md).
+To mix app audio into the microphone on Windows x64, choose **+ Add Plugin → Built-in → DPWIM**. [DPWIM setup](DPWIM_WINDOWS_SETUP.md).

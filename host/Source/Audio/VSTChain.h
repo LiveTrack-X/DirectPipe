@@ -199,8 +199,11 @@ public:
      */
     [[nodiscard]] ActionResult addBuiltinProcessor(PluginSlot::Type type, int insertIndex = -1);  // [Message thread — holds chainLock_]
 
+    /** Build a new Auto graph before changing the live chain. */
+    [[nodiscard]] ActionResult replaceWithAutoProcessors();
+
     /**
-     * @brief Add Filter + NoiseRemoval + AutoGain (Auto button).
+     * @brief Add missing Auto processors, respecting either saved RNNoise type.
      *
      * Inserts at the front of the chain. Skips types that are already present.
      * @return ActionResult ok/fail.

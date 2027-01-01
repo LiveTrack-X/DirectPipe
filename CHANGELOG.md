@@ -7,8 +7,8 @@ DirectPipe의 주요 변경 사항을 기록합니다. 이 저장소에서 관�
 
 ## [4.5.7] - Unreleased / 미공개
 
-- Bundle the original LiveTrack RNNoise VST3 v0.0.1 alongside the existing Auto chain. Build the unmodified Linux source on Ubuntu 24.04. Include DPWIM v0.3.5 on Windows x64 and remove the separate installer. Keep external presets and verify embedded files before loading.
-- 기존 Auto를 유지하고 원본 LiveTrack RNNoise v0.0.1 VST3를 추가했습니다. Linux에서는 Ubuntu 24.04용으로 원본 소스를 빌드합니다. Windows x64에는 DPWIM v0.3.5를 내장하고 별도 설치 기능을 제거했습니다. 외부 프리셋을 유지하며 내장 파일은 로드 전에 검증합니다.
+- Use the original LiveTrack RNNoise VST3 v0.0.1 for new and reset Auto chains where supported. Keep saved chains and make DPWIM manual only. Build the unmodified Linux source on Ubuntu 24.04. Include DPWIM v0.3.5 on Windows x64 and remove the separate installer. Keep external presets and verify embedded files before loading.
+- 지원 환경에서 Auto를 처음 만들거나 초기화하면 LiveTrack RNNoise가 적용됩니다. DPWIM은 직접 추가할 때만 들어갑니다. 저장된 Auto 체인은 그대로 불러옵니다. Linux에서는 Ubuntu 24.04용으로 원본 소스를 빌드합니다. Windows x64에는 DPWIM v0.3.5를 내장하고 별도 설치 기능을 제거했습니다. 외부 프리셋을 유지하며 내장 파일은 로드 전에 검증합니다.
 - Replace Windows host files with a backup, preserve the notification area identity per executable location and restore a desktop executable's position when the original space is still available.
 - Windows에서 백업을 남기면서 실행 파일을 교체하고 경로별 알림 영역 아이콘 ID를 유지합니다. 바탕 화면에서 기존 자리가 비어 있으면 해당 실행 파일의 위치를 복원합니다.
 

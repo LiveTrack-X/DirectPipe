@@ -398,4 +398,4 @@ The host embeds the original LiveTrack RNNoise and Windows DPWIM VST3s with thei
 
 On first add or restore, `BundledVst3` expands the selected bundle under the configuration directory in `BundledPlugins`. It checks the exact file list, file sizes and SHA-256 against a manifest compiled into the host before loading. It rejects unexpected files and links. A preset supplies an ID and processor state, never a module path. External copies still use ordinary VST identities. The scanner retains read-only support for prior DPWIM installations.
 
-The graph opens each original editor and reports the processor's latency. A failed load leaves the current chain available. Auto retains the native processors. [Using DPWIM](DPWIM_WINDOWS_SETUP.md).
+The graph opens each original editor and reports the processor's latency. A failed load leaves the current chain available. New or reset Auto chains use LiveTrack RNNoise where supported. DPWIM is manual only. Saved Auto chains keep their original effects. [Using DPWIM](DPWIM_WINDOWS_SETUP.md).

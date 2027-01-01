@@ -4,6 +4,7 @@
 #include <JuceHeader.h>
 #include <gtest/gtest.h>
 #include "Audio/VSTChain.h"
+#include "Audio/BundledVst3.h"
 #include "UI/PluginChainEditor.h"
 #include <atomic>
 #include <condition_variable>
@@ -175,7 +176,10 @@ protected:
 
     void TearDown() override {
         chain_.reset();
+        if (autoCache_ != juce::File()) autoCache_.deleteRecursively();
     }
+
+    juce::File autoCache_;
 
     // Helper: add a built-in processor and assert success
     void addBuiltin(PluginSlot::Type type) {
@@ -958,6 +962,9 @@ TEST_F(VSTChainTest, PluginSlotType) {
 
 // Test 7: addAutoProcessors adds all 3 in Filter+NR+AGC order
 TEST_F(VSTChainTest, AutoProcessors) {
+    autoCache_ = juce::File::getSpecialLocation(juce::File::tempDirectory)
+        .getChildFile("DirectPipe-Auto-" + juce::Uuid().toString());
+    juce::ScopedValueSetter<juce::File> isolate(bundled::cacheOverrideForTest(), autoCache_);
     auto result = chain_->addAutoProcessors();
     EXPECT_TRUE(result.success);
     EXPECT_EQ(chain_->getPluginCount(), 3);
@@ -970,12 +977,16 @@ TEST_F(VSTChainTest, AutoProcessors) {
     ASSERT_NE(slot2, nullptr);
 
     EXPECT_EQ(slot0->type, PluginSlot::Type::BuiltinFilter);
-    EXPECT_EQ(slot1->type, PluginSlot::Type::BuiltinNoiseRemoval);
+    EXPECT_EQ(slot1->type, bundled::available(PluginSlot::Type::BuiltinLiveTrackRNNoise)
+        ? PluginSlot::Type::BuiltinLiveTrackRNNoise : PluginSlot::Type::BuiltinNoiseRemoval);
     EXPECT_EQ(slot2->type, PluginSlot::Type::BuiltinAutoGain);
 }
 
 // Test 8: addAutoProcessors skips existing Filter, only adds NR+AGC
 TEST_F(VSTChainTest, AutoProcessorsNoDuplicate) {
+    autoCache_ = juce::File::getSpecialLocation(juce::File::tempDirectory)
+        .getChildFile("DirectPipe-Auto-" + juce::Uuid().toString());
+    juce::ScopedValueSetter<juce::File> isolate(bundled::cacheOverrideForTest(), autoCache_);
     // Manually add Filter first
     addBuiltin(PluginSlot::Type::BuiltinFilter);
     EXPECT_EQ(chain_->getPluginCount(), 1);
@@ -997,7 +1008,8 @@ TEST_F(VSTChainTest, AutoProcessorsNoDuplicate) {
     ASSERT_NE(slot1, nullptr);
     ASSERT_NE(slot2, nullptr);
 
-    EXPECT_EQ(slot0->type, PluginSlot::Type::BuiltinNoiseRemoval);
+    EXPECT_EQ(slot0->type, bundled::available(PluginSlot::Type::BuiltinLiveTrackRNNoise)
+        ? PluginSlot::Type::BuiltinLiveTrackRNNoise : PluginSlot::Type::BuiltinNoiseRemoval);
     EXPECT_EQ(slot1->type, PluginSlot::Type::BuiltinAutoGain);
     EXPECT_EQ(slot2->type, PluginSlot::Type::BuiltinFilter);
 }

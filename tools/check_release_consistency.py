@@ -107,11 +107,16 @@ for name in ("README.md", "docs/USER_GUIDE.md", "docs/PRODUCT_SPEC.md", "docs/AU
     if "Install DPWIM" in current or "Update DPWIM" in current:
         errors.append(f"Obsolete DPWIM installation action: {name}")
 
-# Both original VST3s have portable IDs. Keep Auto on the existing engine.
+# Both Auto paths must use the same selection, including on unsupported macOS builds.
 chain = (root / "host/Source/Audio/VSTChain.cpp").read_text(encoding="utf-8")
-auto = chain.partition("ActionResult VSTChain::addAutoProcessors()")[2].partition("\n}")[0]
-if "BuiltinNoiseRemoval" not in auto or any(x in auto for x in ("BuiltinDpwim", "BuiltinLiveTrackRNNoise")):
-    errors.append("Unexpected Auto noise processor selection")
+selector = chain.partition("PluginSlot::Type autoDenoiser()")[2].partition("\n}")[0]
+if ("bundled::available(Type::BuiltinLiveTrackRNNoise)" not in selector
+        or "? Type::BuiltinLiveTrackRNNoise : Type::BuiltinNoiseRemoval" not in selector):
+    errors.append("Auto must prefer LiveTrack RNNoise with a native fallback")
+for method in ("replaceWithAutoProcessors", "addAutoProcessors"):
+    auto = chain.partition(f"ActionResult VSTChain::{method}()")[2].partition("\n}")[0]
+    if "autoDenoiser()" not in auto or "BuiltinDpwim" in auto:
+        errors.append(f"Unexpected Auto noise processor selection in {method}")
 # Changing always-on-top after attaching a native X11 child discards the editor.
 editor = chain.partition("void VSTChain::openPluginEditor(")[2].partition("void VSTChain::closePluginEditor(")[0]
 if not 0 <= editor.find("window->setAlwaysOnTop(") < editor.find("window->setContentOwned("):

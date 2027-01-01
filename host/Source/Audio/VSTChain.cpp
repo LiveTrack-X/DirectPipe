@@ -685,42 +685,61 @@ ActionResult VSTChain::addBuiltinProcessor(PluginSlot::Type type, int insertInde
     return ActionResult::ok();
 }
 
+namespace {
+PluginSlot::Type autoDenoiser()
+{
+    using Type = PluginSlot::Type;
+    return bundled::available(Type::BuiltinLiveTrackRNNoise)
+        ? Type::BuiltinLiveTrackRNNoise : Type::BuiltinNoiseRemoval;
+}
+}
+
+ActionResult VSTChain::replaceWithAutoProcessors()
+{
+    jassert(juce::MessageManager::getInstance()->isThisTheMessageThread());
+    using Type = PluginSlot::Type;
+    std::vector<PluginLoadRequest> defaults(3);
+    defaults[0].builtinType = Type::BuiltinFilter;
+    defaults[0].name = "Filter";
+    defaults[1].builtinType = autoDenoiser();
+    defaults[1].name = bundled::isBundled(defaults[1].builtinType)
+        ? bundled::name(defaults[1].builtinType) : "Noise Removal";
+    defaults[2].builtinType = Type::BuiltinAutoGain;
+    defaults[2].name = "Auto Gain";
+    RecoveryPlan recovery;
+    if (replaceChainSync(std::move(defaults), &recovery))
+        return ActionResult::ok();
+    return ActionResult::fail(recovery.problems.isEmpty()
+        ? juce::String("Could not prepare Auto processors.") : recovery.problems[0]);
+}
+
 ActionResult VSTChain::addAutoProcessors()
 {
     jassert(juce::MessageManager::getInstance()->isThisTheMessageThread());
 
-    // Check which built-in types are already in the chain.
-    //
-    // NOTE: This duplicate check prevents adding a second Filter/NR/AGC if one
-    // already exists. This happens when the user clicks Auto on a chain that
-    // already has some built-in processors (e.g., they manually added a Filter
-    // and then clicked Auto -- we should only add NR + AGC, not a second Filter).
+    // The action fallback augments a live chain. Avoid stacking denoisers.
     bool hasFilter = false, hasNR = false, hasAGC = false;
     {
         const juce::ScopedLock sl(chainLock_);
         for (const auto& slot : chain_) {
             if (slot.type == PluginSlot::Type::BuiltinFilter)      hasFilter = true;
-            if (slot.type == PluginSlot::Type::BuiltinNoiseRemoval) hasNR = true;
+            if (slot.type == PluginSlot::Type::BuiltinNoiseRemoval
+                || slot.type == PluginSlot::Type::BuiltinLiveTrackRNNoise) hasNR = true;
             if (slot.type == PluginSlot::Type::BuiltinAutoGain)     hasAGC = true;
         }
     }
 
-    // Add missing ones at the FRONT of the chain (before any VST plugins).
-    // Order matters: Filter → NR → AGC is the correct signal processing order:
-    //   1. Filter: remove rumble/DC offset before noise removal
-    //   2. Noise Removal: clean signal before loudness measurement
-    //   3. Auto Gain: measure and adjust loudness of the clean signal
+    // Load the external module first so a failed load adds nothing.
     int insertPos = 0;
-
-    if (!hasFilter) {
-        auto r = addBuiltinProcessor(PluginSlot::Type::BuiltinFilter, insertPos);
-        if (!r) return r;
-        insertPos++;
-    }
     if (!hasNR) {
-        auto r = addBuiltinProcessor(PluginSlot::Type::BuiltinNoiseRemoval, insertPos);
+        auto r = addBuiltinProcessor(autoDenoiser(), 0);
         if (!r) return r;
-        insertPos++;
+        ++insertPos;
+    }
+    if (!hasFilter) {
+        auto r = addBuiltinProcessor(PluginSlot::Type::BuiltinFilter, 0);
+        if (!r) return r;
+        ++insertPos;
     }
     if (!hasAGC) {
         auto r = addBuiltinProcessor(PluginSlot::Type::BuiltinAutoGain, insertPos);

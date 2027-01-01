@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "BundledVst3.h"
 #include "../Control/ControlMapping.h"
+#include <cwchar>
 #include <filesystem>
 #include <iterator>
 #if defined(DIRECTPIPE_BUNDLE_LIVETRACK) || defined(DIRECTPIPE_BUNDLE_DPWIM)
@@ -75,7 +76,32 @@ bool verifiedTree(const juce::File& directory, const Payload& data)
     return true;
 }
 
-juce::Result prepare(Type type, const juce::File& root, juce::File& bundle)
+// The temporary directory can make a valid VST3 filename exceed MAX_PATH.
+// Use the same native path for extraction, verification and module loading.
+juce::File cachePath(const juce::File& root, const Payload& data)
+{
+   #if JUCE_WINDOWS
+    const auto path = root.getFullPathName();
+    const juce::String prefix = "\\\\?\\";
+    if (path.isEmpty() || path.startsWith(prefix)) return root;
+    const auto length = std::wcslen(path.toWideCharPointer());
+    // Include both separators and the longer of the two directory names.
+    const auto parent = length + 2 + std::max<size_t>(sizeof(".staging-") - 1 + 32,
+                                                    juce::String(data.directory).length());
+    for (size_t i = 0; i < data.count; ++i) {
+        if (parent + std::wcslen(juce::String(data.members[i].relative).toWideCharPointer()) < 248)
+            continue;
+        if (path.startsWith("\\\\"))
+            return juce::File(prefix + "UNC\\" + path.substring(2));
+        return juce::File(prefix + path);
+    }
+   #else
+    juce::ignoreUnused(data);
+   #endif
+    return root;
+}
+
+juce::Result prepare(Type type, const juce::File& cache, juce::File& bundle)
 {
     bundle = juce::File();
     const auto* data = payload(type);
@@ -85,6 +111,7 @@ juce::Result prepare(Type type, const juce::File& root, juce::File& bundle)
         return juce::Result::fail("LiveTrack RNNoise requires Windows x64, Linux x64, or macOS 13+ on Apple Silicon.");
     }
 
+    const auto root = cachePath(cache, *data);
     // The old Windows updater copies only the host executable. Materialise
     // its pinned release files on demand outside system VST scan paths.
     if (root == juce::File() || root.isSymbolicLink() || root.createDirectory().failed())

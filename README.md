@@ -57,9 +57,9 @@ Apply VST plugins (noise removal, EQ, compressor, etc.) to your USB mic and deli
 
 ### LiveTrack RNNoise와 DPWIM / Bundled effects
 
-**+ Add Plugin → Built-in**에서 선택하고 **Edit**을 누르면 각 플러그인의 원래 화면이 열립니다. 별도 설치나 검색이 필요 없습니다. **Auto**의 기본 노이즈 제거와 저장해 둔 체인은 그대로 유지됩니다.
+**+ Add Plugin → Built-in**에서 선택하고 **Edit**을 누르면 각 플러그인의 원래 화면이 열립니다. 별도 설치나 검색이 필요 없습니다. 지원 환경에서 Auto를 처음 만들거나 초기화하면 LiveTrack RNNoise가 적용됩니다. DPWIM은 직접 추가할 때만 들어갑니다. 저장된 Auto 체인은 그대로 불러옵니다.
 
-Choose an effect under **+ Add Plugin → Built-in** and select **Edit** to open its original controls. No separate installation or scan is required. Auto still uses **Noise Removal (RNNoise)**.
+Choose an effect under **+ Add Plugin → Built-in** and select **Edit** to open its original controls. No separate installation or scan is required. New or reset Auto chains use LiveTrack RNNoise where supported. DPWIM is manual only. Saved Auto chains keep their original effects.
 
 | 효과 / Effect | 용도 / Use | 지원 환경 / Platforms |
 |---|---|---|
@@ -189,7 +189,7 @@ External Control:
 - **실시간 L/R 레벨 미터** — 입력·출력 각각 독립 L/R RMS와 피크 홀드, dB 로그 스케일. 입력은 Mono 혼합·복제 전 캡처 채널에 게인·입력 뮤트를 반영, 출력은 최종 보호 후/목적지 볼륨·뮤트 전 — Independent L/R bars: input capture before Mono conversion with gain/mute applied, output after protection
 - **RNNoise 샘플레이트 지원** — 내장 노이즈 제거는 8-192 kHz를 내부 48 kHz로 변환하며, 48 kHz는 기존 경로를 유지합니다. 상태와 전체 처리 지연을 표시합니다 — Internal conversion supports 8-192 kHz; native 48 kHz avoids conversion. Receiver still requires matching sample rates
 - **Safety Guard** — VST 체인 이후 전역 샘플-피크 가드(legacy API/action name: SafetyLimiter). zero-latency runtime, instant attack + smooth release + hard clamp, 기본 ceiling -0.3 dBFS — Global sample-peak guard after VST chain (legacy API/action name: SafetyLimiter). Zero-latency runtime with instant attack + smooth release + hard clamp, default ceiling -0.3 dBFS
-- **내장 프로세서 / Built-in processors** — Auto 기본 구성은 Filter + Noise Removal (RNNoise) + Auto Gain입니다. / Auto defaults to Filter + Noise Removal (RNNoise) + Auto Gain. 수동 추가 / Add manually via [Add Plugin → Built-in → NoiseRemover (DSP)](docs/DSP_NOISE_REMOVAL.md).
+- **내장 프로세서 / Built-in processors** — Auto 기본 구성은 Filter + LiveTrack RNNoise + Auto Gain입니다. / Auto defaults to Filter + LiveTrack RNNoise + Auto Gain. 수동 추가 / Add manually via [Add Plugin → Built-in → NoiseRemover (DSP)](docs/DSP_NOISE_REMOVAL.md).
 - **Clock Drift Compensation** — IPC uses bidirectional drift handling with hysteresis dead-band, and Monitor output trims stale ring-buffer frames when independent device clocks drift apart (auto buffer management helps reduce clicks/pops and prevents monitor latency from growing over time) / IPC는 히스테리시스 데드 밴드를 포함한 양방향 클록 드리프트 보상을 사용하고, Monitor 출력은 독립 장치 클록이 벌어질 때 오래된 링 버퍼 프레임을 정리합니다 (자동 버퍼 관리로 끊김/팝을 완화하고 모니터 지연 누적을 제한)
 
 ### 외부 제어 / External Control
