@@ -22,7 +22,7 @@
 #include <iostream>
 
 using namespace directpipe;
-using Clock = std::chrono::high_resolution_clock;
+using Clock = std::chrono::steady_clock;
 
 class LatencyTest : public ::testing::Test {
 protected:
@@ -103,18 +103,13 @@ TEST_F(LatencyTest, CrossThreadLatency) {
     constexpr uint32_t kFrames = 128;
     constexpr int kIterations = 5000;
 
-    // Shared timestamp buffer: producer writes timestamp, consumer reads it
-    struct TimestampedBlock {
-        Clock::time_point send_time;
-    };
-
     std::vector<double> latencies;
     latencies.reserve(kIterations);
     std::atomic<bool> done{false};
     std::atomic<int> received{0};
 
-    // We embed a "timestamp" by writing a specific pattern at block start
-    // The latency is measured by checking timestamps in the main thread
+    // Pair timestamps by the sequence number carried in the first sample.
+    // An overrun must never shift every subsequent timestamp by one block.
     std::vector<Clock::time_point> sendTimes(kIterations);
     std::vector<Clock::time_point> recvTimes(kIterations);
 
@@ -124,10 +119,14 @@ TEST_F(LatencyTest, CrossThreadLatency) {
         while (!done.load(std::memory_order_acquire)) {
             uint32_t readCount = consumer.read(readBuf.data(), kFrames);
             if (readCount > 0) {
-                int idx = received.fetch_add(1, std::memory_order_relaxed);
-                if (idx < kIterations) {
-                    recvTimes[idx] = Clock::now();
+                const auto now = Clock::now();
+                const int idx = received.load(std::memory_order_relaxed);
+                if (readCount != kFrames || idx >= kIterations || readBuf[0] != static_cast<float>(idx)) {
+                    done.store(true, std::memory_order_release);
+                    return;
                 }
+                recvTimes[idx] = now;
+                received.store(idx + 1, std::memory_order_release);
             } else {
                 // Busy-wait (simulating real-time behavior)
                 std::this_thread::yield();
@@ -137,26 +136,33 @@ TEST_F(LatencyTest, CrossThreadLatency) {
 
     // Producer thread
     std::vector<float> writeBuf(kFrames * kChannels, 0.5f);
-    for (int i = 0; i < kIterations; ++i) {
-        sendTimes[i] = Clock::now();
-        producer.write(writeBuf.data(), kFrames);
-        // Simulate ~2.67ms period (128 samples @ 48kHz)
+    int sent = 0;
+    int blocked = 0;
+    for (; sent < kIterations && !done.load(std::memory_order_acquire); ++sent) {
+        writeBuf[0] = static_cast<float>(sent);
+        sendTimes[sent] = Clock::now();
+        // A full ring rejects the write. Keep the same block and include the
+        // entire wait in its latency. Never substitute a later block for it.
+        auto written = producer.write(writeBuf.data(), kFrames);
+        if (written == 0) ++blocked;
+        while (written == 0 && !done.load(std::memory_order_acquire)
+               && Clock::now() - sendTimes[sent] < std::chrono::seconds(30)) {
+            std::this_thread::yield();
+            written = producer.write(writeBuf.data(), kFrames);
+        }
+        if (written != kFrames) break;
+        // Stress interval, shorter than a real 128-frame period at 48 kHz.
         std::this_thread::sleep_for(std::chrono::microseconds(100));
     }
 
-    // Wait for consumer to finish (with timeout to prevent CI hang)
-    auto waitStart = Clock::now();
-    while (received.load(std::memory_order_relaxed) < kIterations) {
+    const auto deadline = Clock::now() + std::chrono::seconds(30);
+    while (sent == kIterations && received.load(std::memory_order_acquire) < kIterations
+           && !done.load(std::memory_order_acquire) && Clock::now() < deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(Clock::now() - waitStart).count();
-        if (elapsed > 30) {
-            std::cout << "WARNING: CrossThreadLatency timed out after 30s ("
-                      << received.load() << "/" << kIterations << " received)" << std::endl;
-            break;
-        }
-    }
     done.store(true, std::memory_order_release);
     consumerThread.join();
+    ASSERT_EQ(sent, kIterations) << "Incomplete write or consumer stopped";
+    ASSERT_EQ(received.load(), kIterations) << "Missing, partial or out-of-order block";
 
     // Calculate cross-thread latencies
     for (int i = 0; i < kIterations; ++i) {
@@ -170,6 +176,7 @@ TEST_F(LatencyTest, CrossThreadLatency) {
     double avg = std::accumulate(latencies.begin(), latencies.end(), 0.0) / kIterations;
 
     std::cout << "\n=== Cross-Thread Latency Benchmark ===" << std::endl;
+    std::cout << "  Blocks waiting for space: " << blocked << std::endl;
     std::cout << "  Frames per block: " << kFrames << std::endl;
     std::cout << "  Iterations: " << kIterations << std::endl;
     std::cout << "  Min:    " << latencies.front() << " us" << std::endl;

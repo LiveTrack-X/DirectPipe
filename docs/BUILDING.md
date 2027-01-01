@@ -1,16 +1,16 @@
 # Building DirectPipe / 빌드 가이드
 
-> **DirectPipe 4.5.6** · [로컬 검증 / Local checks](RELEASE_4_5_6.md)
+> **DirectPipe 4.5.7** · [로컬 검증 / Local checks](RELEASE_4_5_7.md)
 > Historical v4.3.0 release results below are separate from [4.4.0 validation](MULTI_RECEIVER_4_4_0.md). / 아래 v4.3.0 검증 수치는 당시 기록이며 현재 소스의 검증과 구분합니다.
 
-> 공개 4.5.5와 같은 소스를 빌드하려면 [태그 v4.5.5](https://github.com/LiveTrack-X/DirectPipe/releases/tag/v4.5.5)를 사용하세요. 4.5.6은 로컬 개발 버전입니다.
-> Use tag v4.5.5 to reproduce the [4.5.5 release build](https://github.com/LiveTrack-X/DirectPipe/actions/runs/52077529180). Version 4.5.6 is in local development.
+> 공개 4.5.6과 같은 소스를 빌드하려면 [태그 v4.5.6](https://github.com/LiveTrack-X/DirectPipe/releases/tag/v4.5.6)을 사용하세요. 4.5.7은 로컬 개발 버전입니다.
+> Use tag v4.5.6 to reproduce the [4.5.6 release build](https://github.com/LiveTrack-X/DirectPipe/actions/runs/52445985105). Version 4.5.7 is in local development.
 
 ## Support Status / 지원 상태
 
 | Platform | Release status | CI target | Audio backend | Notes |
 |---|---|---|---|---|
-| Windows 10/11 x64 | Stable release / 안정 릴리즈 | `windows-latest` | WASAPI Shared/Low Latency/Exclusive, ASIO when SDK is available | 4.5.5 ships unsigned. CI checks the signing configuration and staged binaries. / 4.5.4는 미서명이며 CI에서 서명 설정과 패키지에 담을 파일을 확인합니다. |
+| Windows 10/11 x64 | Stable release / 안정 릴리즈 | `windows-latest` | WASAPI Shared/Low Latency/Exclusive, ASIO when SDK is available | CI checks the signing configuration and staged binaries. / CI에서 서명 설정과 패키지에 담을 파일을 확인합니다. |
 | macOS 10.15+ universal | Beta / 베타 | `macos-15` | CoreAudio | CI-generated DMG; ad-hoc signed, not treated as fully field-validated. |
 | Linux x86_64 | Experimental / 실험적 | `ubuntu-24.04` | ALSA, JACK | CI-generated tarball; desktop/audio-device behavior can vary by distro. |
 | Stream Deck plugin | Separate cross-platform package / 별도 크로스 플랫폼 패키지 | `ubuntu-latest` | WebSocket/UDP control client | Manifest targets Windows 10+, macOS 13+, Stream Deck 7.1+. |
@@ -77,7 +77,7 @@ sudo dnf install alsa-lib-devel jack-audio-connection-kit-devel \
 Downloaded automatically by CMake FetchContent: / CMake FetchContent로 자동 다운로드:
 
 - **JUCE 7.0.12** — Audio framework / 오디오 프레임워크
-- DirectPipe applies hash-guarded JUCE endpoint-ID and native bootstrap-target
+- DirectPipe applies hash-guarded JUCE endpoint-ID, WASAPI sample format and bootstrap-target
   extensions during configuration. The bootstrap passes the configured macOS
   deployment target to juceaide, preserving 10.15 compatibility on newer build
   hosts. Unknown upstream source fails configuration. See [patch provenance and guard tests](../tools/cmake/JuceEndpointIdentity.md).

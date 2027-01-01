@@ -141,7 +141,7 @@ void HotkeyTab::BindingRow::mouseDrag(const juce::MouseEvent& e)
             g.drawText(shortcutText, badgeX, 0, badgeW, b.getHeight(),
                        juce::Justification::centred);
 
-            ddc->startDragging(juce::var(rowIndex_), this, dragImage, true);
+            ddc->startDragging(juce::var(rowIndex_), this, juce::ScaledImage(dragImage), true);
         }
     }
 }
@@ -164,10 +164,10 @@ void HotkeyTab::BindingRow::itemDropped(const SourceDetails& details)
     repaint();
 
     int fromIndex = static_cast<int>(details.description);
-    if (fromIndex != rowIndex_) {
-        owner_.manager_.getHotkeyHandler().moveBinding(fromIndex, rowIndex_);
-        owner_.manager_.saveConfig();
-        owner_.refreshBindings();
+    if (fromIndex != rowIndex_ && !owner_.edit_) {
+        const bool saved = owner_.manager_.getHotkeyHandler().moveBinding(
+            fromIndex, rowIndex_, [this] { return owner_.manager_.saveConfig(); });
+        owner_.refreshAfterRowEdit(saved);
     }
 }
 
@@ -188,7 +188,9 @@ HotkeyTab::HotkeyTab(ControlManager& manager, VSTChain* vstChain)
     addButton_.onClick = [this] { onAddClicked(); };
     addAndMakeVisible(addButton_);
 
-    statusLabel_.setFont(juce::Font(12.0f));
+    statusLabel_.setFont(juce::Font(13.0f));
+    statusLabel_.setBorderSize(juce::BorderSize<int>(0));
+    statusLabel_.setMinimumHorizontalScale(0.95f);
     statusLabel_.setColour(juce::Label::textColourId, juce::Colour(kWarningColour));
     addAndMakeVisible(statusLabel_);
 
@@ -196,8 +198,14 @@ HotkeyTab::HotkeyTab(ControlManager& manager, VSTChain* vstChain)
     cancelButton_.setColour(juce::TextButton::textColourOnId, juce::Colours::white);
     cancelButton_.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
     cancelButton_.onClick = [this] { onCancelClicked(); };
-    cancelButton_.setVisible(false);
-    addAndMakeVisible(cancelButton_);
+    addChildComponent(cancelButton_);
+    useKeyButton_.setColour(juce::TextButton::buttonColourId, juce::Colour(kAccentColour));
+    useKeyButton_.onClick = [this] {
+        if (!edit_ || !edit_->singleKey) return;
+        const auto key = edit_->singleKey;
+        commitShortcut(0, key, HotkeyHandler::keyToString(0, key));
+    };
+    addChildComponent(useKeyButton_);
 
     viewport_.setViewedComponent(&rowContainer_, false);
     viewport_.setScrollBarsShown(true, false);
@@ -217,16 +225,13 @@ HotkeyTab::HotkeyTab(ControlManager& manager, VSTChain* vstChain)
     addButton_.setVisible(false);
 #endif
 
-    // Poll for recording completion at 10 Hz
-    startTimerHz(10);
 }
 
 HotkeyTab::~HotkeyTab()
 {
     stopTimer();
 
-    // Cancel any in-progress recording (>= 0 = editing existing, -2 = adding new)
-    if (recordingIndex_ != -1) {
+    if (edit_) {
         manager_.getHotkeyHandler().stopRecording();
     }
 }
@@ -253,17 +258,14 @@ void HotkeyTab::resized()
     addButton_.setBounds(bounds.getRight() - 120, y, 120, rowH);
     y += rowH + gap;
 
-    // Status line + cancel button
-    {
-        constexpr int cancelW = 60;
-        if (cancelButton_.isVisible()) {
-            statusLabel_.setBounds(bounds.getX(), y, bounds.getWidth() - cancelW - gap, 20);
-            cancelButton_.setBounds(bounds.getRight() - cancelW, y, cancelW, 20);
-        } else {
-            statusLabel_.setBounds(bounds.getX(), y, bounds.getWidth(), 20);
-        }
+    auto status = juce::Rectangle<int>(bounds.getX(), y, bounds.getWidth(), 36);
+    for (auto* button : { &cancelButton_, &useKeyButton_ }) {
+        if (!button->isVisible()) continue;
+        button->setBounds(status.removeFromRight(64).reduced(0, 4));
+        status.removeFromRight(gap);
     }
-    y += 20 + gap;
+    statusLabel_.setBounds(status);
+    y += status.getHeight() + gap;
 
     // Viewport fills the rest
     viewport_.setBounds(bounds.getX(), y, bounds.getWidth(), bounds.getBottom() - y);
@@ -284,82 +286,160 @@ void HotkeyTab::resized()
 
 void HotkeyTab::refreshBindings()
 {
+    if (edit_) onCancelClicked();
     rows_.clear();
 
     auto& handler = manager_.getHotkeyHandler();
     const auto& bindings = handler.getBindings();
+    const bool enabled = manager_.isExternalControlsActive() && handler.isAvailable();
+    addButton_.setEnabled(enabled);
+    rowContainer_.setEnabled(enabled);
+    bool unavailable = false;
 
     for (int i = 0; i < static_cast<int>(bindings.size()); ++i) {
         const auto& binding = bindings[static_cast<size_t>(i)];
         auto* row = new BindingRow(*this, i);
         row->update(i,
                     actionToDisplayName(binding.action),
-                    juce::String(binding.displayName),
+                    (enabled && !binding.registered ? juce::String("! ") : juce::String{})
+                        + juce::String::fromUTF8(binding.displayName.c_str()),
                     (i % 2 == 1));
+        unavailable |= !binding.registered;
         rowContainer_.addAndMakeVisible(row);
         rows_.add(row);
     }
 
+    if (!manager_.isExternalControlsActive())
+        showStatus(ControlMappingStore::isRecoverySession() ? "Shortcuts are disabled in Recovery mode."
+            : "Audio Only. Edit shortcuts in the main DirectPipe window.");
+    else if (!enabled)
+        showStatus("Shortcuts unavailable. Check system permissions and restart DirectPipe.");
+    else if (unavailable)
+        showStatus("!  Shortcut unavailable. Use Set to retry or change it.");
+    else
+        showStatus("Use a single key or a key combination. Shortcuts work in all apps.", true);
     resized();
+}
+
+void HotkeyTab::showStatus(const juce::String& text, bool success)
+{
+    statusLabel_.setColour(juce::Label::textColourId,
+                           juce::Colour(success ? 0xFFA9EAD3u : kWarningColour));
+    statusLabel_.setText(text, juce::dontSendNotification);
+}
+
+void HotkeyTab::visibilityChanged()
+{
+    if (edit_ && !isShowing()) onCancelClicked();
+}
+
+bool HotkeyTab::keyPressed(const juce::KeyPress& key)
+{
+    if (!edit_) return false;
+    if (key == juce::KeyPress::escapeKey) onCancelClicked();
+    return true;
 }
 
 void HotkeyTab::timerCallback()
 {
-    // Check if recording mode has ended (handler will clear isRecording)
-    // recordingIndex_ >= 0 = editing existing, -2 = adding new
-    if (recordingIndex_ != -1 && !manager_.getHotkeyHandler().isRecording()) {
-        recordingIndex_ = -1;
-        statusLabel_.setText("", juce::dontSendNotification);
-        cancelButton_.setVisible(false);
-        refreshBindings();
+    // This timer only updates the prompt. Key capture is event-driven.
+    if (!edit_) return;
+    if (!isShowing() || !hasKeyboardFocus(true) || !juce::Process::isForegroundProcess()
+        || !manager_.getHotkeyHandler().isRecording()) {
+        onCancelClicked();
+        return;
     }
+    if (!edit_->singleKey && ++captureTicks_ == 50)
+        showStatus("No key received. Another app may own it. Try a different shortcut or Esc.");
+}
+
+void HotkeyTab::beginCapture(int targetId, const ActionEvent& action)
+{
+    if (edit_ || !manager_.isExternalControlsActive() || !isShowing()) return;
+    auto& handler = manager_.getHotkeyHandler();
+    edit_ = Edit{targetId, action};
+    setWantsKeyboardFocus(true);
+    grabKeyboardFocus();
+    auto safe = juce::Component::SafePointer<HotkeyTab>(this);
+    if (!handler.startRecording(*this, [safe](uint32_t mods, uint32_t key, const std::string& name) {
+            if (safe) safe->keyCaptured(mods, key, name);
+        })) {
+        onCancelClicked();
+        showStatus(handler.lastError());
+        return;
+    }
+    rowContainer_.setEnabled(false);
+    addButton_.setEnabled(false);
+    cancelButton_.setVisible(true);
+    showStatus(actionToDisplayName(action) + "\nPress a key or combination. Esc cancels.");
+    resized();
+    captureTicks_ = 0;
+    startTimerHz(10);
+}
+
+void HotkeyTab::keyCaptured(uint32_t mods, uint32_t key, const std::string& name)
+{
+    if (!edit_) return;
+    if (mods == 0) {
+        // A plain global key can swallow typing in other applications.
+        // Keep it local until the user explicitly confirms this exact key.
+        edit_->singleKey = key;
+        useKeyButton_.setVisible(true);
+        showStatus(juce::String::fromUTF8(name.c_str()) + " will trigger in all apps, even while typing.");
+        resized();
+        return;
+    }
+    commitShortcut(mods, key, name);
+}
+
+void HotkeyTab::commitShortcut(uint32_t mods, uint32_t key, const std::string& name)
+{
+    if (!edit_) return;
+    const bool adding = edit_->targetId == 0;
+    auto& handler = manager_.getHotkeyHandler();
+    auto save = [this] { return manager_.saveConfig(); };
+    const bool saved = adding ? handler.registerHotkey(mods, key, edit_->action, name, save)
+                              : handler.updateHotkey(edit_->targetId, mods, key, name, save);
+    onCancelClicked();
+    if (!saved) {
+        showStatus(handler.lastError());
+        return;
+    }
+    refreshBindings();
+    if (adding) viewport_.setViewPosition(0, rowContainer_.getHeight());
+    showStatus("Saved " + juce::String::fromUTF8(name.c_str()), true);
 }
 
 void HotkeyTab::onSetClicked(int bindingIndex)
 {
-    if (recordingIndex_ >= 0) {
-        // Already recording — cancel first
-        manager_.getHotkeyHandler().stopRecording();
+    const auto& bindings = manager_.getHotkeyHandler().getBindings();
+    if (juce::isPositiveAndBelow(bindingIndex, static_cast<int>(bindings.size()))) {
+        const auto& binding = bindings[static_cast<size_t>(bindingIndex)];
+        beginCapture(binding.id, binding.action);
     }
-
-    recordingIndex_ = bindingIndex;
-    statusLabel_.setText("Press a key combination...", juce::dontSendNotification);
-    cancelButton_.setVisible(true);
-    resized();
-
-    auto& handler = manager_.getHotkeyHandler();
-    const auto& bindings = handler.getBindings();
-
-    if (bindingIndex < 0 || bindingIndex >= static_cast<int>(bindings.size()))
-        return;
-
-    int targetId = bindings[static_cast<size_t>(bindingIndex)].id;
-
-    auto safeThis = juce::Component::SafePointer<HotkeyTab>(this);
-    handler.startRecording(
-        [safeThis, targetId](uint32_t mods, uint32_t vk, const std::string& name) {
-            if (!safeThis) return;
-            // Update binding in-place (preserves list position)
-            auto& h = safeThis->manager_.getHotkeyHandler();
-            h.updateHotkey(targetId, mods, vk, name);
-            safeThis->manager_.saveConfig();
-
-            // UI refresh will happen in timerCallback when isRecording() returns false
-        });
 }
 
 void HotkeyTab::onRemoveClicked(int bindingIndex)
 {
+    if (edit_) return;
     auto& handler = manager_.getHotkeyHandler();
     const auto& bindings = handler.getBindings();
-
-    if (bindingIndex >= 0 && bindingIndex < static_cast<int>(bindings.size())) {
-        handler.unregisterHotkey(bindings[static_cast<size_t>(bindingIndex)].id);
-        manager_.saveConfig();
-        // Defer refresh to avoid deleting the row component from within its own callback
-        auto safeThis = juce::Component::SafePointer<HotkeyTab>(this);
-        juce::MessageManager::callAsync([safeThis] { if (safeThis) safeThis->refreshBindings(); });
+    if (juce::isPositiveAndBelow(bindingIndex, static_cast<int>(bindings.size()))) {
+        const int id = bindings[static_cast<size_t>(bindingIndex)].id;
+        refreshAfterRowEdit(handler.unregisterHotkey(id, [this] { return manager_.saveConfig(); }));
     }
+}
+
+void HotkeyTab::refreshAfterRowEdit(bool saved)
+{
+    const auto reason = manager_.getHotkeyHandler().lastError();
+    // Do not destroy a row while one of its buttons or drop handlers is running.
+    auto safe = juce::Component::SafePointer<HotkeyTab>(this);
+    juce::MessageManager::callAsync([safe, saved, reason] {
+        if (!safe) return;
+        safe->refreshBindings();
+        if (!saved) safe->showStatus(reason);
+    });
 }
 
 juce::PopupMenu HotkeyTab::buildActionMenu()
@@ -460,33 +540,25 @@ void HotkeyTab::onAddClicked()
                 return;
             }
 
-            // Enter recording mode to capture key combination
-            safeThis->statusLabel_.setText("Press a key combination for: " +
-                                           juce::String(action.stringParam),
-                                           juce::dontSendNotification);
-            safeThis->cancelButton_.setVisible(true);
-            safeThis->resized();
-            safeThis->recordingIndex_ = -2;  // special value for "new binding"
-
-            safeThis->manager_.getHotkeyHandler().startRecording(
-                [safeThis, action](uint32_t mods, uint32_t vk, const std::string& name) {
-                    if (!safeThis) return;
-                    safeThis->manager_.getHotkeyHandler().registerHotkey(mods, vk, action, name);
-                    safeThis->manager_.saveConfig();
-                    // UI refresh happens in timerCallback
-                });
+            safeThis->beginCapture(0, action);
         });
 }
 
 void HotkeyTab::onCancelClicked()
 {
-    if (recordingIndex_ != -1) {
-        manager_.getHotkeyHandler().stopRecording();
-        recordingIndex_ = -1;
-        statusLabel_.setText("", juce::dontSendNotification);
-        cancelButton_.setVisible(false);
-        resized();
-    }
+    if (!edit_) return;
+    stopTimer();
+    edit_.reset();
+    auto& handler = manager_.getHotkeyHandler();
+    handler.stopRecording();
+    setWantsKeyboardFocus(false);
+    const bool enabled = manager_.isExternalControlsActive() && handler.isAvailable();
+    rowContainer_.setEnabled(enabled);
+    addButton_.setEnabled(enabled);
+    cancelButton_.setVisible(false);
+    useKeyButton_.setVisible(false);
+    showStatus("Shortcut unchanged.", true);
+    resized();
 }
 
 } // namespace directpipe

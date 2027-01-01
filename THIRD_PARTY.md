@@ -10,7 +10,7 @@ This document lists major third-party components used by DirectPipe and their li
 - **Source**: <https://github.com/juce-framework/JUCE>
 - **Version**: `7.0.12` (fetched by CMake FetchContent)
 - **Usage**: Host app UI/audio framework, plugin hosting, receiver plugin framework
-- **DirectPipe patch provenance**: [Guarded endpoint identity and official bootstrap backport](tools/cmake/JuceEndpointIdentity.md); the SDK stays pinned to 7.0.12.
+- **DirectPipe patch provenance**: [Guarded endpoint identity, WASAPI sample format and official bootstrap backport](tools/cmake/JuceEndpointIdentity.md). The SDK stays pinned to 7.0.12.
 
 ### GoogleTest
 - **License**: BSD-3-Clause

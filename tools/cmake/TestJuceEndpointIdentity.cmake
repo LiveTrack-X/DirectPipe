@@ -13,7 +13,7 @@ set(original_hashes
     70a92317dd9b5bb283f0d1ba0e3c7f603ccd97da322ee69d9c473ad03b690912)
 set(patched_hashes
     3cf640e690127954ca94888f472b11aa133e839bfd86900310153ed526fd6926
-    e288000e2f6d0a22f02d73b65064940d4376c045c7618e4c48db5297caf54673
+    54f1b30deaf0e3fcfc74c1bb7bda39480f900d148cbc56e1b6d3b9fc623c225d
     5c9549ea2698b671551498af72e50b4772ac21bccf9183e7feb56879d2a2d495)
 
 function(make_fixture name)
@@ -69,6 +69,18 @@ foreach(index RANGE 0 2)
     list(GET patched_hashes ${index} expected)
     check_hash(clean ${index} "${expected}")
 endforeach()
+
+# An existing endpoint-only build must upgrade without inserting a second override.
+make_fixture(endpoint_only)
+list(GET files 1 native)
+file(READ "${TEST_WORK_DIR}/endpoint_only/${native}" source)
+set(anchor "    int getXRunCount() const noexcept override              { return inputDevice != nullptr ? inputDevice->xruns : -1; }")
+string(REPLACE "${anchor}" "${anchor}\n    String getWindowsInputEndpointId() const override      { return inputDevice != nullptr ? inputDeviceId : String{}; }" source "${source}")
+file(WRITE "${TEST_WORK_DIR}/endpoint_only/${native}" "${source}")
+check_hash(endpoint_only 1 e288000e2f6d0a22f02d73b65064940d4376c045c7618e4c48db5297caf54673)
+run_patch(endpoint_only TRUE)
+list(GET patched_hashes 1 expected_native)
+check_hash(endpoint_only 1 "${expected_native}")
 
 # Validate both source files before modifying either one.
 make_fixture(unknown)

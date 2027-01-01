@@ -104,7 +104,10 @@ public:
      */
     bool isExternalControlsActive() const { return externalControlsActive_; }
 
-    /// Called when a subsystem encounters a non-fatal warning (currently wired to HotkeyHandler::onError only).
+    /// Rebuild the visible rows after a backup restore or a factory reset.
+    std::function<void()> onConfigReloaded;
+
+    /// Called for control initialization warnings and save failures.
     std::function<void(const juce::String&, NotificationLevel)> onNotification;
 
 private:
@@ -121,7 +124,7 @@ private:
     ControlConfig currentConfig_;
 
     bool initialized_ = false;
-    bool externalControlsActive_ = true;
+    bool externalControlsActive_ = false;
 };
 
 } // namespace directpipe

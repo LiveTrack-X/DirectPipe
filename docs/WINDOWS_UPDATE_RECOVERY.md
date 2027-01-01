@@ -2,7 +2,13 @@
 
 The November 2026 investigation below covers the 4.5.0 updater. See the [4.5.2 verification record](RELEASE_4_5_2.md) and the [4.5.4 verification record](RELEASE_4_5_4.md).
 
-## DirectPipe 4.5.6 · 개발 버전 / Local development build
+## DirectPipe 4.5.7 · 시작 설정 보호 / Startup protection
+
+정상 실행에서 **DirectPipe Recovery**가 열리면 **View details**로 원인을 확인하고 **Save a copy**로 원본을 보관하세요. **Open last working setup** 또는 **Choose preset...**으로 장치와 이펙트가 포함된 설정을 복구하세요. 자동 저장이 멈춘 동안에는 슬롯을 미리 듣거나 **Continue for now**로 나중에 복구할 수 있습니다. 다시 열려면 **Recovery...**를 누르세요. [복구 화면 안내](USER_GUIDE.md#startup-recovery)
+
+When normal startup cannot load a saved setup, **DirectPipe Recovery** shows the cause and the available actions. Use **Save a copy** to preserve the original files. Use **Open last working setup** or **Choose preset...** to restore devices and effects together. **Continue for now** keeps autosave paused. Reopen **Recovery...** to try again. [Recovery guide](USER_GUIDE.md#startup-recovery)
+
+## DirectPipe 4.5.6 · Windows 업데이트 / Windows updater
 
 업데이트에는 **현재 설치된 버전**의 업데이터가 사용됩니다. 4.5.5에서
 4.5.6으로 처음 이동할 때는 이전 임시 파일이 남을 수 있습니다. 4.5.6
@@ -32,13 +38,13 @@ changed download is retained and recorded in `downloadCleanupError`.
    ~~~
 
 2. **Recovery** 창은 빈 체인과 별도 설정으로 열립니다. 출력은 음소거되고 외부 제어와 IPC가 꺼집니다. 창을 닫으면 임시 실행이 종료됩니다. 다음에 평소처럼 실행하면 기존 설정을 사용합니다.
-3. 평소처럼 실행했을 때 **Plug-ins unavailable**이 뜨면 이름과 로그의 경로를 확인하세요. **Load temporarily**가 표시되면 사용할 수 있는 처리기만 불러오고 **Save Temp As**로 별도 프리셋을 저장할 수 있습니다. 정상 슬롯을 선택하기 전에 원본 사본을 보관하세요.
+3. 플러그인을 읽지 못했다면 **View details** 또는 **Plug-ins unavailable**에서 이름을 확인하고 로그의 경로와 대조하세요. 가능한 경우 **Load temporarily**로 사용할 수 있는 이펙트만 불러와 **Save Temp As**로 따로 저장하세요.
 4. 원본을 보관하려면 트레이에서 앱을 종료하고 설정 폴더 전체를 별도 위치에 복사하세요. 일반 설치는 `%APPDATA%\DirectPipe`, 포터블 설치는 프로그램 옆의 `config`입니다. 마지막 정상 시작 사본 `settings.last-good.dppreset`과 슬롯 파일도 함께 보관하세요.
 5. 업데이트 중에는 본체가 닫힌 동안 별도의 진행 창이 뜨지 않습니다. 설치된 버전이 업데이트를 처리합니다. 4.5.5 업데이터는 자동 재시작 후 시작 확인을 최대 3분간 기다립니다. 다시 열리지 않으면 기존 폴더와 로그를 보존하고 [공개판](https://github.com/LiveTrack-X/DirectPipe/releases/latest)의 Windows ZIP을 새 폴더에 풀어 확인하세요. 새 폴더에 `portable.flag` 빈 파일을 먼저 만들면 일반 설치의 설정과 분리됩니다.
 
 오디오 장치가 없거나 드라이버가 열리지 않아도 복구 창에서 설정을 확인할 수 있습니다. 장치가 준비되면 **Audio** 탭에서 선택하세요. 복구 시작 시 출력과 모니터는 꺼져 있고 복구 창에서는 이전 업데이트의 시작 성공을 기록하지 않습니다. 공용 Receiver 업데이트는 일반 실행에서만 가능합니다.
 
-시작 설정과 사본이 모두 없고 슬롯 A 또는 백업이 남아 있으면 그 슬롯을 자동으로 선택하지 않습니다. 평소처럼 실행했을 때 시작 복원에 실패하면 설정 폴더를 복사한 뒤 오디오 장치를 준비하세요. **Load Preset**으로 완전한 프리셋을 열 수 있습니다. 성공하면 자동 저장이 재개되며 슬롯 선택은 해제되고 출력·모니터·IPC는 계속 꺼져 있습니다. 임시 체인을 열었다면 별도 저장 후 정상 슬롯을 선택하세요.
+시작 설정과 사본이 모두 없어도 남아 있는 슬롯 A는 덮어쓰지 않습니다. 4.5.7에서 시작 복구를 완료하면 슬롯이 선택되지 않은 상태로 자동 저장이 재개됩니다. 입력·출력 음소거와 모니터·IPC 상태를 확인한 뒤 필요한 경로만 켜세요.
 
 ### Windows startup with separate settings
 
@@ -65,12 +71,11 @@ quit from the tray and copy the entire settings folder, including
 `settings.last-good.dppreset` if present. Use `%APPDATA%\DirectPipe`
 for a regular installation or the adjacent `config` folder in portable mode.
 
-If no startup settings copy survives, an existing slot A or backup stays
-detached from the empty chain. After a failed normal startup restore, copy
-the settings folder and wait for the audio device to be ready. Use **Load
-Preset** with a complete preset before opening a temporary chain. Success
-resumes autosave with no slot selected and output, monitor and IPC off.
-A failed replacement leaves the original settings and slots protected.
+When startup settings are absent, an existing slot A or backup stays
+detached from the empty chain. In 4.5.7, a successful explicit recovery
+resumes autosave with no slot selected. Input and output remain muted
+and monitor and IPC stay off. A failed attempt keeps the originals
+protected. Selecting a slot only previews its effects during recovery.
 
 The installed version runs the updater. There is no extra progress window
 while the host is closed. The 4.5.5 updater waits up to three minutes for

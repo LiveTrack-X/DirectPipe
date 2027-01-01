@@ -2,7 +2,11 @@
 #include <JuceHeader.h>
 #include <gtest/gtest.h>
 #include "Control/SettingsAutosaver.h"
+#include "Control/StartupRecovery.h"
 #include "UI/PresetManager.h"
+#include "UI/StartupRecoveryPanel.h"
+#include "UI/SettingsExporter.h"
+#include "Control/ControlMapping.h"
 #include "UI/LogPanel.h"
 #include "Audio/AudioEngine.h"
 #include "Platform/WindowsMicLevelKeeper.h"
@@ -184,6 +188,11 @@ TEST_F(SettingsAutosaverTest, IncompleteStartupUsesTheValidBackupBeforeRotatingI
     autosaver_->loadFromFile();
     EXPECT_FALSE(partialLoad_.load());
     EXPECT_EQ(1, engine_->getVSTChain().getPluginCount());
+    const auto copy = autosaver_->getRecoveryCopy();
+    ASSERT_TRUE(copy.isDirectory());
+    EXPECT_EQ(juce::String(R"({"version":4,"activeSlot":-1,"outputMuted":true})"),
+              copy.getChildFile("settings.dppreset").loadFileAsString());
+    EXPECT_TRUE(backup.hasIdenticalContentTo(copy.getChildFile("settings.dppreset.bak")));
     ASSERT_TRUE(autosaver_->flushForShutdown());
     for (const auto& file : {primary, backup})
         EXPECT_TRUE(file.loadFileAsString().contains("builtin_filter"));
@@ -423,7 +432,7 @@ TEST_F(SettingsAutosaverTest, ShutdownFlushUsesSidecarUntilCompleteChainReturns)
         "plugins": [
             {
                 "name": "RecoveredPlugin",
-                "path": "C:/plugins/recovered.vst3",
+                "type": "builtin_filter",
                 "bypassed": false
             }
         ]
@@ -580,6 +589,9 @@ TEST_F(SettingsAutosaverTest, SaveNowPreservesSettingsFileDuringPartialLoad) {
     })json";
     ASSERT_TRUE(file.replaceWithText(original));
 
+    // Exercise an actual selected slot. A new manager starts detached (-1).
+    ASSERT_EQ(juce::File{}, PresetManager::getSlotFile(-1));
+    presetMgr_->setActiveSlot(0);
     const auto slotFile = PresetManager::getSlotFile(presetMgr_->getActiveSlot());
     const juce::String originalSlot =
         R"({"version":4,"type":"chain","plugins":[{"name":"SlotPlugin"}]})";
@@ -837,6 +849,9 @@ TEST_F(SettingsAutosaverTest, MissingPluginDoesNotAdoptOrOverwriteHealthySlot) {
         {"type":"builtin_filter","name":"Filter"}]})"));
     ASSERT_TRUE(slot.replaceWithText(R"({"version":4,"plugins":[{"type":"builtin_filter","name":"Filter"}]})"));
     ASSERT_TRUE(good.replaceWithText("previous snapshot"));
+    const auto overlay = SettingsAutosaver::getShutdownRecoveryFile();
+    const juce::String pending = R"({"version":4,"inputMuted":true})";
+    ASSERT_TRUE(overlay.replaceWithText(pending));
     const auto original = settings.loadFileAsString();
     const auto before = slot.loadFileAsString();
     presetMgr_->refreshSlotOccupancy();
@@ -851,10 +866,64 @@ TEST_F(SettingsAutosaverTest, MissingPluginDoesNotAdoptOrOverwriteHealthySlot) {
     EXPECT_EQ(original, settings.loadFileAsString());
     EXPECT_EQ(before, slot.loadFileAsString());
     EXPECT_EQ(juce::String("previous snapshot"), good.loadFileAsString());
+    EXPECT_EQ(pending, overlay.loadFileAsString());
     ASSERT_TRUE(presetMgr_->loadSlot(0));
-    partialLoad_ = false;
+    partialLoad_ = false; // Loading effects alone cannot resolve a startup failure.
     EXPECT_TRUE(autosaver_->saveNow());
-    EXPECT_FALSE(settings.loadFileAsString().contains("Missing A"));
+    EXPECT_EQ(original, settings.loadFileAsString());
+    EXPECT_EQ(before, slot.loadFileAsString());
+    EXPECT_EQ(juce::String("previous snapshot"), good.loadFileAsString());
+    EXPECT_EQ(pending, overlay.loadFileAsString());
+}
+
+TEST_F(SettingsAutosaverTest, MicPreferenceFailureSurvivesSlotPreviewIdleAndShutdown) {
+    engine_->setIpcAllowed(false);
+    const auto settings = getAutoSaveFile();
+    const auto last = settings.getSiblingFile("settings.last-good.dppreset");
+    const auto slot = PresetManager::getSlotFile(0);
+    const juce::String damaged = R"({"version":4,"inputDevice":"USB Mic","inputMuted":true,
+        "windowsMicLevelHold":false,"plugins":[]})";
+    const juce::String healthy = R"({"version":4,"inputDevice":"USB Mic","inputMuted":true,"plugins":[]})";
+    const juce::String filter = R"({"version":4,"plugins":[{"type":"builtin_filter","name":"Filter"}]})";
+    ASSERT_TRUE(settings.replaceWithText(damaged, false, false, nullptr));
+    const auto originalDigest = juce::SHA256(settings).toHexString();
+    ASSERT_TRUE(last.replaceWithText(healthy));
+    ASSERT_TRUE(slot.replaceWithText("damaged slot"));
+    const auto backup = slot.getSiblingFile(slot.getFileName() + ".bak");
+    ASSERT_TRUE(backup.replaceWithText(filter));
+    presetMgr_->refreshSlotOccupancy();
+    autosaver_->loadFromFile();
+    ASSERT_TRUE(partialLoad_.load());
+    EXPECT_TRUE(engine_->isInputMuted());
+    EXPECT_TRUE(engine_->isOutputManuallyMuted());
+    ASSERT_TRUE(presetMgr_->loadSlot(0));
+    ASSERT_EQ(1, engine_->getVSTChain().getPluginCount());
+    EXPECT_TRUE(presetMgr_->isStartupProtected());
+    EXPECT_FALSE(presetMgr_->saveSlot(0));
+    EXPECT_FALSE(presetMgr_->setSlotName(0, "changed"));
+    EXPECT_FALSE(presetMgr_->copySlot(0, 1));
+    EXPECT_FALSE(presetMgr_->deleteSlot(0));
+    EXPECT_FALSE(presetMgr_->savePreset(settings));
+    EXPECT_FALSE(presetMgr_->savePreset(last));
+    EXPECT_FALSE(presetMgr_->savePreset(slot));
+    EXPECT_TRUE(presetMgr_->savePreset(PresetManager::getPresetsDirectory().getChildFile("preview.dppreset")));
+    partialLoad_ = false; // Even an out-of-date completion cannot release protection.
+    EXPECT_EQ(SettingsAutosaver::StartupState::incomplete, autosaver_->startupState(false));
+    autosaver_->markDirty();
+    for (int i = 0; i < 90; ++i) autosaver_->tick();
+    EXPECT_TRUE(autosaver_->saveNow());
+    EXPECT_TRUE(autosaver_->flushForShutdown());
+    engine_->getVSTChain().releaseResources();
+    autosaver_->markDirty();
+    for (int i = 0; i < 200; ++i) autosaver_->tick();
+    EXPECT_TRUE(autosaver_->flushForShutdown());
+    EXPECT_EQ(damaged, settings.loadFileAsString());
+    EXPECT_EQ(originalDigest, juce::SHA256(settings).toHexString());
+    EXPECT_EQ(healthy, last.loadFileAsString());
+    EXPECT_EQ(juce::String("damaged slot"), slot.loadFileAsString());
+    EXPECT_EQ(filter, backup.loadFileAsString());
+    EXPECT_FALSE(SettingsAutosaver::getShutdownRecoveryFile().exists());
+    EXPECT_FALSE(settings.getSiblingFile("settings.dppreset.bak").exists());
 }
 
 TEST_F(SettingsAutosaverTest, LastGoodSnapshotIncludesInheritedSlotWhenRestoredIndependently) {
@@ -920,6 +989,278 @@ TEST_F(SettingsAutosaverTest, InvalidStartupFamilyCannotBeOverwrittenOnExit) {
     EXPECT_TRUE(engine_->isOutputManuallyMuted());
     EXPECT_TRUE(autosaver_->flushForShutdown());
     EXPECT_EQ(juce::String("{invalid"), file.loadFileAsString());
+}
+
+TEST_F(SettingsAutosaverTest, OnlyAnInvalidMicHoldCanBeOmittedAndOriginalBytesAreCopied) {
+    const auto settings = getAutoSaveFile();
+    const auto slot = PresetManager::getSlotFile(0);
+    const auto last = settings.getSiblingFile("settings.last-good.dppreset");
+    const auto prior = last.getSiblingFile(last.getFileName() + ".bak");
+    const auto valid = juce::String(R"({"version":4,"deviceType":"Windows Audio","inputDevice":"USB",
+        "outputDevice":"Cable","sampleRate":48000,"bufferSize":480,"inputMuted":true,"plugins":[]})");
+    const auto invalid = valid.replace("\"version\":4", "\"version\":4,\"windowsMicLevelHold\":false");
+    ASSERT_TRUE(settings.replaceWithText(invalid));
+    ASSERT_TRUE(slot.replaceWithText("unreadable slot"));
+    ASSERT_TRUE(last.replaceWithText("damaged last good"));
+    ASSERT_TRUE(prior.replaceWithText(valid));
+    ASSERT_TRUE(configDir_.getChildFile("unrelated.txt").replaceWithText("private"));
+    autosaver_->loadFromFile();
+    ASSERT_TRUE(presetMgr_->isStartupProtected());
+    const auto info = StartupRecovery::inspect();
+    EXPECT_TRUE(info.reason.containsIgnoreCase("microphone"));
+    EXPECT_TRUE(info.details.contains("windowsMicLevelHold"));
+    EXPECT_TRUE(info.canSkipMicHold);
+    EXPECT_EQ(prior, info.lastWorking);
+    EXPECT_TRUE(StartupRecovery::withoutInvalidMicHold(valid).isEmpty());
+    EXPECT_TRUE(StartupRecovery::withoutInvalidMicHold(invalid.replace("true", "3")).isEmpty());
+    EXPECT_TRUE(StartupRecovery::withoutInvalidMicHold(invalid.replace("[]", "false")).isEmpty());
+    EXPECT_FALSE(StartupRecovery::isCompleteSetup(R"({"version":4,"plugins":[]})"));
+    EXPECT_TRUE(autosaver_->saveRecoveryCopy().wasOk());
+    const auto copy = autosaver_->getRecoveryCopy();
+    ASSERT_TRUE(copy.isDirectory());
+    for (const auto& original : {settings, slot, last, prior})
+        EXPECT_TRUE(original.hasIdenticalContentTo(copy.getChildFile(original.getRelativePathFrom(configDir_))));
+    EXPECT_FALSE(copy.getChildFile("unrelated.txt").exists());
+    ASSERT_TRUE(autosaver_->saveRecoveryCopy().wasOk());
+    EXPECT_EQ(copy, autosaver_->getRecoveryCopy());
+    ASSERT_TRUE(slot.replaceWithText("different bytes"));
+    ASSERT_TRUE(autosaver_->saveRecoveryCopy().wasOk());
+    EXPECT_NE(copy, autosaver_->getRecoveryCopy());
+    EXPECT_EQ(juce::String("unreadable slot"), copy.getChildFile("Slots/slot_A.dppreset").loadFileAsString());
+}
+
+TEST_F(SettingsAutosaverTest, RecoveringOlderBackupDoesNotRebindANewerSlotOrLoseMute) {
+    const auto settings = getAutoSaveFile();
+    const auto backup = settings.getSiblingFile("settings.dppreset.bak");
+    const auto slot = PresetManager::getSlotFile(0);
+    const auto prior = slot.getSiblingFile("slot_A.dppreset.bak");
+    ASSERT_TRUE(settings.replaceWithText(R"({"version":4,"inputMuted":true,"outputMuted":true,
+        "activeSlot":0,"windowsMicLevelHold":false,"plugins":[]})"));
+    ASSERT_TRUE(backup.replaceWithText(R"({"version":4,"inputMuted":false,"outputMuted":false,
+        "activeSlot":0,"plugins":[{"type":"builtin_filter","name":"Filter"}]})"));
+    ASSERT_TRUE(slot.replaceWithText(R"({"version":4,"name":"Newer slot","plugins":[
+        {"type":"builtin_auto_gain","name":"Auto Gain"}]})"));
+    ASSERT_TRUE(prior.replaceWithText("earlier slot"));
+    const auto original = juce::SHA256(slot).toHexString();
+    autosaver_->loadFromFile();
+    ASSERT_FALSE(presetMgr_->isStartupProtected());
+    EXPECT_EQ(-1, presetMgr_->getActiveSlot());
+    EXPECT_EQ(-1, static_cast<int>(juce::JSON::parse(settings.loadFileAsString())["activeSlot"]));
+    EXPECT_TRUE(engine_->isInputMuted());
+    EXPECT_TRUE(engine_->isOutputManuallyMuted());
+    ASSERT_TRUE(autosaver_->flushForShutdown());
+    EXPECT_EQ(original, juce::SHA256(slot).toHexString());
+    EXPECT_EQ(juce::String("earlier slot"), prior.loadFileAsString());
+    autosaver_->loadFromFile();
+    EXPECT_EQ(-1, presetMgr_->getActiveSlot());
+    EXPECT_TRUE(engine_->isInputMuted());
+    EXPECT_TRUE(engine_->isOutputManuallyMuted());
+    EXPECT_TRUE(settings.loadFileAsString().contains("builtin_filter"));
+}
+
+TEST_F(SettingsAutosaverTest, SlotDiscoveryAndPreviewNeverMigrateLegacyBackupsDuringRecovery) {
+    const auto slots = configDir_.getChildFile("Slots");
+    ASSERT_TRUE(slots.createDirectory().wasOk());
+    const auto legacy = slots.getChildFile("slot_65.dppreset.backup");
+    ASSERT_TRUE(legacy.replaceWithText(R"({"version":4,"name":"Legacy","plugins":[
+        {"type":"builtin_filter","name":"Filter"}]})"));
+    const auto original = juce::SHA256(legacy).toHexString();
+    ASSERT_TRUE(getAutoSaveFile().replaceWithText("{broken"));
+    presetMgr_->refreshSlotOccupancy();
+    presetMgr_->loadSlotNames();
+    EXPECT_TRUE(presetMgr_->isSlotOccupied(0));
+    EXPECT_EQ(juce::String("Legacy"), presetMgr_->getSlotName(0));
+    autosaver_->loadFromFile();
+    ASSERT_TRUE(presetMgr_->isStartupProtected());
+    ASSERT_TRUE(presetMgr_->loadSlot(0));
+    EXPECT_EQ(1, engine_->getVSTChain().getPluginCount());
+    ASSERT_TRUE(autosaver_->flushForShutdown());
+    EXPECT_FALSE(slots.getChildFile("slot_A.dppreset").exists());
+    EXPECT_FALSE(slots.getChildFile("slot_65.dppreset").exists());
+    ASSERT_TRUE(legacy.existsAsFile());
+    EXPECT_EQ(original, juce::SHA256(legacy).toHexString());
+    ASSERT_TRUE(autosaver_->saveRecoveryCopy().wasOk());
+    EXPECT_TRUE(legacy.hasIdenticalContentTo(autosaver_->getRecoveryCopy()
+        .getChildFile("Slots/slot_65.dppreset.backup")));
+}
+
+TEST_F(SettingsAutosaverTest, InvalidMuteFlagIsNotASuccessfulStartup) {
+    const auto settings = getAutoSaveFile();
+    const juce::String bad = R"({"version":4,"inputMuted":"false","plugins":[]})";
+    ASSERT_TRUE(settings.replaceWithText(bad));
+    autosaver_->loadFromFile();
+    EXPECT_TRUE(presetMgr_->isStartupProtected());
+    EXPECT_TRUE(engine_->isInputMuted());
+    EXPECT_TRUE(engine_->isOutputManuallyMuted());
+    EXPECT_TRUE(StartupRecovery::inspect().reason.contains("mute"));
+    ASSERT_TRUE(autosaver_->flushForShutdown());
+    EXPECT_EQ(bad, settings.loadFileAsString());
+    EXPECT_FALSE(settings.getSiblingFile("settings.last-good.dppreset").exists());
+}
+
+TEST_F(SettingsAutosaverTest, MicHoldRepairRejectsAnotherInvalidAudioField) {
+    const juce::String original = R"({"version":4,"deviceType":"Windows Audio","inputDevice":"USB",
+        "outputDevice":"Cable","sampleRate":48000,"bufferSize":480,"windowsMicLevelHold":false,
+        "monoInputEnabled":true,"inputChannelMask":[0],"plugins":[]})";
+    ASSERT_TRUE(StartupRecovery::withoutInvalidMicHold(original).isNotEmpty());
+    for (const auto* mask : { "[]", "[0,1]", "[-1]", "[0.5]", "[\"1\"]", "false" }) {
+        EXPECT_TRUE(StartupRecovery::withoutInvalidMicHold(original.replace("[0]", mask)).isEmpty()) << mask;
+    }
+    EXPECT_TRUE(StartupRecovery::withoutInvalidMicHold(original.replace("48000", "\"48000\"")).isEmpty());
+    EXPECT_TRUE(StartupRecovery::withoutInvalidMicHold(original.replace(":480,", ":480.5,")).isEmpty());
+}
+
+TEST_F(SettingsAutosaverTest, FailedRecoveryCopyLeavesOriginalsAndAutosaveGuardInPlace) {
+    const auto settings = getAutoSaveFile();
+    ASSERT_TRUE(settings.replaceWithText("{bad"));
+    const auto copyParent = configDir_.getChildFile("Recovery Copies");
+    ASSERT_TRUE(copyParent.replaceWithText("occupied"));
+    const auto source = configDir_.getChildFile("full.dppreset");
+    ASSERT_TRUE(source.replaceWithText(R"({"version":4,"deviceType":"","inputDevice":"",
+        "outputDevice":"","sampleRate":48000,"bufferSize":128,"plugins":[]})"));
+    autosaver_->loadFromFile();
+    int calls = 0;
+    const auto result = autosaver_->loadUserPresetAsync(source, [&] { ++calls; }, [&](bool) { ++calls; });
+    EXPECT_FALSE(result);
+    EXPECT_TRUE(result.message.contains("paused"));
+    EXPECT_EQ(0, calls);
+    EXPECT_TRUE(presetMgr_->isStartupProtected());
+    EXPECT_FALSE(loadingSlot_.load());
+    EXPECT_TRUE(autosaver_->flushForShutdown());
+    EXPECT_EQ(juce::String("{bad"), settings.loadFileAsString());
+    EXPECT_EQ(juce::String("occupied"), copyParent.loadFileAsString());
+}
+
+TEST_F(SettingsAutosaverTest, BackupActionsCannotReplaceProtectedSetupEvenAfterPreviewFinishes) {
+    ControlMappingStore controls;
+    engine_->setIpcAllowed(false);
+    const auto file = getAutoSaveFile();
+    const auto slot = PresetManager::getSlotFile(0);
+    const auto settings = SettingsExporter::exportAll(*presetMgr_, controls);
+    const auto full = SettingsExporter::exportFullBackup(*presetMgr_, controls, true);
+    ASSERT_TRUE(settings.isNotEmpty());
+    ASSERT_TRUE(full.isNotEmpty());
+    ASSERT_TRUE(file.replaceWithText("{broken"));
+    ASSERT_TRUE(slot.replaceWithText(R"({"version":4,"name":"QA","plugins":[
+        {"type":"builtin_filter","name":"Filter"}]})"));
+    const auto hash = juce::SHA256(slot).toHexString();
+    autosaver_->loadFromFile();
+    ASSERT_TRUE(presetMgr_->loadSlot(0));
+    partialLoad_ = false;
+    ASSERT_TRUE(presetMgr_->isStartupProtected());
+    EXPECT_TRUE(SettingsExporter::exportAll(*presetMgr_, controls).isEmpty());
+    EXPECT_TRUE(SettingsExporter::exportFullBackup(*presetMgr_, controls, true).isEmpty());
+    auto diagnostic = std::make_shared<SettingsExporter::RestoreDiagnostics>();
+    EXPECT_FALSE(SettingsExporter::importAll(settings, *presetMgr_, controls, diagnostic.get()));
+    EXPECT_EQ(juce::String("startup recovery"), diagnostic->stage);
+    EXPECT_FALSE(SettingsExporter::importFullBackup(full, *presetMgr_, controls, true, diagnostic.get()));
+    EXPECT_EQ(juce::String("startup recovery"), diagnostic->stage);
+    int completions = 0;
+    SettingsExporter::importFullBackupAsync(full, *presetMgr_, controls, true, [&](bool ok) {
+        EXPECT_FALSE(ok);
+        ++completions;
+    }, diagnostic);
+    EXPECT_EQ(1, completions);
+    EXPECT_EQ(juce::String("startup recovery"), diagnostic->stage);
+    EXPECT_TRUE(autosaver_->flushForShutdown());
+    EXPECT_EQ(juce::String("{broken"), file.loadFileAsString());
+    EXPECT_EQ(hash, juce::SHA256(slot).toHexString());
+}
+
+TEST_F(SettingsAutosaverTest, RecoveryPanelShowsOnlyUsableActionsAndVerifiesCopyBeforeSuccess) {
+    StartupRecovery info;
+    info.reason = "The startup settings file is missing.";
+    info.details = "Diagnostic details";
+    int attempts = 0;
+    StartupRecoveryPanel panel(info, true, false, [&](juce::File& file) {
+        if (++attempts == 1)
+            return juce::Result::fail("Could not write a copy.");
+        file = configDir_.getChildFile("verified");
+        return file.createDirectory();
+    });
+    const auto button = [](juce::Component& container, const juce::String& name) -> juce::TextButton* {
+        for (auto* child : container.getChildren())
+            if (auto* b = dynamic_cast<juce::TextButton*>(child))
+                if (b->isVisible() && b->getButtonText() == name) return b;
+        return nullptr;
+    };
+    const auto shows = [](juce::Component& container, const juce::String& part) {
+        for (auto* child : container.getChildren())
+            if (auto* label = dynamic_cast<juce::Label*>(child))
+                if (label->isVisible() && label->getText().contains(part)) return true;
+        return false;
+    };
+    EXPECT_TRUE(shows(panel, "Your settings are protected"));
+    EXPECT_TRUE(shows(panel, info.reason));
+    EXPECT_TRUE(shows(panel, "Input and output are muted"));
+    ASSERT_NE(button(panel, "Open last working setup"), nullptr);
+    EXPECT_FALSE(button(panel, "Open last working setup")->isEnabled());
+    EXPECT_NE(button(panel, "Choose preset..."), nullptr);
+    EXPECT_NE(button(panel, "Continue for now"), nullptr);
+    EXPECT_EQ(button(panel, "Load temporarily"), nullptr);
+    EXPECT_EQ(button(panel, "Recover without mic level hold"), nullptr);
+    const int initialHeight = panel.getHeight();
+    ASSERT_NE(button(panel, "View details"), nullptr);
+    button(panel, "View details")->onClick();
+    EXPECT_GT(panel.getHeight(), initialHeight);
+    ASSERT_NE(button(panel, "Hide details"), nullptr);
+    button(panel, "Hide details")->onClick();
+    EXPECT_EQ(panel.getHeight(), initialHeight);
+    ASSERT_NE(button(panel, "Save a copy"), nullptr);
+    button(panel, "Save a copy")->onClick();
+    EXPECT_TRUE(shows(panel, "Could not write a copy."));
+    EXPECT_EQ(button(panel, "Show copy"), nullptr);
+    ASSERT_NE(button(panel, "Save a copy"), nullptr);
+    button(panel, "Save a copy")->onClick();
+    EXPECT_TRUE(shows(panel, "Verified settings and slots"));
+    EXPECT_NE(button(panel, "Show copy"), nullptr);
+    EXPECT_EQ(attempts, 2);
+
+    info.canSkipMicHold = true;
+    info.lastWorking = configDir_.getChildFile("settings.last-good.dppreset");
+    StartupRecoveryPanel mic(info, false, false, {});
+    EXPECT_TRUE(shows(mic, "Check your current mute settings"));
+    EXPECT_FALSE(shows(mic, "Input and output are muted"));
+    ASSERT_NE(button(mic, "Open last working setup"), nullptr);
+    EXPECT_TRUE(button(mic, "Open last working setup")->isEnabled());
+    EXPECT_NE(button(mic, "Recover without mic level hold"), nullptr);
+    EXPECT_EQ(button(mic, "Load temporarily"), nullptr);
+    info.canSkipMicHold = false;
+    StartupRecoveryPanel effects(info, true, true, {});
+    EXPECT_NE(button(effects, "Load temporarily"), nullptr);
+    EXPECT_EQ(button(effects, "Recover without mic level hold"), nullptr);
+}
+
+TEST_F(SettingsAutosaverTest, RecoveryIsOffForFreshNormalAndHealthyBackupStartup) {
+    engine_->setIpcAllowed(false);
+    autosaver_->loadFromFile();
+    EXPECT_FALSE(presetMgr_->isStartupProtected());
+    EXPECT_FALSE(partialLoad_.load());
+    const auto file = getAutoSaveFile();
+    const auto backup = file.getSiblingFile("settings.dppreset.bak");
+    ASSERT_TRUE(file.replaceWithText(R"({"version":4,"activeSlot":-1,"inputMuted":true,"plugins":[]})"));
+    autosaver_->loadFromFile();
+    EXPECT_FALSE(presetMgr_->isStartupProtected());
+    EXPECT_FALSE(partialLoad_.load());
+    ASSERT_TRUE(file.moveFileTo(backup));
+    autosaver_->loadFromFile();
+    EXPECT_TRUE(file.existsAsFile());
+    EXPECT_FALSE(presetMgr_->isStartupProtected());
+    EXPECT_FALSE(partialLoad_.load());
+    EXPECT_TRUE(engine_->isInputMuted());
+    EXPECT_TRUE(backup.hasIdenticalContentTo(autosaver_->getRecoveryCopy().getChildFile("settings.dppreset.bak")));
+}
+
+TEST_F(SettingsAutosaverTest, MissingPrimaryWithLastGoodDoesNotAdoptDefaults) {
+    const auto settings = getAutoSaveFile();
+    const auto last = settings.getSiblingFile("settings.last-good.dppreset");
+    ASSERT_TRUE(last.replaceWithText(R"({"version":4,"type":"chain","plugins":[]})"));
+    autosaver_->loadFromFile();
+    EXPECT_TRUE(presetMgr_->isStartupProtected());
+    EXPECT_TRUE(StartupRecovery::inspect().lastWorking == juce::File{});
+    EXPECT_TRUE(autosaver_->flushForShutdown());
+    EXPECT_FALSE(settings.exists());
+    EXPECT_TRUE(last.existsAsFile());
 }
 
 #if JUCE_WINDOWS

@@ -1,0 +1,39 @@
+#include <gtest/gtest.h>
+#include <windows.h>
+#include <mmreg.h>
+#include <ks.h>
+#include <ksmedia.h>
+
+namespace {
+bool usesFloat32(const WAVEFORMATEXTENSIBLE* format)
+{
+    @wasapi_classifier@
+    return isFloat;
+}
+
+TEST(WasapiSampleFormat, PlainStereoFloatClosestMatchForOneRequestedChannel)
+{
+    WAVEFORMATEXTENSIBLE actual{};
+    actual.Format = { WAVE_FORMAT_IEEE_FLOAT, 2, 48000, 384000, 8, 32, 0 };
+    EXPECT_TRUE(usesFloat32(&actual));
+    actual.Format.wBitsPerSample = 64;
+    EXPECT_FALSE(usesFloat32(&actual));
+}
+
+TEST(WasapiSampleFormat, ExtensibleFloatAndIntegerPcmStayDistinct)
+{
+    WAVEFORMATEXTENSIBLE actual{};
+    actual.Format = { WAVE_FORMAT_EXTENSIBLE, 2, 48000, 384000, 8, 32, 22 };
+    actual.SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+    EXPECT_TRUE(usesFloat32(&actual));
+    for (WORD bits : { 16, 24, 32 }) {
+        actual.Format.wBitsPerSample = bits;
+        actual.Format.wFormatTag = WAVE_FORMAT_PCM;
+        actual.SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT; // Ignored for plain PCM.
+        EXPECT_FALSE(usesFloat32(&actual));
+        actual.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+        actual.SubFormat = KSDATAFORMAT_SUBTYPE_PCM;
+        EXPECT_FALSE(usesFloat32(&actual));
+    }
+}
+} // namespace

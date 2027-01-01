@@ -3,7 +3,26 @@
 Date: 2026-11-12
 Status: Current backup/restore behavior, introduced in 4.5.0; diagnostic checkpoints below are historical. See [4.5.4 checks](RELEASE_4_5_4.md), [4.5.2 published verification](RELEASE_4_5_2.md) and [historical 4.5.0 verification](RELEASE_4_5_0.md).
 
-## Local 4.5.6 changes
+## 4.5.7 startup protection
+
+A clean first launch or a successful automatic fallback opens normally. A
+failed startup restore opens **DirectPipe Recovery**. Use **View details** to
+identify the rejected setting or unavailable effect. **Save a copy** verifies
+the settings and slots in **Recovery Copies**. **Continue for now** leaves
+autosave paused. A temporary plugin chain or a slot preview stays protected
+on exit. Reopen the panel with **Recovery...**.
+
+For a complete restore, choose **Open last working setup**, **Choose preset...**
+or, when offered, **Recover without mic level hold**. If the safety copy or
+restore fails, the original profile stays protected. After a successful
+restore, check the devices before enabling audio. The restored setup is
+detached from the active slot. Input and output are muted, monitoring and
+Receiver transmission are off. A full settings import refreshes the shortcut
+and MIDI lists without restarting the app.
+
+See the [4.5.7 checks](RELEASE_4_5_7.md) and [user guide](USER_GUIDE.md).
+
+## 4.5.6 changes
 
 Load Settings checks for applicable audio, application or control fields
 before writing any files. A control-only backup is valid. A supplied audio

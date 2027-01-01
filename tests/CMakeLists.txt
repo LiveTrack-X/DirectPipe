@@ -84,6 +84,7 @@ if(DIRECTPIPE_BUILD_HOST)
         test_action_dispatcher.cpp
         test_action_result.cpp
         test_control_mapping.cpp
+        test_global_hotkeys.cpp
         test_notification_queue.cpp
         # Slice 1: Settings Persistence
         test_preset_manager.cpp
@@ -122,6 +123,7 @@ if(DIRECTPIPE_BUILD_HOST)
         ${CMAKE_SOURCE_DIR}/host/Source/Control/StateBroadcaster.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/Control/ControlMapping.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/Control/SettingsAutosaver.cpp
+        ${CMAKE_SOURCE_DIR}/host/Source/Control/StartupRecovery.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/Control/ActionHandler.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/Control/MidiHandler.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/Control/HotkeyHandler.cpp
@@ -130,6 +132,8 @@ if(DIRECTPIPE_BUILD_HOST)
         ${CMAKE_SOURCE_DIR}/host/Source/Control/HttpApiServer.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/Control/Log.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/UI/PresetManager.cpp
+        ${CMAKE_SOURCE_DIR}/host/Source/UI/StartupRecoveryPanel.cpp
+        ${CMAKE_SOURCE_DIR}/host/Source/UI/HotkeyTab.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/UI/SettingsExporter.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/UI/LogPanel.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/UI/AudioSettings.cpp
@@ -169,7 +173,15 @@ if(DIRECTPIPE_BUILD_HOST)
 
     # Platform-specific sources
     if(WIN32)
+        # Exercise the actual negotiated-format branch used by both WASAPI converters.
+        file(READ "${DIRECTPIPE_JUCE_SOURCE_DIR}/modules/juce_audio_devices/native/juce_WASAPI_windows.cpp" wasapi)
+        string(REGEX MATCH "const bool isFloat = [^;]+;" wasapi_classifier "${wasapi}")
+        if(NOT wasapi_classifier)
+            message(FATAL_ERROR "Cannot find the pinned WASAPI sample format classifier")
+        endif()
+        configure_file(test_wasapi_sample_format.cpp.in test_wasapi_sample_format.cpp @ONLY)
         target_sources(directpipe-host-tests PRIVATE
+            "${CMAKE_CURRENT_BINARY_DIR}/test_wasapi_sample_format.cpp"
             ${CMAKE_SOURCE_DIR}/host/Source/Platform/Windows/WindowsAutoStart.cpp
             ${CMAKE_SOURCE_DIR}/host/Source/Platform/Windows/WindowsProcessPriority.cpp
             ${CMAKE_SOURCE_DIR}/host/Source/Platform/Windows/WindowsMultiInstanceLock.cpp

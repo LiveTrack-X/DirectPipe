@@ -31,7 +31,11 @@ ControlSettingsPanel::ControlSettingsPanel(ControlManager& manager, VSTChain* vs
     // Create tab content components
     hotkeyTab_     = std::make_unique<HotkeyTab>(manager_, vstChain);
     midiTab_       = std::make_unique<MidiTab>(manager_, vstChain);
+    midiTab_->setEnabled(manager_.isExternalControlsActive());
     streamDeckTab_ = std::make_unique<StreamDeckTab>(manager_);
+    manager_.onConfigReloaded = [safe = juce::Component::SafePointer<ControlSettingsPanel>(this)] {
+        if (safe) safe->refreshAll();
+    };
 
     // Configure the tabbed component
     tabbedComponent_.setTabBarDepth(30);
@@ -68,6 +72,7 @@ void ControlSettingsPanel::resized()
 void ControlSettingsPanel::refreshAll()
 {
     hotkeyTab_->refreshBindings();
+    midiTab_->setEnabled(manager_.isExternalControlsActive());
     midiTab_->refreshAll();
     // StreamDeckTab refreshes automatically via timer
 }

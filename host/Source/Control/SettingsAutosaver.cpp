@@ -22,6 +22,7 @@
  */
 
 #include "SettingsAutosaver.h"
+#include "StartupRecovery.h"
 #include "../UI/PresetManager.h"
 #include "../Util/AtomicFileIO.h"
 #include "Log.h"
@@ -34,6 +35,28 @@ bool presetJSONDeclaresOutputMuted(const juce::String& json)
     if (auto* root = parsed.getDynamicObject())
         return root->hasProperty("outputMuted");
     return false;
+}
+
+// A damaged current file can still contain a newer mute than its valid backup.
+// Never copy effects, device names or an unmute request out of the damaged file.
+juce::String preserveLocalMutes(const juce::String& backup, const juce::File& primary)
+{
+    const auto local = juce::JSON::parse(primary.loadFileAsString());
+    auto result = juce::JSON::parse(backup);
+    auto* root = result.getDynamicObject();
+    if (!root) return {};
+    const bool unknown = !local.isObject() || !PresetManager::hasValidSafetyFlags(*local.getDynamicObject());
+    for (const auto* key : { "inputMuted", "outputMuted" })
+        if (unknown || static_cast<bool>(local[key])) root->setProperty(key, true);
+    if (local["muted"].isBool() && static_cast<bool>(local["muted"]))
+        root->setProperty("muted", true);
+    if (unknown || (local.hasProperty("ipcEnabled") && !static_cast<bool>(local["ipcEnabled"])))
+        root->setProperty("ipcEnabled", false);
+    const auto& outputs = local["outputs"];
+    if (unknown || (outputs.hasProperty("monitorEnabled") && !static_cast<bool>(outputs["monitorEnabled"])))
+        if (auto* out = root->getProperty("outputs").getDynamicObject())
+            out->setProperty("monitorEnabled", false);
+    return juce::JSON::toString(result, true);
 }
 
 juce::Array<juce::var> channelMaskToIndexArray(
@@ -122,7 +145,7 @@ bool isValidNonPluginSettings(const juce::String& json)
     const auto parsed = juce::JSON::parse(json);
     auto* root = parsed.getDynamicObject();
     return root != nullptr
-        && static_cast<int>(root->getProperty("version")) >= 1
+        && PresetManager::isPresetJSONStructurallyValid(json)
         && !root->hasProperty("plugins");
 }
 
@@ -173,14 +196,14 @@ bool clearShutdownRecoveryFamily(const juce::File& recoveryFile)
 juce::String loadShutdownRecoverySettings(
     const juce::File& recoveryFile)
 {
-    const auto json = loadFileWithBackupFallback(recoveryFile);
-    if (json.isEmpty())
-        return {};
-    if (isValidNonPluginSettings(json))
-        return json;
-
-    juce::Logger::writeToLog(
-        "[PRESET] Ignoring invalid shutdown settings recovery sidecar");
+    // Read-only until the complete settings and chain have committed.
+    for (const auto* suffix : { "", ".bak", ".backup" }) {
+        const auto file = recoveryFile.getSiblingFile(recoveryFile.getFileName() + suffix);
+        if (!file.existsAsFile()) continue;
+        const auto json = file.loadFileAsString();
+        if (isValidNonPluginSettings(json)) return json;
+        juce::Logger::writeToLog("[PRESET] Ignoring invalid shutdown recovery file " + file.getFileName());
+    }
     return {};
 }
 } // namespace
@@ -226,7 +249,7 @@ void SettingsAutosaver::markDirty()
 
 void SettingsAutosaver::tick()
 {
-    if (!dirty_ || cooldown_ <= 0) return;
+    if (presetMgr_.isStartupProtected() || !dirty_ || cooldown_ <= 0) return;
 
     // Once a later load completes, do not leave pending settings behind the
     // longer missing-chain backoff.
@@ -291,8 +314,7 @@ void SettingsAutosaver::tick()
 
 bool SettingsAutosaver::saveNow()
 {
-    if (!partialLoad_.load()) startupProtected_ = false;
-    if (startupProtected_) return true;
+    if (presetMgr_.isStartupProtected()) return true;
     // A recovery preview has no destination slot or startup preset.
     if (presetMgr_.isTemporaryChain()) return true;
     lastSaveDeferredForMissingChain_ = false;
@@ -364,6 +386,8 @@ bool SettingsAutosaver::saveNow()
 
 bool SettingsAutosaver::flushForShutdown()
 {
+    // A slot completion or in-flight retry must not even rotate the original sidecar.
+    if (presetMgr_.isStartupProtected()) return true;
     // An async import already applied its device settings, but its chain may
     // still be the previous graph. Preserve the last committed snapshot.
     if (engine_.isRestoringSettings()) {
@@ -396,7 +420,7 @@ bool SettingsAutosaver::flushForShutdown()
 
 bool SettingsAutosaver::persistNonPluginSettings(const juce::String& context)
 {
-    if (presetMgr_.isTemporaryChain() || (startupProtected_ && partialLoad_.load())) return true;
+    if (presetMgr_.isTemporaryChain() || presetMgr_.isStartupProtected()) return true;
     const auto nonPluginJSON =
         exportNonPluginSettings(presetMgr_, engine_);
     if (!isValidNonPluginSettings(nonPluginJSON)) {
@@ -440,7 +464,7 @@ bool SettingsAutosaver::persistNonPluginSettings(const juce::String& context)
 SettingsAutosaver::StartupState SettingsAutosaver::startupState(bool isolatedRecovery) const
 {
     const auto& chain = engine_.getVSTChain();
-    if (loadingSlot_.load() || partialLoad_.load() || chain.isLoading())
+    if (presetMgr_.isStartupProtected() || loadingSlot_.load() || partialLoad_.load() || chain.isLoading())
         return StartupState::incomplete;
 
     if (isolatedRecovery) {
@@ -456,14 +480,22 @@ SettingsAutosaver::StartupState SettingsAutosaver::startupState(bool isolatedRec
 void SettingsAutosaver::protectStartupOutputs()
 {
     presetMgr_.setActiveSlot(-1);
+    engine_.setInputMuted(true);
     engine_.setOutputMuted(true);
     engine_.getOutputRouter().setEnabled(OutputRouter::Output::Monitor, false);
     engine_.setMonitorEnabled(false);
     engine_.setIpcEnabled(false);
 }
 
+juce::Result SettingsAutosaver::saveRecoveryCopy()
+{
+    if (!presetMgr_.isStartupProtected())
+        return juce::Result::fail("Startup recovery is no longer active.");
+    return StartupRecovery::copyOriginals(recoveryCopy_);
+}
+
 ActionResult SettingsAutosaver::loadUserPresetAsync(const juce::File& file, std::function<void()> onStarted,
-                                                     std::function<void(bool)> onComplete)
+                                                     std::function<void(bool)> onComplete, bool skipInvalidMicHold)
 {
     if (loadingSlot_.exchange(true))
         return ActionResult::fail("Another preset load is already in progress.");
@@ -471,30 +503,62 @@ ActionResult SettingsAutosaver::loadUserPresetAsync(const juce::File& file, std:
         loadingSlot_ = false;
         return ActionResult::fail(message);
     };
-    if (presetMgr_.isTemporaryChain())
+    const bool retry = presetMgr_.isStartupProtected();
+    if (skipInvalidMicHold && (!retry || file != PresetManager::getAutoSaveFile()))
+        return reject("Only the original startup file can be opened without microphone level hold.");
+    if (presetMgr_.isTemporaryChain() && !retry)
         return reject("Save the temporary chain separately if needed, then select a working slot.");
-    const bool retry = partialLoad_.load();
-    if ((retry && !startupProtected_) || !engine_.getVSTChain().isStable())
+    if ((partialLoad_.load() && !retry) || !engine_.getVSTChain().isStable())
         return reject("Wait for the audio device and plug-in chain to be ready, then retry.");
 
     // Read once and never repair the sender's file. A regular preset is a
     // preview, not authority to attach autosave to another user's slot.
-    const auto json = retry ? file.loadFileAsString()
-                            : PresetManager::loadPresetJSONWithBackupFallback(
-                                  file, true, PresetManager::BackupPolicy::readOnly);
+    auto json = retry ? file.loadFileAsString()
+                      : PresetManager::loadPresetJSONWithBackupFallback(
+                            file, true, PresetManager::BackupPolicy::readOnly);
+    if (skipInvalidMicHold) json = StartupRecovery::withoutInvalidMicHold(json);
     auto candidate = juce::JSON::parse(json);
     auto* root = candidate.getDynamicObject();
-    if (!root || !PresetManager::isChainJSONStructurallyValid(json)
-        || (retry && root->getProperty("type").toString() == "chain"))
-        return reject(retry ? "Select a complete .dppreset file with a plug-in chain. Autosave is still paused."
+    if (!root || !(retry ? StartupRecovery::isCompleteSetup(json)
+                         : PresetManager::isChainJSONStructurallyValid(json)))
+        return reject(retry ? "Select a complete preset with devices and effects. Autosave is still paused."
                             : "Select a valid preset with a plug-in chain.");
     root->setProperty("activeSlot", -1);
+    std::function<bool()> beforeCommit;
     if (retry) {
+        if (const auto copy = saveRecoveryCopy(); copy.failed())
+            return reject(copy.getErrorMessage() + " Autosave is still paused.");
+        root->setProperty("inputMuted", true);
         root->setProperty("outputMuted", true);
         root->setProperty("ipcEnabled", false);
         if (auto* outputs = root->getProperty("outputs").getDynamicObject())
             outputs->setProperty("monitorEnabled", false);
         retryMute_.emplace(engine_);
+        // Loading effects successfully on a fallback device is not a complete restore.
+        beforeCommit = [this, candidate] {
+            const auto setup = engine_.getDeviceManager().getAudioDeviceSetup();
+            const auto type = candidate["deviceType"].toString();
+            const auto in = candidate["inputDevice"].toString();
+            const auto out = candidate["outputDevice"].toString();
+            const bool noOutput = static_cast<bool>(candidate["outputNone"]) || out == "None";
+            auto* device = engine_.getDeviceManager().getCurrentAudioDevice();
+            if ((type.isNotEmpty() && type != engine_.getCurrentDeviceType())
+                || (in.isNotEmpty() && in != setup.inputDeviceName)
+                || (!noOutput && out.isNotEmpty() && out != setup.outputDeviceName)
+                || ((in.isNotEmpty() || (!noOutput && out.isNotEmpty())) && !device)) {
+                juce::Logger::writeToLog("[PRESET] Recovery stopped. Saved audio devices are unavailable.");
+                return false;
+            }
+            if (in.isNotEmpty() && static_cast<bool>(candidate["monoInputEnabled"])) {
+                const auto active = device->getActiveInputChannels();
+                const int requested = static_cast<int>(candidate["inputChannelMask"][0]);
+                if (!engine_.isMonoInputEnabled() || active.countNumberOfSetBits() != 1 || !active[requested]) {
+                    juce::Logger::writeToLog("[PRESET] Recovery stopped. The selected mono input is unavailable.");
+                    return false;
+                }
+            }
+            return true;
+        };
     }
 
     if (onStarted) onStarted();
@@ -502,7 +566,7 @@ ActionResult SettingsAutosaver::loadUserPresetAsync(const juce::File& file, std:
         if (!alive->load()) return;
         if (retry) {
             protectStartupOutputs();
-            startupProtected_ = !loaded;
+            presetMgr_.startupProtected_ = !loaded;
             retryMute_.reset();
         }
         if (onRestorePanicMute) onRestorePanicMute();
@@ -512,7 +576,7 @@ ActionResult SettingsAutosaver::loadUserPresetAsync(const juce::File& file, std:
         if (onComplete) onComplete(loaded);
     };
     presetMgr_.importFromJSONTransactionalAsync(
-        juce::JSON::toString(candidate), nullptr, nullptr, std::move(finish));
+        juce::JSON::toString(candidate), std::move(beforeCommit), nullptr, std::move(finish));
     return ActionResult::ok();
 }
 
@@ -526,8 +590,11 @@ void SettingsAutosaver::loadFromFile()
     // Resolve the whole atomic-write family before deciding that settings are
     // absent. A crash can legitimately leave only settings.dppreset.bak, and
     // a locked/corrupt primary must not hide explicit safety fields in backup.
-    auto recoveredPresetJSON =
-        PresetManager::loadPresetJSONWithBackupFallback(file, true);
+    juce::File source;
+    auto recoveredPresetJSON = PresetManager::loadPresetJSONWithBackupFallback(
+        file, true, PresetManager::BackupPolicy::readOnly, &source);
+    const bool complete = recoveredPresetJSON.isNotEmpty();
+    const bool fromBackup = complete && source != file;
     if (recoveredPresetJSON.isEmpty()) {
         // Some old device-only startup files predate both slot and output
         // mute persistence. Never prefer them over a complete chain copy.
@@ -542,45 +609,27 @@ void SettingsAutosaver::loadFromFile()
     // A restore marker from an earlier build covers the startup chain, not its
     // historical slot. Leave that slot untouched even on the next autosave.
     const auto restored = file.getSiblingFile("settings.restored.sha256");
-    const bool detached = restored.existsAsFile() && file.existsAsFile()
-        && restored.loadFileAsString().trim().equalsIgnoreCase(juce::SHA256(file).toHexString());
+    const bool detached = restored.existsAsFile() && source.existsAsFile()
+        && restored.loadFileAsString().trim().equalsIgnoreCase(juce::SHA256(source).toHexString());
     const auto recoveryFile = getShutdownRecoveryFile();
     const auto pendingNonPluginJSON =
         loadShutdownRecoverySettings(recoveryFile);
-    startupProtected_ = false;
+    recoveryCopy_ = juce::File{};
+    const auto good = file.getSiblingFile("settings.last-good.dppreset");
     const bool invalidFamily = recoveredPresetJSON.isEmpty()
         && (file.exists() || file.getSiblingFile(file.getFileName() + ".bak").exists()
-            || file.getSiblingFile(file.getFileName() + ".backup").exists());
+            || file.getSiblingFile(file.getFileName() + ".backup").exists()
+            || good.exists() || good.getSiblingFile(good.getFileName() + ".bak").exists()
+            || good.getSiblingFile(good.getFileName() + ".backup").exists());
     if (pendingNonPluginJSON.isNotEmpty()) {
-        const auto completePresetJSON =
-            PresetManager::loadPresetJSONWithBackupFallback(
-                file, true);
-        const auto baseJSON = completePresetJSON.isNotEmpty()
-            ? completePresetJSON
-            : recoveredPresetJSON;
-        const auto mergedJSON = baseJSON.isNotEmpty()
-            ? mergeNonPluginSettings(
-                baseJSON, pendingNonPluginJSON)
+        const auto mergedJSON = recoveredPresetJSON.isNotEmpty()
+            ? mergeNonPluginSettings(recoveredPresetJSON, pendingNonPluginJSON)
             : pendingNonPluginJSON;
-
-        if (mergedJSON.isNotEmpty()) {
-            recoveredPresetJSON = mergedJSON;
-            if (completePresetJSON.isNotEmpty()) {
-                if (atomicWriteFile(file, mergedJSON)) {
-                    clearShutdownRecoveryFamily(recoveryFile);
-                    juce::Logger::writeToLog(
-                        "[PRESET] Recovered shutdown settings into complete preset");
-                } else {
-                    juce::Logger::writeToLog(
-                        "[PRESET] Shutdown settings recovery is active in memory; sidecar retained for retry");
-                }
-            } else {
-                juce::Logger::writeToLog(
-                    "[PRESET] Loaded shutdown settings recovery sidecar without changing plugin chain files");
-            }
-        }
+        if (mergedJSON.isNotEmpty()) recoveredPresetJSON = mergedJSON;
     }
 
+    if (fromBackup && file.existsAsFile())
+        recoveredPresetJSON = preserveLocalMutes(recoveredPresetJSON, file);
     if (recoveredPresetJSON.isNotEmpty()) {
         loadingSlot_ = true;
         PresetManager::RecoveryPlan recovery;
@@ -612,7 +661,33 @@ void SettingsAutosaver::loadFromFile()
                 }
             }
         }
-        partialLoad_ = startupProtected_ = !loaded;
+        // Never repair an unreadable primary or consume a shutdown overlay
+        // while the plug-in load can still fail. Save damaged originals first.
+        if (loaded && fromBackup) {
+            if (const auto copy = StartupRecovery::copyOriginals(recoveryCopy_); copy.failed()) {
+                juce::Logger::writeToLog("[PRESET] " + copy.getErrorMessage());
+                loaded = false;
+            }
+        }
+        if (loaded && (fromBackup || detached)) {
+            // The old file's slot number does not identify its current contents.
+            // Persist the actual loaded chain independently, including if the
+            // app exits just after repair and before its next autosave.
+            presetMgr_.setActiveSlot(-1);
+            auto snapshot = juce::JSON::parse(recoveredPresetJSON);
+            snapshot.getDynamicObject()->setProperty("activeSlot", -1);
+            recoveredPresetJSON = juce::JSON::toString(snapshot, true);
+        }
+        if (loaded && complete && (fromBackup || pendingNonPluginJSON.isNotEmpty())) {
+            if (atomicWriteFile(file, recoveredPresetJSON, PresetManager::isChainJSONStructurallyValid)) {
+                if (pendingNonPluginJSON.isNotEmpty()) clearShutdownRecoveryFamily(recoveryFile);
+                juce::Logger::writeToLog("[PRESET] Recovered startup settings after loading the complete chain");
+            } else {
+                juce::Logger::writeToLog("[PRESET] Could not repair startup settings. Recovery files retained.");
+                if (fromBackup) loaded = false;
+            }
+        }
+        partialLoad_ = presetMgr_.startupProtected_ = !loaded;
         loadingSlot_ = false;
         if (!loaded) {
             protectStartupOutputs();
@@ -620,7 +695,6 @@ void SettingsAutosaver::loadFromFile()
         } else {
             if (!presetJSONDeclaresOutputMuted(recoveredPresetJSON) && !engine_.isOutputNone())
                 engine_.setOutputMuted(false);
-            const auto good = file.getSiblingFile("settings.last-good.dppreset");
             if (PresetManager::isChainJSONStructurallyValid(recoveredPresetJSON)
                 && good.loadFileAsString() != recoveredPresetJSON
                 && !atomicWriteFile(good, recoveredPresetJSON))
@@ -658,11 +732,12 @@ void SettingsAutosaver::loadFromFile()
 
     // This path is also used after Factory Reset. The caller may already have
     // claimed the loading flag, so every no-settings exit must release it.
-    partialLoad_ = startupProtected_ = invalidFamily;
+    partialLoad_ = presetMgr_.startupProtected_ = invalidFamily;
     loadingSlot_ = false;
     if (invalidFamily) {
         protectStartupOutputs();
         juce::Logger::writeToLog("[PRESET] No valid startup settings copy. Files protected.");
+        if (onPostLoad) onPostLoad();
     } else {
         // No startup preset does not mean a new profile. The empty live
         // chain would delete an occupied slot and its backups on autosave.
@@ -681,7 +756,7 @@ void SettingsAutosaver::loadFromFile()
     auto* pm = &presetMgr_;
     juce::MessageManager::callAsync([showWindowCb, aliveFlag, invalidFamily, pm]() {
         if (aliveFlag->load() && showWindowCb) showWindowCb();
-        if (aliveFlag->load() && invalidFamily && pm->onRecoveryAvailable)
+        if (aliveFlag->load() && invalidFamily && pm->isStartupProtected() && pm->onRecoveryAvailable)
             pm->onRecoveryAvailable({});
     });
 }

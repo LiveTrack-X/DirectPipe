@@ -4,9 +4,9 @@
 >
 > A reverse-engineered specification documenting the detailed behavior of all currently implemented features. For usage see [User Guide](USER_GUIDE.md), for architecture overview see [Architecture](ARCHITECTURE.md).
 
-> DirectPipe 4.5.6 · [로컬 검증 / Local checks](RELEASE_4_5_6.md)
+> DirectPipe 4.5.7 · [로컬 검증 / Local checks](RELEASE_4_5_7.md)
 >
-> The [4.5.5 record](RELEASE_4_5_5.md) describes the published baseline. See [4.5.6](RELEASE_4_5_6.md) for local verification.
+> The [4.5.6 record](RELEASE_4_5_6.md) describes the published baseline. See [4.5.7](RELEASE_4_5_7.md) for local verification.
 
 ---
 
@@ -21,7 +21,7 @@ DAW 없이, 설치 없이, 마이크에 VST 이펙트를 거는 가장 가벼운
 The lightest way to apply VST effects to a microphone — no DAW, no installation (Windows / macOS / Linux)
 
 ### 버전 / Version
-4.5.6 · [로컬 검증 / Local checks](RELEASE_4_5_6.md)
+4.5.7 · [로컬 검증 / Local checks](RELEASE_4_5_7.md)
 
 ### 개발 배경 / Background
 - DAW(Reaper, Ableton 등)를 마이크 이펙트 용도로 구동하는 것은 자원 낭비 / Running a DAW (Reaper, Ableton, etc.) just for mic effects is a waste of resources
@@ -471,7 +471,8 @@ Hotkey / MIDI / WebSocket / HTTP → ControlManager → ActionDispatcher
 - 앱 최소화/트레이 상태에서도 동작 / Works even when app is minimized/in tray
 - 드래그앤드롭으로 순서 재정렬 / Reorder via drag-and-drop (`moveBinding`)
 - 인플레이스 키 재할당 / In-place key reassignment (`updateHotkey`)
-- 키 녹음: ~60Hz 폴링 (16ms 타이머). 수정자 키 1개 이상 필수. [Cancel] 취소 가능 / Key recording: ~60Hz polling (16ms timer). At least one modifier key required. [Cancel] to abort
+- 포커스가 있는 편집 화면에서 키 누름 이벤트를 받습니다. 단독 키는 [Use key]로 확인하고 조합은 즉시 저장합니다. [Cancel], Esc 또는 포커스 이동으로 취소합니다. / The focused editor receives key-down events. A single key requires [Use key]. Combinations save immediately. Click [Cancel], press Esc, or leave the window to cancel.
+- 변경 중 충돌이나 저장 실패 시 기존 등록을 유지합니다. 시작 시 사용할 수 없는 키에는 ! 표시가 붙고, 다시 저장해도 목록에서 사라지지 않습니다. / A failed edit preserves the previous binding. An unavailable shortcut is marked ! and survives other edits.
 
 #### 4.5.4 MIDI
 
@@ -509,7 +510,7 @@ Hotkey / MIDI / WebSocket / HTTP → ControlManager → ActionDispatcher
 **테스트 API / Test API:**
 - `injectTestMessage(MidiMessage)` — HTTP API를 통한 MIDI 하드웨어 없이 테스트 / Test without MIDI hardware via HTTP API
 
-#### 4.5.6 Stream Deck 플러그인 / Stream Deck Plugin
+#### 4.5.5 Stream Deck 플러그인 / Stream Deck Plugin
 
 **기본 정보 / Basic Info:**
 | 항목 / Item | 상세 / Details |
@@ -801,11 +802,11 @@ Recording settings are persisted in `recording-config.json` in the app data dire
 
 **Hotkeys 서브탭 / Hotkeys Sub-Tab:**
 - 스크롤 가능한 바인딩 리스트 / Scrollable binding list
-- 행별: 액션명 라벨, 단축키 라벨, [Set] 버튼, [Remove] 버튼 / Per row: action name label, hotkey label, [Set] button, [Remove] button
+- 행에 동작과 키 이름, [Set], [X] 표시 / Each row shows its action, shortcut, [Set] and [X].
 - 드래그앤드롭 행 순서 변경 / Drag-and-drop row reordering
 - 교대 행 배경색 / Alternating row background colors
 - [+ Add Shortcut] 버튼 / button
-- 녹음 중: 상태 라벨 ("Press a key...") + [Cancel] 버튼 / During recording: status label ("Press a key...") + [Cancel] button
+- 입력 대기 중 [Cancel]을 표시하고, 단독 키 확인 시 [Use key]를 표시합니다. / [Cancel] is visible during capture. [Use key] confirms a single key.
 
 **MIDI 서브탭 / MIDI Sub-Tab:**
 - MIDI 장치 ComboBox + [Rescan] 버튼 / MIDI device ComboBox + [Rescan] button

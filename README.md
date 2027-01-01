@@ -4,7 +4,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%20|%20macOS%20|%20Linux-0078d4?style=flat-square" alt="Platform">
-  <img src="https://img.shields.io/badge/version-v4.5.6--dev-orange?style=flat-square" alt="DirectPipe 4.5.6 development build">
+  <img src="https://img.shields.io/badge/version-v4.5.7--dev-orange?style=flat-square" alt="DirectPipe 4.5.7 development build">
   <img src="https://img.shields.io/badge/C%2B%2B17-JUCE%207-00599C?style=flat-square&logo=cplusplus" alt="C++17">
   <img src="https://img.shields.io/badge/license-GPL--3.0-green?style=flat-square" alt="License">
   <img src="https://img.shields.io/badge/VST2%20%2B%20VST3%20%2B%20AU-supported-ff6f00?style=flat-square" alt="VST">
@@ -22,9 +22,9 @@
 
 <h3 align="center">📖 <a href="docs/QUICKSTART.md">Quick Start</a> · <a href="docs/USER_GUIDE.md">User Guide</a> · <a href="#faq">FAQ</a> · 💬 <a href="https://litt.ly/livetrack">Contact</a></h3>
 
-> [**4.5.5 다운로드 / Download 4.5.5**](https://github.com/LiveTrack-X/DirectPipe/releases/tag/v4.5.5) · [검증 기록 / Release checks](docs/RELEASE_4_5_5.md) · [4.5.6 로컬 변경 사항 / Local changes](docs/ReleaseNote.md)
+> [**4.5.6 다운로드 / Download 4.5.6**](https://github.com/LiveTrack-X/DirectPipe/releases/tag/v4.5.6) · [검증 기록 / Release checks](docs/RELEASE_4_5_6.md) · [4.5.7 로컬 변경 사항 / Local changes](docs/ReleaseNote.md)
 
-> **4.5.6 개발 중 / In development** · 아래 4.5.6 변경 사항은 로컬 빌드에 적용됩니다. 공개된 4.5.5 패키지는 그대로입니다. / The 4.5.6 changes below apply to the development build. The published 4.5.5 packages are unchanged.
+> **4.5.7 개발 중 / In development** · Windows USB 마이크 입력과 시작 복구를 개선했습니다. [복구 안내 / Recovery guide](docs/USER_GUIDE.md#startup-recovery) · Windows USB input and startup recovery fixes are available in the local build.
 
 ## 다운로드 / Download
 
@@ -212,7 +212,9 @@ External Control:
   | Ctrl+Shift+H | 모니터 토글 / Monitor toggle |
   | Ctrl+Shift+F1–F5 | 프리셋 슬롯 A-E / Preset slot A-E |
 
-  > 모든 단축키는 Controls > Hotkeys 탭에서 변경/추가 가능 / All shortcuts are customizable in Controls > Hotkeys tab
+  > **4.5.7 개발판**에서 단독 키를 쓰려면 **Controls > Hotkeys > + Add Shortcut**에서 동작을 고르고 키를 누른 뒤 **Use key**로 확인하세요. 다른 앱에서 입력할 때도 실행됩니다. 조합 키는 바로 저장됩니다.
+  >
+  > **4.5.7 preview** · Pick an action in **Controls > Hotkeys > + Add Shortcut**. A single key needs **Use key** confirmation because it works in all apps. Combinations save immediately.
 
 - **MIDI CC** — Learn 모드로 CC/노트 매핑 (Cancel 버튼으로 취소 가능). 플러그인 파라미터 직접 매핑도 지원 — CC/note mapping with Learn mode (Cancel button to abort). Direct plugin parameter mapping supported
 - **WebSocket** (RFC 6455, port 8765) — 양방향 실시간 통신, 상태 자동 푸시 — Bidirectional real-time communication with auto state push
@@ -390,7 +392,8 @@ thirdparty/               VST2 SDK, ASIO SDK (not included), RNNoise (BSD-3, inc
 - **[Quick Start](docs/QUICKSTART.md) — USB 마이크 5분 설정 가이드 / 5-minute USB mic setup guide**
 - [Platform Guide](docs/PLATFORM_GUIDE.md) — 플랫폼별 가이드 (Windows/macOS/Linux) / Platform-specific setup, features, and limitations
 - [Release Notes](docs/ReleaseNote.md) — 변경 이력 / Changelog and version history
-- [4.5.6 Local checks](docs/RELEASE_4_5_6.md) — 로컬 개발 상태와 검증 범위 / Local build and verification scope
+- [4.5.7 Local checks](docs/RELEASE_4_5_7.md) — 로컬 검증 범위 / Local verification scope
+- [4.5.6 Verification](docs/RELEASE_4_5_6.md) — 공개 버전과 검사 기록 / Published version and checks
 - [4.5.5 Verification](docs/RELEASE_4_5_5.md) — 공개 버전과 검사 기록 / Published version and checks
 - [4.5.4 Verification](docs/RELEASE_4_5_4.md) — 릴리스 검증과 제한사항 / Release checks and limits
 - [4.5.2 Verification](docs/RELEASE_4_5_2.md) — 공개판 검증과 제한사항 / Published release checks and limits

@@ -50,7 +50,7 @@ MainComponent                           ← 최상위 윈도우 컴포넌트
 | `AudioSettings.h/cpp` | 통합 오디오 I/O 설정 패널 (드라이버/디바이스/SR/BS/채널 모드) |
 | `ControlSettingsPanel.h/cpp` | Hotkey/MIDI/StreamDeck 서브탭을 감싸는 슬림 탭 컨테이너 (~75줄) |
 | `DirectPipeLookAndFeel.h/cpp` | 다크 테마 룩앤필 + CJK 폰트 렌더링 (플랫폼별 폰트 선택) |
-| `HotkeyTab.h/cpp` | 단축키 바인딩 탭 — 액션-키 매핑, [Set] 녹음, 드래그 앤 드롭 순서 변경 |
+| `HotkeyTab.h/cpp` | 단축키 추가와 변경, 단독 키 확인, 드래그로 순서 변경, 저장 오류 표시 |
 | `LevelMeter.h/cpp` | StereoLevelMeter가 기존 영역에서 L/R LevelMeter를 조합. 각 채널 독립 RMS 스무딩·피크 홀드·클리핑 표시 |
 | `LogPanel.h/cpp` | 실시간 로그 뷰어 + 유지보수 (백업/복원/팩토리 리셋, Windows `Update Receiver...`) + DirectPipeLogger. 격리 복구 세션에서는 Receiver 버튼과 업데이트 요청을 모두 차단한다. |
 | `MidiTab.h/cpp` | MIDI 디바이스 선택 + CC/Note 매핑 + [Learn] 모드 + 3단계 플러그인 파라미터 팝업 |
@@ -94,7 +94,7 @@ MainComponent                           ← 최상위 윈도우 컴포넌트
 | `DirectPipeLogger` | `[Non-RT threads]` | `logMessage()`는 mutex 보호와 파일 쓰기를 사용하므로 audio RT hot path에서는 호출하지 않음. `drain()`은 메시지 스레드 전용 |
 | `NotificationBar` | `[Message thread]` | — |
 | `LogPanel` | `[Message thread]` | — |
-| `HotkeyTab` | `[Message thread]` | 내부 Timer로 녹음 상태 폴링 |
+| `HotkeyTab` | `[Message thread]` | 키 입력은 이벤트로 받으며 타이머는 포커스와 안내 문구만 확인 |
 | `MidiTab` | `[Message thread]` | 내부 Timer로 Learn 모드 폴링 |
 | `StreamDeckTab` | `[Message thread]` | 내부 Timer로 서버 상태 폴링 |
 | `SettingsExporter` | `[Message thread]` | 정적 메서드만 제공, async FileChooser 사용 |

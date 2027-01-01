@@ -21,6 +21,20 @@ All native targets rebuild with the same header. The extension changes an
 internal C++ interface; Receiver IPC, plugin ABI and saved settings are unchanged.
 ASIO and other backends retain the empty default and do not support mic hold.
 
+## Windows shared-mode sample format
+
+A single-channel request can negotiate a plain 32-bit
+`WAVE_FORMAT_IEEE_FLOAT` structure. Both JUCE converters check the bit depth
+and tag before selecting the float path. Only the extensible tag reads
+`SubFormat`. Plain PCM, extensible PCM and non-32-bit formats continue to use
+the integer path. This change does not adjust gain or channel masks.
+
+The normalized WASAPI source hash is
+`54f1b30deaf0e3fcfc74c1bb7bda39480f900d148cbc56e1b6d3b9fc623c225d`.
+The guard also accepts the exact endpoint-only patch from 4.5.6
+(`e288000e2f6d0a22f02d73b65064940d4376c045c7618e4c48db5297caf54673`)
+as an upgrade input.
+
 ## macOS host-helper deployment target
 
 The third guarded file is `extras/Build/juceaide/CMakeLists.txt`. It backports
@@ -53,4 +67,7 @@ writes when either the second audio input or third bootstrap input is unknown.
 It also executes the inserted argument block for custom macOS minimums,
 cross-compilation and an unset target. It obtains pristine fixtures from the pinned fetched
 Git checkout, independently of the patched working tree. Runtime behavior is
-covered by fake-device/controller tests; these do not write a real mic level.
+covered by fake-device/controller tests that do not write a real mic level.
+The Windows sample-format tests compile the actual guarded predicate and check
+plain and extensible formats. See [4.5.7 local checks](../../docs/RELEASE_4_5_7.md)
+for the separate USB microphone comparison.

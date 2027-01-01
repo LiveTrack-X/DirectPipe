@@ -1,6 +1,6 @@
 # DirectPipe Stream Deck Plugin / 스트림 덱 플러그인
 
-> **DirectPipe 4.5.6 · Stream Deck 4.5.6.0** · [로컬 검증 / Local checks](RELEASE_4_5_6.md)
+> **DirectPipe 4.5.7 · Stream Deck 4.5.7.0** · [로컬 검증 / Local checks](RELEASE_4_5_7.md)
 
 > **4.4.0.0** — Action IDs, saved settings and the control protocol are unchanged. Receiver upkeep is available through the Windows host **Settings > Update Receiver...**, separately from Stream Deck installation. The 4.3.0 host updater replaces only the host; update Receivers after launching 4.4.0. / 액션·설정·프로토콜은 유지합니다. 4.3.0 자동 갱신은 본체만 교체하므로 4.4.0 실행 후 Windows Settings에서 Receiver도 갱신하세요.
 
@@ -28,7 +28,7 @@ DirectPipe Stream Deck 플러그인은 WebSocket으로 호스트에 연결하여
 ## Prerequisites / 요구 사항
 
 - **DirectPipe** running with WebSocket server enabled (port 8765) / DirectPipe 실행 중 (WebSocket 서버 활성화)
-- **Elgato Stream Deck** software v7.1+ for the 4.5.6.0 plug-in / 4.5.6.0 플러그인은 Stream Deck 소프트웨어 v7.1+ 필요
+- **Elgato Stream Deck** software v7.1+ for the 4.5.7.0 plug-in / 4.5.7.0 플러그인은 Stream Deck 소프트웨어 v7.1+ 필요
 - **Node.js** v24 (runtime provided by Stream Deck) / Node.js v24 (Stream Deck이 런타임 제공)
 
 ---
@@ -304,7 +304,7 @@ Dual-app setup with VB-Cable (Discord) + DirectPipe Receiver (OBS) + Monitor (he
 
 ### SDK Version / SDK 버전
 
-Built with `@elgato/streamdeck` v2.0.1 (npm), SDKVersion 3 in manifest, plugin version 4.5.6.0. Uses `SingletonAction` class-based architecture. / `@elgato/streamdeck` v2.0.1 (npm), manifest SDKVersion 3, 플러그인 버전 4.5.6.0. SingletonAction 클래스 기반 아키텍처.
+Built with `@elgato/streamdeck` v2.0.1 (npm), SDKVersion 3 in manifest, plugin version 4.5.7.0. Uses `SingletonAction` class-based architecture. / `@elgato/streamdeck` v2.0.1 (npm), manifest SDKVersion 3, 플러그인 버전 4.5.7.0. SingletonAction 클래스 기반 아키텍처.
 
 ### WebSocket 클라이언트 / WebSocket Client (`websocket-client.js`)
 

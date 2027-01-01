@@ -1,6 +1,6 @@
 # DirectPipe User Guide / 사용자 가이드
 
-> **Guide Version 4.5.6 / 4.5.6 사용 가이드** · [4.5.6 checks / 검증 기록](RELEASE_4_5_6.md) · [Releases / 릴리스](https://github.com/LiveTrack-X/DirectPipe/releases)
+> **Guide Version 4.5.7 / 4.5.7 사용 가이드** · [4.5.7 checks / 검증 기록](RELEASE_4_5_7.md) · [Releases / 릴리스](https://github.com/LiveTrack-X/DirectPipe/releases)
 > [업데이트 방법 / Update instructions](#인앱-업데이트--in-app-update) · [플랫폼 가이드 / Platform guide](PLATFORM_GUIDE.md)
 
 ## 시작하기 / Getting Started
@@ -1213,9 +1213,21 @@ DirectPipe can be controlled in multiple ways, even when minimized.
 
 ### 키보드 단축키 / Keyboard Shortcuts
 
-모든 단축키는 **Controls > Hotkeys** 탭에서 변경할 수 있습니다. **드래그앤드롭**으로 순서 변경, **[Set]** 버튼으로 단축키 재설정, **[Cancel]** 버튼으로 녹음 취소가 가능합니다.
+**4.5.7 개발판**에서 **Controls > Hotkeys**를 엽니다.
 
-All shortcuts customizable in Controls > Hotkeys tab. **Drag-and-drop** to reorder, **[Set]** to re-assign key combo, **[Cancel]** to abort recording.
+1. 새로 만들려면 **+ Add Shortcut**에서 동작을 선택하세요. 기존 동작을 바꾸려면 해당 행의 **Set**을 누르세요.
+2. `Ctrl+Shift+F9` 같은 조합은 바로 저장됩니다. `F8`이나 문자 하나를 눌렀다면 **Use key**로 확인하세요. 단독 키는 다른 앱에서 글을 쓸 때도 실행되고 해당 앱으로 입력되지 않을 수 있습니다.
+3. **Saved**와 목록의 키 이름을 확인하세요. 취소하려면 **Esc** 또는 **Cancel**을 누르세요. 다른 창으로 이동하면 입력 대기가 끝납니다. 행을 끌어 순서를 바꿀 수 있습니다.
+
+목록에 **!**가 붙으면 저장된 키가 현재 작동하지 않는 상태입니다. 다른 앱의 단축키를 해제한 뒤 **Set**으로 다시 등록하거나 다른 키를 고르세요. Windows의 [F12는 디버거 예약 키](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey)입니다. 저장 실패 시 기존 키가 유지됩니다. **Audio Only** 창에서는 목록만 볼 수 있습니다. macOS에서는 손쉬운 사용 권한이 필요하며 Linux에서는 전역 단축키를 지원하지 않습니다.
+
+In the **4.5.7 preview**, open **Controls > Hotkeys**.
+
+1. Choose **+ Add Shortcut** and select an action, or click **Set** on an existing row.
+2. A combination such as `Ctrl+Shift+F9` saves immediately. For a single key such as `F8` or a letter, choose **Use key**. This can intercept typing in other applications.
+3. Check **Saved** and the key shown in the list. Press **Esc**, click **Cancel**, or leave the window to stop capture. Drag a row to reorder it.
+
+A **!** marks a saved shortcut that is inactive. Free it in the other app, then use **Set** to retry or pick another key. [Windows reserves F12 for debugging](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey). If saving fails, the old shortcut stays active. **Audio Only** shows a read-only list. macOS requires Accessibility permission. Linux does not support global shortcuts.
 
 | 단축키 / Shortcut | 동작 / Action |
 |---|---|
@@ -1226,7 +1238,7 @@ All shortcuts customizable in Controls > Hotkeys tab. **Drag-and-drop** to reord
 | Ctrl+Shift+H | 모니터 토글 / Monitor toggle |
 | Ctrl+Shift+F1~F5 | 프리셋 슬롯 A~E / Preset slots A~E |
 
-> 모든 단축키는 Controls > Hotkeys 탭에서 변경/추가 가능 / All shortcuts are customizable in Controls > Hotkeys tab
+> 위 표는 기본값입니다. 기존에 저장한 단축키는 유지됩니다. / The table lists defaults. Your saved mappings are retained.
 
 ### MIDI 제어 / MIDI Control
 
@@ -1369,17 +1381,22 @@ Windows hosts from 4.5.5 support this option. Open a terminal in the DirectPipe 
 
 If no audio device is available, the **Recovery** window still opens for inspecting settings and logs. Audio remains offline. Open DirectPipe normally to update shared Receiver plug-ins.
 
-**시작 설정이 없거나 손상된 경우 / Missing or damaged startup settings**
+<a id="startup-recovery"></a>
 
-시작 설정과 사본이 모두 없어도 슬롯 A 또는 그 백업이 남아 있으면 빈 체인은 어느 슬롯에도 연결되지 않습니다. 기존 슬롯을 사용하려면 직접 선택하세요. 시작 복원 오류로 자동 저장이 멈춘 경우 먼저 설정 폴더 전체를 복사하세요. 오디오 장치가 준비된 뒤 정상 슬롯을 선택하거나 **Load Preset**으로 완전한 프리셋을 여세요. 교체용 프리셋은 슬롯을 선택하지 않고 출력·모니터·IPC를 끈 채로 열립니다. 불러오기에 실패하면 자동 저장은 계속 중지됩니다.
+**시작 설정 복구 / DirectPipe Recovery (4.5.7)**
 
-If startup settings and both copies are missing but slot A or a backup survives, the empty chain starts with no slot selected. Select a slot explicitly to use it. If a failed startup restore paused autosave, first copy the entire settings folder. Once the audio device is ready, choose a working slot or use **Load Preset** to open a complete preset. A replacement preset starts with no slot selected and output, monitor and IPC off. Autosave remains paused if loading fails.
+평소처럼 실행할 때 저장된 설정이나 이펙트를 불러오지 못하면 **Your settings are protected**가 표시됩니다. 처음 설치했거나 정상 설정을 읽은 경우에는 뜨지 않습니다. 읽을 수 있는 자동 백업으로 복구를 마치면 해당 백업의 이펙트는 현재 슬롯과 분리됩니다. 설정이 전혀 없고 슬롯 A만 남아 있어도 빈 체인을 그 슬롯에 저장하지 않습니다.
 
-**임시 플러그인 복구 / Temporary plug-in recovery**
+1. **View details**에서 실패 원인과 파일 위치를 확인하세요. **Save a copy**는 설정 폴더의 `Recovery Copies`에 시작 설정, 마지막 정상 설정, 종료 시 남은 복구 파일, A–E와 Auto 슬롯 및 해당 사본을 복사하고 원본과 대조합니다. **Show copy**로 확인하세요. 키 매핑, 별도 사용자 프리셋, 녹음 등은 포함하지 않습니다.
+2. **Open last working setup**으로 마지막 정상 설정을 열거나 **Choose preset...**으로 장치와 이펙트가 함께 저장된 `.dppreset`을 고르세요. Windows 마이크 레벨 고정 항목만 잘못됐을 때는 **Recover without mic level hold**로 해당 항목을 제외할 수 있습니다. 복구 전에 원본 사본을 자동으로 확인합니다.
+3. 장치나 플러그인을 준비해야 한다면 **Continue for now**를 누르세요. 가능한 경우 **Load temporarily**로 사용 가능한 이펙트만 불러옵니다. 슬롯 선택은 미리 듣기입니다. **Save Temp As**로 따로 저장할 수 있습니다. 다시 시도하려면 **Recovery...**를 누르세요.
+4. 복구가 끝나면 슬롯 선택이 해제되고 자동 저장이 재개됩니다. 입력과 출력은 음소거되며 모니터와 Receiver 전송은 꺼져 있습니다. 마이크, 채널과 출력 장치를 확인한 뒤 필요한 경로를 켜세요. 실패하면 보호와 자동 저장 중지가 계속됩니다. 복구 중에는 일반 설정 백업과 전체 백업 대신 **Save a copy**를 사용하세요.
 
-프리셋이나 활성 슬롯을 불러오거나 전체 백업을 복원할 때 **Plug-ins unavailable** 창에서 문제가 생긴 플러그인과 원인을 확인하세요. 로그에 기록된 경로를 확인하고 설치 폴더를 다시 스캔할 수 있습니다. **Load temporarily**를 누르면 현재 오디오·제어 설정으로 나머지 플러그인만 실행합니다. 방송 전에 음량을 확인하세요. **Save Temp As**로 별도 프리셋을 저장할 수 있습니다. 정상 슬롯을 선택하면 자동 저장이 재개되고, 임시 상태에서 재시작하면 기존 설정으로 돌아갑니다.
+The panel appears when DirectPipe cannot load the saved startup setup or its effects. A first launch, a healthy setup or a successful automatic fallback does not open it. **View details** lists the affected files or effects. **Save a copy** verifies the original startup files, last working setup, shutdown recovery files and slot families in `Recovery Copies`. This copy excludes controls, separate user presets and recordings.
 
-If a preset, active slot or full restore cannot load a plug-in, review the names and reasons in **Plug-ins unavailable**. Check the paths in the log and rescan the installed folders. **Load temporarily** runs the remaining processors with your current audio and control settings. Check levels before going live. **Save Temp As** saves a separate preset. Select a working slot to resume autosave, or restart to return to your saved setup.
+Use **Open last working setup** or **Choose preset...** with a complete `.dppreset` containing devices and effects. **Recover without mic level hold** is available for an isolated invalid microphone preference. DirectPipe verifies the originals before restoring. After success, autosave resumes with no slot selected. Input and output stay muted. Monitoring and Receiver transmission stay off until you check the devices and enable them.
+
+**Continue for now** keeps autosave paused. **Recovery...** reopens the panel. You can preview slots or use **Load temporarily** when some effects are available. Use **Save Temp As** to keep a separate preset. Opening a slot or quitting leaves the originals protected. Use **Save a copy** while normal backup operations are paused. Outside startup recovery, **Plug-ins unavailable** lists missing effects. Check the logged paths and scan the folders again.
 
 > **삭제 범위 / Files removed** — **Clear All Presets**와 **Factory Reset**은 설정 폴더의 `Slots/`와 `Presets/` 바로 아래에 있는 모든 파일을 지웁니다. 이 두 폴더에는 녹음 파일이나 별도로 보관할 백업을 두지 마세요.
 >

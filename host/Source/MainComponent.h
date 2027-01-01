@@ -89,6 +89,11 @@ public:
 private:
     void timerCallback() override;
     void markSettingsDirty();
+    void chooseUserPreset();
+    void loadUserPreset(const juce::File& file, bool skipInvalidMicHold = false);
+    void showStartupRecovery(const juce::String& failure = {});
+    void loadTemporaryChain(PresetManager::RecoveryPlan plan);
+    PresetManager::RecoveryPlan startupPlan_;
     void clearPresetRuntimeForMaintenance();
     void syncStartMinimizedToTrayToggle();
     void updateAutoButtonVisual();

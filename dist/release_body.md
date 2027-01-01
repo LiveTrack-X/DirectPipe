@@ -1,21 +1,19 @@
-## DirectPipe v4.5.6
+## DirectPipe v4.5.7
 
-**Local development build / 로컬 개발 버전** · No release has been published for this version. / 이 버전은 아직 배포하지 않았습니다.
+**로컬 검증 완료 · 공개 보류 / Local checks complete · Publication on hold** · 4.5.7 is not published.
 
 ### 한국어
 
-- 패닉은 직접 해제할 때까지 유지됩니다. 프리셋이 패닉을 켜면 녹음이 멈추고, 패닉을 풀어도 녹음은 다시 시작되지 않습니다. 프리셋 전환 중에는 출력이 차단됩니다.
-- Load Preset은 이 PC의 슬롯을 덮어쓰지 않습니다. 복원 전에는 바뀔 슬롯과 지울 슬롯을 확인할 수 있습니다. 슬롯만 담은 파일은 지정된 슬롯에만 적용됩니다.
-- 입력 음소거는 이 PC에서 다시 시작해도 유지됩니다. 녹음에 오디오 프레임이 하나도 없으면 경고합니다.
-- NoiseRemover (DSP)는 Finish Learning을 누르면 마지막으로 처리한 결과를 즉시 저장할 수 있습니다. 시간제한은 없습니다.
-- Stream Deck은 새 연결에서 첫 상태를 받기 전에 누른 명령을 나중에 실행하지 않습니다. 작은 볼륨 변화와 입력이 무음으로 돌아오는 시점도 외부 표시에 반영합니다.
-- Windows는 장치를 다시 연 직후의 형식 변경을 재확인합니다. 4.5.6 업데이터는 시작 확인과 복구 파일 정리를 마친 뒤 이번에 내려받은 패키지를 정리합니다.
+- Windows에서 일부 USB 마이크의 1번 채널만 선택했을 때 입력이 실제보다 크게 잡히거나 왜곡되는 문제를 수정했습니다. 기존 모노 입력과 채널 선택을 유지합니다.
+- **Controls > Hotkeys**에서 `F8`처럼 한 키만 눌러도 등록할 수 있습니다. 단독 키는 다른 앱에서 입력할 때도 동작하므로 **Use key**로 확인하세요. 조합 키는 바로 저장됩니다. 충돌하거나 저장에 실패하면 기존 단축키를 유지합니다.
+- 시작 설정을 열지 못하면 **DirectPipe Recovery**에서 원인과 복구 방법을 확인할 수 있습니다. **Save a copy**로 원본을 보관하거나 **Open last working setup**으로 마지막 정상 설정을 열 수 있습니다.
+- Windows 마이크 레벨 고정 옵션만 잘못된 경우 해당 옵션을 빼고 복구할 수 있습니다. 시작 복구 중에는 슬롯을 선택하거나 앱을 종료해도 기존 설정과 슬롯을 덮어쓰지 않습니다.
+- 전체 설정을 복구한 뒤에는 입력과 출력이 음소거되고 모니터와 Receiver 전송이 꺼집니다. 장치를 확인한 뒤 필요한 경로를 켜세요.
 
 ### English
 
-- Panic stays on until explicitly released. A preset that engages panic stops recording. Unmuting leaves recording stopped. Preset transitions stay silent.
-- Load Preset leaves local slots alone. Full Restore lists the slots it will write or clear. Slot-only imports keep all unlisted slots.
-- Input mute persists locally. An empty recording warns you when no audio frames arrived.
-- Finish Learning makes the last usable DSP estimate available to save immediately. Learning has no time limit.
-- Stream Deck discards presses made before the new connection receives state. External meters reflect silence and small fader changes.
-- Windows rechecks input format changes after reopening a device. The 4.5.6 updater removes its own verified download after startup and backup cleanup succeed.
+- Fixed excessive level and distortion with some USB microphones when only the first Windows input channel was selected. Existing mono and channel selections are preserved.
+- In **Controls > Hotkeys**, press a single key such as `F8` and choose **Use key**. A single shortcut also triggers while typing in other apps. Combinations save immediately. A conflict or save failure leaves the previous shortcut in place.
+- If startup settings fail to load, **DirectPipe Recovery** explains the problem. Choose **Save a copy** to keep the original files or **Open last working setup** to restore a previous setup.
+- If the Windows microphone level preference alone is invalid, you can recover without it. While startup protection is active, previewing slots or quitting preserves the original setup and slots.
+- After a full recovery, input and output stay muted. Monitoring and Receiver transmission stay off. Check your devices before enabling the paths you need.

@@ -589,6 +589,7 @@ bool SettingsExporter::isPlatformCompatible(const juce::String& json)
 juce::String SettingsExporter::exportAll(PresetManager& presetManager,
                                           ControlMappingStore& controlStore)
 {
+    if (presetManager.isStartupProtected()) return {};
     juce::Logger::writeToLog("[PRESET] Export: tier=backup, platform=" + getCurrentPlatform());
     auto root = std::make_unique<juce::DynamicObject>();
     root->setProperty("version", 2);
@@ -636,6 +637,9 @@ bool SettingsExporter::importAll(const juce::String& json,
     RestoreDiagnostics localDiagnostic;
     auto& diagnostic = diagnostics != nullptr ? *diagnostics : localDiagnostic;
     diagnostic.clear();
+    if (presetManager.isStartupProtected())
+        return diagnostic.fail("startup recovery", "The current setup is temporary.",
+                               "Open Recovery and restore a complete preset first.");
     juce::Logger::writeToLog("[PRESET] Import: tier=backup, platform=" + getCurrentPlatform());
     juce::var parsed;
     if (!parseBackup(json, parsed, diagnostic))
@@ -734,7 +738,7 @@ juce::String SettingsExporter::exportFullBackup(PresetManager& presetManager,
                                                   bool runtimeStateIsStable)
 {
     juce::Logger::writeToLog("[PRESET] Export: tier=full, platform=" + getCurrentPlatform());
-    if (!runtimeStateIsStable) {
+    if (presetManager.isStartupProtected() || !runtimeStateIsStable) {
         Log::warn("APP", "Full backup blocked while preset/plugin state is incomplete or changing");
         return {};
     }
@@ -783,8 +787,9 @@ juce::String SettingsExporter::exportFullBackup(PresetManager& presetManager,
     auto slots = std::make_unique<juce::DynamicObject>();
     for (int i = 0; i < PresetManager::kNumSlots; ++i) {
         char label = PresetManager::slotLabel(i);
-        auto slotFile = PresetManager::getSlotFile(i);
-        auto slotJson = PresetManager::loadPresetJSONWithBackupFallback(slotFile, true);
+        constexpr auto policy = PresetManager::BackupPolicy::readOnly;
+        auto slotFile = PresetManager::getSlotFile(i, policy);
+        auto slotJson = PresetManager::loadPresetJSONWithBackupFallback(slotFile, true, policy);
         auto slotParsed = juce::JSON::parse(slotJson);
         if (slotParsed.isObject())
             slots->setProperty(juce::String::charToString(label), slotParsed);
@@ -808,6 +813,9 @@ bool SettingsExporter::importFullBackup(const juce::String& json,
     RestoreDiagnostics localDiagnostic;
     auto& diagnostic = diagnostics != nullptr ? *diagnostics : localDiagnostic;
     diagnostic.clear();
+    if (presetManager.isStartupProtected())
+        return diagnostic.fail("startup recovery", "The current setup is temporary.",
+                               "Open Recovery and restore a complete preset first.");
     if (!runtimeStateIsStableBeforeRestore) {
         return diagnostic.fail("runtime state", "The current plug-in chain is loading or partially restored.",
                                "Wait for the load to finish or load a complete slot before restoring the backup.");
@@ -944,6 +952,12 @@ void SettingsExporter::importFullBackupAsync(
             onComplete(ok);
     };
 
+    if (presetManager.isStartupProtected()) {
+        diagnostics->fail("startup recovery", "The current setup is temporary.",
+                          "Open Recovery and restore a complete preset first.");
+        complete(false);
+        return;
+    }
     if (!runtimeStateIsStableBeforeRestore) {
         diagnostics->fail("runtime state", "The current plug-in chain is loading or partially restored.",
                           "Wait for the load to finish or load a complete slot before restoring the backup.");

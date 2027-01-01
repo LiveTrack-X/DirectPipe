@@ -34,8 +34,6 @@
 
 namespace directpipe {
 namespace {
-constexpr int kUnknownChannelLayoutValidationLimit = 256;
-
 juce::Array<juce::var> bigIntToIndexArray(const juce::BigInteger& mask)
 {
     juce::Array<juce::var> out;
@@ -155,11 +153,7 @@ juce::File getLegacyNumericSlotFile(int slotIndex)
 
 bool slotFileFamilyExists(int slotIndex)
 {
-    auto file = PresetManager::getSlotFile(slotIndex);
-    if (fileFamilyExists(file)) return true;
-
-    auto legacyFile = getLegacyNumericSlotFile(slotIndex);
-    return legacyFile != juce::File() && fileFamilyExists(legacyFile);
+    return fileFamilyExists(PresetManager::getSlotFile(slotIndex, PresetManager::BackupPolicy::readOnly));
 }
 
 void deleteSlotBackupFiles(int slotIndex)
@@ -301,6 +295,12 @@ void PresetManager::setActiveSlot(int slotIndex)
 
 bool PresetManager::savePreset(const juce::File& file)
 {
+    if (startupProtected_) {
+        const auto config = getAutoSaveFile().getParentDirectory();
+        if (file.getParentDirectory() == config || file.isAChildOf(config.getChildFile("Slots"))
+            || file.isAChildOf(config.getChildFile("Recovery Copies")))
+            return false;
+    }
     auto json = exportToJSON(file == getAutoSaveFile());
     if (json.isEmpty()) return false;
 
@@ -476,6 +476,16 @@ juce::String PresetManager::exportToJSON(bool includeLocalState)
     return juce::JSON::toString(juce::var(root.release()), true);
 }
 
+bool PresetManager::hasValidSafetyFlags(const juce::DynamicObject& root)
+{
+    for (const auto* key : { "inputMuted", "outputMuted", "muted", "ipcEnabled", "outputNone" })
+        if (root.hasProperty(key) && !root.getProperty(key).isBool())
+            return false;
+    const auto& outputs = root.getProperty("outputs");
+    return !root.hasProperty("outputs") || (outputs.isObject()
+        && (!outputs.hasProperty("monitorEnabled") || outputs["monitorEnabled"].isBool()));
+}
+
 bool PresetManager::isStructurallyValidPresetRoot(juce::DynamicObject* root)
 {
     if (!root)
@@ -484,6 +494,11 @@ bool PresetManager::isStructurallyValidPresetRoot(juce::DynamicObject* root)
     const int version = static_cast<int>(root->getProperty("version"));
     if (version < 1)
         return false;
+
+    if (!hasValidSafetyFlags(*root)) {
+        juce::Logger::writeToLog("[PRESET] Invalid mute or routing flag");
+        return false;
+    }
 
     if (root->hasProperty("monoInputEnabled")
         && !root->getProperty("monoInputEnabled").isBool()) {
@@ -536,19 +551,22 @@ bool PresetManager::isChainJSONStructurallyValid(const juce::String& json)
 }
 
 juce::String PresetManager::loadPresetJSONWithBackupFallback(
-    const juce::File& file, bool requirePluginChain, BackupPolicy policy)
+    const juce::File& file, bool requirePluginChain, BackupPolicy policy, juce::File* source)
 {
+    if (source) *source = juce::File{};
     const auto isValid = [requirePluginChain](const juce::String& content) {
         return requirePluginChain
             ? isChainJSONStructurallyValid(content)
             : isPresetJSONStructurallyValid(content);
     };
 
-    const auto tryLoad = [&isValid](const juce::File& candidate) {
+    const auto tryLoad = [&isValid, source](const juce::File& candidate) {
         if (!candidate.existsAsFile())
             return juce::String{};
         const auto content = candidate.loadFileAsString();
-        return isValid(content) ? content : juce::String{};
+        if (!isValid(content)) return juce::String{};
+        if (source) *source = candidate;
+        return content;
     };
 
     if (auto content = tryLoad(file); content.isNotEmpty())
@@ -1473,8 +1491,8 @@ std::vector<VSTChain::PluginLoadRequest> PresetManager::buildLoadRequests(
 
 std::vector<PresetManager::TargetPlugin> PresetManager::parseSlotFile(int slotIndex)
 {
-    auto file = getSlotFile(slotIndex);
-    auto json = loadPresetJSONWithBackupFallback(file, true);
+    auto file = getSlotFile(slotIndex, BackupPolicy::readOnly);
+    auto json = loadPresetJSONWithBackupFallback(file, true, BackupPolicy::readOnly);
     if (json.isEmpty()) return {};
     auto parsed = juce::JSON::parse(json);
     if (!parsed.isObject()) return {};
@@ -1710,10 +1728,11 @@ bool PresetManager::importChainFromJSON(const juce::String& json, VSTChain::Reco
 
 // Quick Preset Slots
 
-juce::File PresetManager::getSlotFile(int slotIndex)
+juce::File PresetManager::getSlotFile(int slotIndex, BackupPolicy policy)
 {
+    if (slotIndex < 0 || slotIndex >= kNumSlots) return {};
     auto dir = ControlMappingStore::getConfigDirectory().getChildFile("Slots");
-    dir.createDirectory();
+    if (policy == BackupPolicy::repairPrimary) dir.createDirectory();
 
     // Auto slot (index 5) uses a special filename
     if (slotIndex == 5) {
@@ -1728,7 +1747,9 @@ juce::File PresetManager::getSlotFile(int slotIndex)
     // just the legacy primary would make an occupied slot impossible to load
     // or include in a full backup.
     if (!fileFamilyExists(newFile)) {
-        auto oldFile = dir.getChildFile("slot_" + juce::String(static_cast<int>(slotLabel(slotIndex))) + ".dppreset");
+        const auto oldFile = getLegacyNumericSlotFile(slotIndex);
+        if (policy == BackupPolicy::readOnly)
+            return oldFile != juce::File{} && fileFamilyExists(oldFile) ? oldFile : newFile;
         auto legacyJson = loadPresetJSONWithBackupFallback(oldFile, true);
         if (legacyJson.isNotEmpty()) {
             if (atomicWriteFile(newFile, legacyJson)) {
@@ -1748,6 +1769,7 @@ juce::File PresetManager::getSlotFile(int slotIndex)
 
 bool PresetManager::saveSlot(int slotIndex)
 {
+    if (startupProtected_) return false;
     if (slotIndex < 0 || slotIndex >= kNumSlots) return false;
 
     // Saving an empty live graph is not a request to erase a user's slot
@@ -1818,8 +1840,8 @@ bool PresetManager::loadSlot(int slotIndex, VSTChain::RecoveryPlan* recovery,
     if (slotIndex < 0 || slotIndex >= kNumSlots) return false;
     juce::Logger::writeToLog("[PRESET] Loading slot " + juce::String::charToString(slotLabel(slotIndex)));
 
-    auto file = getSlotFile(slotIndex);
-    auto json = loadPresetJSONWithBackupFallback(file, true);
+    const auto policy = startupProtected_ || recovery ? BackupPolicy::readOnly : BackupPolicy::repairPrimary;
+    auto json = loadPresetJSONWithBackupFallback(getSlotFile(slotIndex, policy), true, policy);
     if (json.isEmpty()) return false;
 
     bool ok = importChainFromJSON(json, recovery);
@@ -1859,8 +1881,8 @@ void PresetManager::loadSlotAsync(int slotIndex, std::function<void(bool)> onCom
     Log::audit("PRESET", "loadSlotAsync called: slot=" + juce::String(slotIndex)
         + " activeSlot=" + juce::String(activeSlot_));
 
-    auto file = getSlotFile(slotIndex);
-    auto json = loadPresetJSONWithBackupFallback(file, true);
+    const auto policy = startupProtected_ ? BackupPolicy::readOnly : BackupPolicy::repairPrimary;
+    auto json = loadPresetJSONWithBackupFallback(getSlotFile(slotIndex, policy), true, policy);
     if (json.isEmpty()) {
         if (onComplete) onComplete(false);
         return;
@@ -2027,6 +2049,7 @@ void PresetManager::loadSlotAsync(int slotIndex, std::function<void(bool)> onCom
 
 bool PresetManager::copySlot(int fromSlot, int toSlot)
 {
+    if (startupProtected_) return false;
     if (fromSlot < 0 || fromSlot >= kNumSlots) return false;
     if (toSlot < 0 || toSlot >= kNumSlots) return false;
     if (fromSlot == toSlot) return false;
@@ -2074,6 +2097,7 @@ bool PresetManager::copySlot(int fromSlot, int toSlot)
 
 bool PresetManager::deleteSlot(int slotIndex)
 {
+    if (startupProtected_) return false;
     if (slotIndex < 0 || slotIndex >= kNumSlots) return false;
     if (!slotFileFamilyExists(slotIndex)) return false;
 
@@ -2126,10 +2150,8 @@ void PresetManager::triggerPreload(std::function<void()> onComplete)
         chain.getFormatManager(),
         chain.getKnownPlugins(),
         [](int slotIndex) -> juce::String {
-            auto file = getSlotFile(slotIndex);
-            if (file.existsAsFile())
-                return file.loadFileAsString();
-            return {};
+            return loadPresetJSONWithBackupFallback(getSlotFile(slotIndex, BackupPolicy::readOnly),
+                                                    true, BackupPolicy::readOnly);
         },
         std::move(onComplete));
 }
@@ -2164,6 +2186,7 @@ juce::String PresetManager::getSlotName(int slotIndex) const
 
 bool PresetManager::setSlotName(int slotIndex, const juce::String& name)
 {
+    if (startupProtected_) return false;
     if (slotIndex < 0 || slotIndex >= kNumSlots) return false;
     if (slotIndex == 5) return false;  // Auto slot (index 5) name is fixed - not renameable
     const auto trimmedName = name.trim();
@@ -2214,7 +2237,7 @@ void PresetManager::loadSlotNames()
         name = {};
 
     for (int i = 0; i < kNumSlots; ++i) {
-        auto file = getSlotFile(i);
+        auto file = getSlotFile(i, BackupPolicy::readOnly);
         if (!fileFamilyExists(file))
             continue;
         auto json = loadPresetJSONWithBackupFallback(file, true, BackupPolicy::readOnly);
@@ -2231,6 +2254,7 @@ void PresetManager::loadSlotNames()
 
 bool PresetManager::exportSlot(int slotIndex)
 {
+    if (startupProtected_) return false;
     if (slotIndex < 0 || slotIndex >= kNumSlots) return false;
 
     // If this is the active slot, save current state first
@@ -2312,6 +2336,7 @@ void PresetManager::importSlot(int slotIndex, std::function<void(bool)> onComple
 
 bool PresetManager::importSlotFromFile(int slotIndex, const juce::File& srcFile)
 {
+    if (startupProtected_) return false;
     if (slotIndex < 0 || slotIndex >= kNumSlots || !srcFile.existsAsFile())
         return false;
 
@@ -2350,7 +2375,7 @@ bool PresetManager::importSlotFromFile(int slotIndex, const juce::File& srcFile)
 void PresetManager::importSlotFromFileAsync(
     int slotIndex, const juce::File& srcFile, std::function<void(bool)> onComplete)
 {
-    if (slotIndex < 0 || slotIndex >= kNumSlots
+    if (startupProtected_ || slotIndex < 0 || slotIndex >= kNumSlots
         || activeSlot_ != slotIndex || !srcFile.existsAsFile()) {
         if (onComplete)
             onComplete(false);
@@ -2370,7 +2395,7 @@ void PresetManager::importSlotFromFileAsync(
 void PresetManager::copySlotToActiveAsync(
     int fromSlot, int toSlot, std::function<void(bool)> onComplete)
 {
-    if (fromSlot < 0 || fromSlot >= kNumSlots
+    if (startupProtected_ || fromSlot < 0 || fromSlot >= kNumSlots
         || toSlot < 0 || toSlot >= kNumSlots
         || fromSlot == toSlot || activeSlot_ != toSlot) {
         if (onComplete)

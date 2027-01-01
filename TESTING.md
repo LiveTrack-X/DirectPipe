@@ -1,6 +1,6 @@
 # DirectPipe 테스트 가이드
 
-> [4.5.6 로컬 검증 / Local checks](docs/RELEASE_4_5_6.md) · [4.5.5 공개판 / Published](docs/RELEASE_4_5_5.md) · [4.5.4 검증 / Release checks](docs/RELEASE_4_5_4.md) · [4.5.2 공개판 검증 / Published release](docs/RELEASE_4_5_2.md) · [4.4.0 다중 Receiver 검증 / Earlier Receiver checks](docs/MULTI_RECEIVER_4_4_0.md)
+> [4.5.7 로컬 검증 / Local checks](docs/RELEASE_4_5_7.md) · [4.5.6 공개판 / Published](docs/RELEASE_4_5_6.md) · [4.5.5 공개판 / Published](docs/RELEASE_4_5_5.md) · [4.5.4 검증 / Release checks](docs/RELEASE_4_5_4.md) · [4.5.2 공개판 검증 / Published release](docs/RELEASE_4_5_2.md) · [4.4.0 다중 Receiver 검증 / Earlier Receiver checks](docs/MULTI_RECEIVER_4_4_0.md)
 >
 > 자동 검사 결과와 실제 OBS·DAW, 오디오 장치, 청취 및 대화형 UAC 검증은 따로 기록합니다. / Record OBS and DAW sessions, physical device checks, listening and interactive UAC separately from automated results.
 
@@ -105,9 +105,19 @@ Unchecked manual items remain unverified. A source review, software fixture pass
 or release authorization does not mark device, listening, OBS frontend, UAC,
 long-run or signing/notarization checks complete. Exact-source platform CI,
 final-file identity/checksums and exact-hash scan evidence are separate release
-gates; keep the release as draft until they pass. See [current evidence](docs/RELEASE_4_5_4.md).
+gates; keep the release as draft until they pass. See [current evidence](docs/RELEASE_4_5_7.md).
 
 ---
+
+## 4.5.7 regression checks / 회귀 검증
+
+Use disposable portable profiles. Keep the original DirectPipe instance, live
+audio paths and system shortcuts separate. Record the binary identity and OS.
+
+- Check the Windows sample-format predicate for plain IEEE float, extensible float and integer PCM. With the same USB device and a muted route, compare channel 1 and a full input pair against a simultaneous reference. Record levels, channel mask and sample rate.
+- Check a clean first run, a valid fallback and a missing or invalid setup. A healthy launch must not show Recovery. For a protected launch, preview a slot and quit. Compare the original settings, last working setup, slot A and both slot backups byte for byte. Block copying and check that saving stays paused. Retry a full restore, then restart and verify input and output mute, monitor and IPC off, no active slot and no repeated prompt.
+- Run `GlobalHotkeyTest.*` and `ControlMappingTest.*`. In an isolated Windows controls window, use **+ Add Shortcut** for a combination and a single key. Check the latter needs **Use key**. Change a key with **Set**, cancel with Esc, try a duplicate and a locked file, then restart and trigger both actions. Check that edits never toggle a live action. Check **Audio Only** shows read-only rows and a restore refreshes the list.
+- The cross-thread benchmark records 5,000 ordered, complete blocks. A full ring retries the same block and includes the wait. A missing or partial read fails before computing latency. Keep the existing local and CI thresholds.
 
 ## 4.5.6 regression checks / 회귀 검증
 

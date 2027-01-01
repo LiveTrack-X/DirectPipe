@@ -24,6 +24,16 @@
 #include "HotkeyHandler.h"
 #include "Log.h"
 #include <algorithm>
+#if JUCE_WINDOWS
+#include <commctrl.h>
+#if defined(_MSC_VER)
+#pragma comment(lib, "comctl32.lib")
+#endif
+#elif JUCE_MAC
+#include <CoreGraphics/CoreGraphics.h>
+#include <ApplicationServices/ApplicationServices.h>
+#include <CoreFoundation/CoreFoundation.h>
+#endif
 
 namespace directpipe {
 
@@ -42,198 +52,75 @@ HotkeyHandler::~HotkeyHandler()
 // Windows Implementation
 // ═══════════════════════════════════════════════════════════════
 
-static HotkeyHandler* s_hotkeyInstance = nullptr;
-
 LRESULT CALLBACK HotkeyHandler::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
-    if (msg == WM_HOTKEY && s_hotkeyInstance) {
-        s_hotkeyInstance->processHotkeyMessage(static_cast<int>(wParam));
+    if (msg == WM_NCCREATE) {
+        const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lParam);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(create->lpCreateParams));
+    }
+    if (msg == WM_HOTKEY) {
+        auto* handler = reinterpret_cast<HotkeyHandler*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        if (handler) handler->processHotkeyMessage(static_cast<int>(wParam));
         return 0;
     }
-    return DefWindowProcA(hwnd, msg, wParam, lParam);
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
 void HotkeyHandler::initialize()
 {
     if (initialized_) return;
-
-    s_hotkeyInstance = this;
-
-    // Create a hidden message-only window
-    WNDCLASSA wc = {};
+    WNDCLASSW wc{};
     wc.lpfnWndProc = wndProc;
-    wc.hInstance = GetModuleHandle(nullptr);
-    wc.lpszClassName = "DirectPipeHotkeyWnd";
-    RegisterClassA(&wc);
-
-    messageWindow_ = CreateWindowExA(
-        0, "DirectPipeHotkeyWnd", "", 0,
-        0, 0, 0, 0,
-        HWND_MESSAGE,  // Message-only window
-        nullptr, wc.hInstance, nullptr);
-
-    initialized_ = (messageWindow_ != nullptr);
-
-    // Start polling for messages
-    if (initialized_) {
-        startTimer(16);  // ~60Hz
-    }
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.lpszClassName = L"DirectPipeHotkeyWnd";
+    if (RegisterClassW(&wc) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS)
+        messageWindow_ = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0,
+                                         HWND_MESSAGE, nullptr, wc.hInstance, this);
+    initialized_ = messageWindow_ != nullptr;
+    if (!initialized_ && onError)
+        onError("Windows could not start global shortcuts. Restart DirectPipe to try again.");
 }
 
 void HotkeyHandler::shutdown()
 {
-    stopTimer();
+    stopRecording();
     unregisterAll();
-
     if (messageWindow_) {
         DestroyWindow(messageWindow_);
         messageWindow_ = nullptr;
+        UnregisterClassW(L"DirectPipeHotkeyWnd", GetModuleHandleW(nullptr));
     }
-
-    UnregisterClassA("DirectPipeHotkeyWnd", GetModuleHandle(nullptr));
-    s_hotkeyInstance = nullptr;
     initialized_ = false;
 }
 
-bool HotkeyHandler::registerHotkey(uint32_t modifiers, uint32_t virtualKey,
-                                    const ActionEvent& action, const std::string& displayName)
+// Only the focused DirectPipe window participates, and only during Add/Set.
+// Use the key-down event and its queued modifier state, including very short
+// presses and numeric keypad keys that can be lost in text translation.
+LRESULT CALLBACK HotkeyHandler::captureProc(HWND hwnd, UINT message, WPARAM key, LPARAM flags,
+                                           UINT_PTR, DWORD_PTR context)
 {
-    if (!initialized_) return false;
-
-    int id = nextId_++;
-    UINT winMods = 0;
-    if (modifiers & HK_ALT)   winMods |= MOD_ALT;
-    if (modifiers & HK_CTRL)  winMods |= MOD_CONTROL;
-    if (modifiers & HK_SHIFT) winMods |= MOD_SHIFT;
-    if (modifiers & HK_WIN)   winMods |= MOD_WIN;
-    winMods |= MOD_NOREPEAT;
-
-    BOOL result = RegisterHotKey(messageWindow_, id, winMods, virtualKey);
-    if (!result) {
-        auto keyComboString = juce::String(displayName.c_str());
-        juce::Logger::writeToLog("[HOTKEY] Registration failed: key="
-            + keyComboString + ", error=" + juce::String(static_cast<int>(GetLastError())));
-        return false;
-    }
-
-    HotkeyBinding binding;
-    binding.id = id;
-    binding.modifiers = modifiers;
-    binding.virtualKey = virtualKey;
-    binding.action = action;
-    binding.displayName = displayName;
-    binding.registered = true;
-    bindings_.push_back(binding);
-    juce::Logger::writeToLog("[HOTKEY] Registered: " + juce::String(displayName.c_str()));
-
-    return true;
-}
-
-void HotkeyHandler::unregisterHotkey(int id)
-{
-    if (messageWindow_) {
-        UnregisterHotKey(messageWindow_, id);
-    }
-    bindings_.erase(
-        std::remove_if(bindings_.begin(), bindings_.end(),
-                       [id](const HotkeyBinding& b) { return b.id == id; }),
-        bindings_.end());
-}
-
-bool HotkeyHandler::updateHotkey(int id, uint32_t newModifiers, uint32_t newVirtualKey, const std::string& newDisplayName)
-{
-    auto it = std::find_if(bindings_.begin(), bindings_.end(),
-                           [id](const HotkeyBinding& b) { return b.id == id; });
-    if (it == bindings_.end()) return false;
-
-    // Unregister old key
-    if (messageWindow_)
-        UnregisterHotKey(messageWindow_, id);
-
-    // Register new key with same ID
-    UINT winMods = 0;
-    if (newModifiers & HK_ALT)   winMods |= MOD_ALT;
-    if (newModifiers & HK_CTRL)  winMods |= MOD_CONTROL;
-    if (newModifiers & HK_SHIFT) winMods |= MOD_SHIFT;
-    if (newModifiers & HK_WIN)   winMods |= MOD_WIN;
-    winMods |= MOD_NOREPEAT;
-
-    BOOL result = RegisterHotKey(messageWindow_, id, winMods, newVirtualKey);
-    if (!result) {
-        juce::Logger::writeToLog("[HOTKEY] Failed to re-register: " + juce::String(newDisplayName.c_str()));
-        bindings_.erase(it);
-        return false;
-    }
-
-    it->modifiers = newModifiers;
-    it->virtualKey = newVirtualKey;
-    it->displayName = newDisplayName;
-    it->registered = true;
-    return true;
-}
-
-void HotkeyHandler::unregisterAll()
-{
-    for (auto& binding : bindings_) {
-        if (binding.registered && messageWindow_) {
-            UnregisterHotKey(messageWindow_, binding.id);
-        }
-    }
-    bindings_.clear();
-}
-
-void HotkeyHandler::timerCallback()
-{
-    if (!messageWindow_) return;
-
-    // Recording mode: poll keyboard for key combo capture
-    if (recording_ && recordCallback_) {
-        // Check modifier state
+    auto& handler = *reinterpret_cast<HotkeyHandler*>(context);
+    if (message == WM_NCDESTROY || message == WM_KILLFOCUS) {
+        handler.stopRecording();
+    } else if (message == WM_KEYDOWN || message == WM_SYSKEYDOWN) {
+        if ((flags & (1LL << 30)) != 0) return 0; // Held key, including the UI activation key.
         uint32_t mods = 0;
-        if (GetAsyncKeyState(VK_CONTROL) & 0x8000) mods |= HK_CTRL;
-        if (GetAsyncKeyState(VK_MENU)    & 0x8000) mods |= HK_ALT;
-        if (GetAsyncKeyState(VK_SHIFT)   & 0x8000) mods |= HK_SHIFT;
-        if ((GetAsyncKeyState(VK_LWIN) | GetAsyncKeyState(VK_RWIN)) & 0x8000) mods |= HK_WIN;
-
-        // Scan for a non-modifier key press
-        for (uint32_t vk = 0x08; vk <= 0xFE; ++vk) {
-            // Skip modifier keys themselves
-            if (vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL) continue;
-            if (vk == VK_MENU    || vk == VK_LMENU    || vk == VK_RMENU)    continue;
-            if (vk == VK_SHIFT   || vk == VK_LSHIFT   || vk == VK_RSHIFT)   continue;
-            if (vk == VK_LWIN    || vk == VK_RWIN)    continue;
-
-            // Detect key-down (high bit = currently pressed)
-            if (GetAsyncKeyState(static_cast<int>(vk)) & 0x8000) {
-                // Require at least one modifier (prevent plain key capture like just 'A')
-                if (mods == 0) continue;
-
-                auto name = keyToString(mods, vk);
-                auto cb = std::move(recordCallback_);
-                recording_ = false;
-                recordCallback_ = nullptr;
-                cb(mods, vk, name);
-                return;
-            }
-        }
-        return;  // Still recording, skip WM_HOTKEY processing
+        if (GetKeyState(VK_CONTROL) < 0) mods |= HK_CTRL;
+        if (GetKeyState(VK_MENU) < 0) mods |= HK_ALT;
+        if (GetKeyState(VK_SHIFT) < 0) mods |= HK_SHIFT;
+        if (GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0) mods |= HK_WIN;
+        if (handler.acceptKey(mods, static_cast<uint32_t>(key))) return 0;
     }
-
-    MSG msg;
-    while (PeekMessage(&msg, messageWindow_, 0, 0, PM_REMOVE)) {
-        TranslateMessage(&msg);
-        DispatchMessage(&msg);
-    }
+    return DefSubclassProc(hwnd, message, key, flags);
 }
+
+// JUCE's message loop dispatches WM_HOTKEY directly to the message-only window.
+void HotkeyHandler::timerCallback() {}
 
 #elif defined(__APPLE__)
 // ═══════════════════════════════════════════════════════════════
 // macOS Implementation (CGEventTap)
 // ═══════════════════════════════════════════════════════════════
-
-#include <CoreGraphics/CoreGraphics.h>
-#include <ApplicationServices/ApplicationServices.h>
-#include <CoreFoundation/CoreFoundation.h>
 
 // ─── CGKeyCode → Windows-style VK code mapping ──────────────────
 
@@ -248,6 +135,14 @@ static uint32_t cgKeyToVK(int64_t cgKey)
         {0x10,'Y'},{0x06,'Z'},
     };
     for (const auto& m : letters) if (m.cg == cgKey) return m.vk;
+
+    // Preserve the distinction between the top row and numeric keypad.
+    static const struct { int64_t cg; uint32_t vk; } keypad[] = {
+        {0x52,0x60},{0x53,0x61},{0x54,0x62},{0x55,0x63},{0x56,0x64},
+        {0x57,0x65},{0x58,0x66},{0x59,0x67},{0x5B,0x68},{0x5C,0x69},
+        {0x43,0x6A},{0x45,0x6B},{0x4E,0x6D},{0x41,0x6E},{0x4B,0x6F},
+    };
+    for (const auto& m : keypad) if (m.cg == cgKey) return m.vk;
 
     // Numbers
     static const struct { int64_t cg; uint32_t vk; } nums[] = {
@@ -310,7 +205,8 @@ static CGEventRef macEventTapCallback(
 
     if (vk == 0) return event;  // Unknown key
 
-    if (handler->macHandleKeyDown(mods, vk))
+    const bool repeat = CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat) != 0;
+    if (handler->macHandleKeyDown(mods, vk, repeat))
         return nullptr;  // Consumed — don't pass to other apps
 
     return event;  // Pass through
@@ -318,25 +214,14 @@ static CGEventRef macEventTapCallback(
 
 // ─── macHandleKeyDown (called by event tap callback) ────────────
 
-bool HotkeyHandler::macHandleKeyDown(uint32_t mods, uint32_t vk)
+bool HotkeyHandler::macHandleKeyDown(uint32_t mods, uint32_t vk, bool repeat)
 {
-    // Recording mode: capture key combo
-    if (recording_ && recordCallback_) {
-        if (mods != 0 && vk != 0) {
-            auto name = keyToString(mods, vk);
-            auto cb = std::move(recordCallback_);
-            recording_ = false;
-            recordCallback_ = nullptr;
-            cb(mods, vk, name);
-            return true;
-        }
-        return false;
-    }
+    if (recording_ && !repeat) return acceptKey(mods, vk);
 
     // Match against registered bindings
     for (const auto& binding : bindings_) {
-        if (binding.modifiers == mods && binding.virtualKey == vk) {
-            processHotkeyMessage(binding.id);
+        if (binding.registered && binding.modifiers == mods && binding.virtualKey == vk) {
+            if (!repeat) processHotkeyMessage(binding.nativeId);
             return true;
         }
     }
@@ -391,6 +276,11 @@ void HotkeyHandler::initialize()
     // Add to main run loop (= JUCE message thread on macOS)
     CFRunLoopSourceRef src = CFMachPortCreateRunLoopSource(
         kCFAllocatorDefault, tap, 0);
+    if (!src) {
+        CFRelease(tap);
+        if (onError) onError("Could not start global shortcuts. Restart DirectPipe to try again.");
+        return;
+    }
     CFRunLoopAddSource(CFRunLoopGetMain(), src, kCFRunLoopCommonModes);
     CGEventTapEnable(tap, true);
 
@@ -407,6 +297,7 @@ void HotkeyHandler::initialize()
 void HotkeyHandler::shutdown()
 {
     stopTimer();
+    stopRecording();
     unregisterAll();
 
     if (eventTap_) {
@@ -427,46 +318,7 @@ void HotkeyHandler::shutdown()
     initialized_ = false;
 }
 
-bool HotkeyHandler::registerHotkey(uint32_t modifiers, uint32_t virtualKey,
-                                    const ActionEvent& action, const std::string& displayName)
-{
-    // macOS: store binding; matching is done in event tap callback
-    HotkeyBinding binding;
-    binding.id = nextId_++;
-    binding.modifiers = modifiers;
-    binding.virtualKey = virtualKey;
-    binding.action = action;
-    binding.displayName = displayName;
-    binding.registered = (eventTap_ != nullptr);
-    bindings_.push_back(binding);
 
-    if (eventTap_)
-        juce::Logger::writeToLog("[HOTKEY] Registered: " + juce::String(displayName.c_str()));
-
-    return true;
-}
-
-void HotkeyHandler::unregisterHotkey(int id)
-{
-    bindings_.erase(
-        std::remove_if(bindings_.begin(), bindings_.end(),
-                       [id](const HotkeyBinding& b) { return b.id == id; }),
-        bindings_.end());
-}
-
-bool HotkeyHandler::updateHotkey(int id, uint32_t newModifiers, uint32_t newVirtualKey,
-                                  const std::string& newDisplayName)
-{
-    auto it = std::find_if(bindings_.begin(), bindings_.end(),
-                           [id](const HotkeyBinding& b) { return b.id == id; });
-    if (it == bindings_.end()) return false;
-    it->modifiers = newModifiers;
-    it->virtualKey = newVirtualKey;
-    it->displayName = newDisplayName;
-    return true;
-}
-
-void HotkeyHandler::unregisterAll() { bindings_.clear(); }
 
 void HotkeyHandler::timerCallback()
 {
@@ -492,42 +344,7 @@ void HotkeyHandler::initialize()
     juce::Logger::writeToLog("[HOTKEY] Global hotkeys not supported on Linux — use MIDI, WebSocket, or HTTP instead");
 #endif
 }
-void HotkeyHandler::shutdown() { initialized_ = false; bindings_.clear(); }
-
-bool HotkeyHandler::registerHotkey(uint32_t modifiers, uint32_t virtualKey,
-                                    const ActionEvent& action, const std::string& displayName)
-{
-    HotkeyBinding binding;
-    binding.id = nextId_++;
-    binding.modifiers = modifiers;
-    binding.virtualKey = virtualKey;
-    binding.action = action;
-    binding.displayName = displayName;
-    binding.registered = false;
-    bindings_.push_back(binding);
-    return true;
-}
-
-void HotkeyHandler::unregisterHotkey(int id)
-{
-    bindings_.erase(
-        std::remove_if(bindings_.begin(), bindings_.end(),
-                       [id](const HotkeyBinding& b) { return b.id == id; }),
-        bindings_.end());
-}
-
-bool HotkeyHandler::updateHotkey(int id, uint32_t newModifiers, uint32_t newVirtualKey, const std::string& newDisplayName)
-{
-    auto it = std::find_if(bindings_.begin(), bindings_.end(),
-                           [id](const HotkeyBinding& b) { return b.id == id; });
-    if (it == bindings_.end()) return false;
-    it->modifiers = newModifiers;
-    it->virtualKey = newVirtualKey;
-    it->displayName = newDisplayName;
-    return true;
-}
-
-void HotkeyHandler::unregisterAll() { bindings_.clear(); }
+void HotkeyHandler::shutdown() { stopRecording(); unregisterAll(); initialized_ = false; }
 void HotkeyHandler::timerCallback() {}
 
 #endif
@@ -536,13 +353,166 @@ void HotkeyHandler::timerCallback() {}
 // Common Implementation
 // ═══════════════════════════════════════════════════════════════
 
-void HotkeyHandler::processHotkeyMessage(int hotkeyId)
+namespace {
+bool validMainKey(uint32_t vk)
+{
+    // Exclude mouse buttons, modifiers, IME processing and injected Unicode
+    // placeholders. A modifier can be used with any supported main key.
+    return vk >= 0x08 && vk <= 0xfe && !(vk >= 0x10 && vk <= 0x12)
+        && vk != 0x5b && vk != 0x5c && !(vk >= 0xa0 && vk <= 0xa5)
+        && vk != 0xe5 && vk != 0xe7;
+}
+} // namespace
+
+bool HotkeyHandler::isAvailable() const
+{
+#if JUCE_WINDOWS
+    return initialized_ && messageWindow_ != nullptr;
+#elif JUCE_MAC
+    return initialized_ && eventTap_ != nullptr;
+#else
+    return false;
+#endif
+}
+
+bool HotkeyHandler::fail(const juce::String& reason)
+{
+    lastError_ = reason;
+    juce::Logger::writeToLog("[HOTKEY] " + reason);
+    return false;
+}
+
+bool HotkeyHandler::activate(HotkeyBinding& candidate)
+{
+    lastError_.clear();
+    if (!isAvailable()) return fail("Global shortcuts are unavailable in this window.");
+    if (!validMainKey(candidate.virtualKey) || (candidate.modifiers & ~0x0fu) != 0)
+        return fail("Choose a regular key, with or without modifiers.");
+    const auto name = juce::String::fromUTF8(candidate.displayName.c_str());
+    for (const auto& binding : bindings_)
+        if (binding.id != candidate.id && binding.registered
+            && binding.modifiers == candidate.modifiers && binding.virtualKey == candidate.virtualKey)
+            return fail(name + " is already assigned in DirectPipe. Choose another key.");
+#if JUCE_WINDOWS
+    if (candidate.virtualKey == VK_F12)
+        return fail("Windows reserves F12. Choose another key.");
+    // Register under a free ID so the old shortcut stays live through both
+    // OS registration and the atomic configuration write. IDs are per HWND.
+    for (int attempt = 0; attempt < 0xbfff; ++attempt) {
+        const int next = nextNativeId_;
+        nextNativeId_ = next == 0xbfff ? 1 : next + 1;
+        if (std::none_of(bindings_.begin(), bindings_.end(), [next](const HotkeyBinding& item) {
+                return item.registered && item.nativeId == next;
+            })) {
+            candidate.nativeId = next;
+            break;
+        }
+    }
+    if (candidate.nativeId == 0) return fail("No free shortcut IDs. Remove an unused shortcut.");
+    if (!RegisterHotKey(messageWindow_, candidate.nativeId,
+                        candidate.modifiers | MOD_NOREPEAT, candidate.virtualKey)) {
+        const auto code = GetLastError();
+        if (code == ERROR_HOTKEY_ALREADY_REGISTERED)
+            return fail(name + " is in use by another app or Windows. Choose another key.");
+        return fail("Windows could not register " + name + " (error " + juce::String(static_cast<int>(code)) + ").");
+    }
+#else
+    candidate.nativeId = candidate.id;
+#endif
+    candidate.registered = true;
+    return true;
+}
+
+void HotkeyHandler::release(const HotkeyBinding& binding)
+{
+#if JUCE_WINDOWS
+    if (binding.registered && messageWindow_)
+        UnregisterHotKey(messageWindow_, binding.nativeId);
+#else
+    juce::ignoreUnused(binding);
+#endif
+}
+
+bool HotkeyHandler::persistEdit(const Persist& persist)
+{
+    lastError_.clear();
+    return !persist || persist() || fail("Could not save shortcuts. Check folder access and disk space.");
+}
+
+bool HotkeyHandler::registerHotkey(uint32_t modifiers, uint32_t virtualKey,
+                                    const ActionEvent& action, const std::string& displayName, Persist persist)
+{
+    HotkeyBinding candidate{nextId_++, 0, modifiers, virtualKey, action, displayName, false};
+    if (!activate(candidate)) return false;
+    bindings_.push_back(candidate);
+    if (!persistEdit(persist)) {
+        bindings_.pop_back();
+        release(candidate);
+        return false;
+    }
+    juce::Logger::writeToLog("[HOTKEY] Registered: " + juce::String::fromUTF8(displayName.c_str()));
+    return true;
+}
+
+bool HotkeyHandler::updateHotkey(int id, uint32_t modifiers, uint32_t key,
+                                  const std::string& displayName, Persist persist)
+{
+    auto it = std::find_if(bindings_.begin(), bindings_.end(),
+                           [id](const HotkeyBinding& item) { return item.id == id; });
+    if (it == bindings_.end()) return fail("The shortcut list changed. Select a row again.");
+    if (it->registered && it->modifiers == modifiers && it->virtualKey == key) {
+        lastError_.clear();
+        return true;
+    }
+    HotkeyBinding candidate{id, 0, modifiers, key, it->action, displayName, false};
+    if (!activate(candidate)) return false;
+    const auto previous = *it;
+    *it = candidate;
+    if (!persistEdit(persist)) {
+        *it = previous;
+        release(candidate);
+        return false;
+    }
+    release(previous);
+    return true;
+}
+
+bool HotkeyHandler::unregisterHotkey(int id, Persist persist)
+{
+    auto it = std::find_if(bindings_.begin(), bindings_.end(),
+                           [id](const HotkeyBinding& item) { return item.id == id; });
+    if (it == bindings_.end()) return fail("The shortcut list changed. Select a row again.");
+    const auto previous = *it;
+    const auto pos = bindings_.erase(it);
+    if (!persistEdit(persist)) {
+        bindings_.insert(pos, previous);
+        return false;
+    }
+    release(previous);
+    return true;
+}
+
+void HotkeyHandler::unregisterAll()
+{
+    stopRecording();
+    for (const auto& binding : bindings_) release(binding);
+    bindings_.clear();
+}
+
+void HotkeyHandler::processHotkeyMessage(int nativeId)
 {
     for (const auto& binding : bindings_) {
-        if (binding.id == hotkeyId) {
-            juce::Logger::writeToLog("[HOTKEY] Triggered: " + juce::String(binding.displayName.c_str()));
-            dispatcher_.dispatch(binding.action);
-            break;
+        if (binding.registered && binding.nativeId == nativeId) {
+            // A chord we already own arrives as WM_HOTKEY instead of a local
+            // key-down. Never toggle a live mute, recording or preset by editing.
+            if (recording_) {
+                acceptKey(binding.modifiers, binding.virtualKey);
+                return;
+            }
+            const auto action = binding.action;
+            juce::Logger::writeToLog("[HOTKEY] Triggered: " + juce::String::fromUTF8(binding.displayName.c_str()));
+            dispatcher_.dispatch(action);
+            return;
         }
     }
 }
@@ -550,9 +520,17 @@ void HotkeyHandler::processHotkeyMessage(int hotkeyId)
 void HotkeyHandler::loadFromMappings(const std::vector<HotkeyMapping>& mappings)
 {
     unregisterAll();
+    int inactive = 0;
     for (const auto& m : mappings) {
-        registerHotkey(m.modifiers, m.virtualKey, m.action, m.displayName);
+        const auto name = m.displayName.empty() ? keyToString(m.modifiers, m.virtualKey) : m.displayName;
+        HotkeyBinding item{nextId_++, 0, m.modifiers, m.virtualKey, m.action, name, false};
+        if (isAvailable() && !activate(item)) ++inactive;
+        // A shortcut can be busy only for this launch. Keep its mapping and
+        // list position when subsequent hotkey or MIDI edits save the file.
+        bindings_.push_back(std::move(item));
     }
+    if (inactive > 0 && onError)
+        onError("Some shortcuts are unavailable. Check Controls > Hotkeys.");
 }
 
 std::vector<HotkeyMapping> HotkeyHandler::exportMappings() const
@@ -569,27 +547,77 @@ std::vector<HotkeyMapping> HotkeyHandler::exportMappings() const
     return mappings;
 }
 
-void HotkeyHandler::moveBinding(int fromIndex, int toIndex)
+bool HotkeyHandler::moveBinding(int fromIndex, int toIndex, Persist persist)
 {
-    int size = static_cast<int>(bindings_.size());
-    if (fromIndex < 0 || fromIndex >= size || toIndex < 0 || toIndex >= size) return;
-    if (fromIndex == toIndex) return;
-
-    auto binding = std::move(bindings_[static_cast<size_t>(fromIndex)]);
-    bindings_.erase(bindings_.begin() + fromIndex);
-    bindings_.insert(bindings_.begin() + toIndex, std::move(binding));
+    const int size = static_cast<int>(bindings_.size());
+    if (!juce::isPositiveAndBelow(fromIndex, size) || !juce::isPositiveAndBelow(toIndex, size))
+        return fail("The shortcut list changed. Select a row again.");
+    if (fromIndex == toIndex) return true;
+    auto move = [this](int from, int to) {
+        const auto item = bindings_[static_cast<size_t>(from)];
+        bindings_.erase(bindings_.begin() + from);
+        bindings_.insert(bindings_.begin() + to, item);
+    };
+    move(fromIndex, toIndex);
+    if (persistEdit(persist)) return true;
+    move(toIndex, fromIndex);
+    return false;
 }
 
-void HotkeyHandler::startRecording(
-    std::function<void(uint32_t, uint32_t, const std::string&)> callback)
+bool HotkeyHandler::startRecording(juce::Component& owner, Capture callback)
 {
-    recording_ = true;
+    stopRecording();
+    if (!isAvailable() || !callback) return fail("Shortcut capture is unavailable in this window.");
+    if (!owner.isShowing() || !owner.hasKeyboardFocus(false) || !owner.getPeer())
+        return fail("Focus the Hotkeys tab and try again.");
+#if JUCE_WINDOWS
+    auto window = static_cast<HWND>(owner.getPeer()->getNativeHandle());
+    const auto context = reinterpret_cast<DWORD_PTR>(this);
+    if (!window || !SetWindowSubclass(window, captureProc, context, context))
+        return fail("Windows could not start shortcut capture.");
+    captureWindow_ = window;
+#endif
+    lastError_.clear();
+    recordingOwner_ = &owner;
     recordCallback_ = std::move(callback);
+    recording_ = true;
+    return true;
+}
+
+bool HotkeyHandler::acceptKey(uint32_t modifiers, uint32_t vk)
+{
+    if (!recording_) return false;
+    auto* owner = recordingOwner_.getComponent();
+    if (!owner || !owner->isShowing() || !owner->hasKeyboardFocus(false)
+        || !juce::Process::isForegroundProcess() || owner->isCurrentlyBlockedByAnotherModalComponent()) {
+        stopRecording();
+        return false;
+    }
+    if (!validMainKey(vk)) return false;
+    if (modifiers == 0 && vk == 0x1b) {
+        stopRecording();
+        return true;
+    }
+    // Waiting for Use key. Another shortcut must not fire a live action
+    // or change the preview before the user confirms the displayed key.
+    if (!recordCallback_) return true;
+    auto cb = std::move(recordCallback_);
+    recordCallback_ = nullptr;
+    if (modifiers != 0) stopRecording();
+    cb(modifiers, vk, keyToString(modifiers, vk));
+    return true;
 }
 
 void HotkeyHandler::stopRecording()
 {
+#if JUCE_WINDOWS
+    if (captureWindow_) {
+        RemoveWindowSubclass(captureWindow_, captureProc, reinterpret_cast<UINT_PTR>(this));
+        captureWindow_ = nullptr;
+    }
+#endif
     recording_ = false;
+    recordingOwner_ = nullptr;
     recordCallback_ = nullptr;
 }
 
@@ -617,6 +645,8 @@ std::string HotkeyHandler::keyToString(uint32_t modifiers, uint32_t virtualKey)
         result += static_cast<char>(virtualKey);
     } else if (virtualKey >= 0x70 && virtualKey <= 0x87) {
         result += "F" + std::to_string(virtualKey - 0x70 + 1);
+    } else if (virtualKey >= 0x60 && virtualKey <= 0x69) {
+        result += "Num " + std::to_string(virtualKey - 0x60);
     } else if (virtualKey == 0x26) {
         result += "Up";
     } else if (virtualKey == 0x28) {
@@ -626,6 +656,22 @@ std::string HotkeyHandler::keyToString(uint32_t modifiers, uint32_t virtualKey)
     } else if (virtualKey == 0x27) {
         result += "Right";
     } else {
+        static constexpr struct { uint32_t code; const char* label; } names[] = {
+            {0x08, "Backspace"}, {0x09, "Tab"}, {0x0d, "Enter"}, {0x13, "Pause"},
+            {0x14, "Caps Lock"}, {0x1b, "Esc"}, {0x20, "Space"}, {0x21, "Page Up"},
+            {0x22, "Page Down"}, {0x23, "End"}, {0x24, "Home"}, {0x2c, "Print Screen"},
+            {0x2d, "Insert"}, {0x2e, "Delete"}, {0x6a, "Num *"}, {0x6b, "Num +"},
+            {0x6d, "Num -"}, {0x6e, "Num ."}, {0x6f, "Num /"}, {0x90, "Num Lock"},
+            {0x91, "Scroll Lock"}
+        };
+        for (const auto& k : names)
+            if (virtualKey == k.code) return result + k.label;
+#if JUCE_WINDOWS
+        WCHAR buffer[64]{};
+        const auto scan = MapVirtualKeyW(virtualKey, MAPVK_VK_TO_VSC);
+        if (scan && GetKeyNameTextW(static_cast<LONG>(scan << 16), buffer, 64) > 0)
+            return result + juce::String(buffer).toStdString();
+#endif
         result += "0x" + juce::String::toHexString(static_cast<int>(virtualKey)).toStdString();
     }
 

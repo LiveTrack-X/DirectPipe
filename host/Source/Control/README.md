@@ -93,7 +93,7 @@ HttpApiServer reads StateBroadcaster.toJSON() on GET /api/status.
 | ActionDispatcher | listener notification | `[Message thread]` | callAsync 사용 시 `alive_` 플래그 체크 |
 | ActionHandler | `handle` | `[Message thread]` | ActionDispatcher가 메시지 스레드 전달 보장 |
 | ActionHandler | `doPanicMute` | `[Message thread]` | pre-mute state 저장/복원 |
-| HotkeyHandler | `timerCallback` (WM_HOTKEY polling) | `[Message thread]` | JUCE Timer. Windows: PeekMessage 루프 |
+| HotkeyHandler | `wndProc`, `captureProc` | `[Message thread]` | Windows 메시지 전용 창이 WM_HOTKEY를 받고, 편집 중인 창에서만 WM_KEYDOWN과 WM_SYSKEYDOWN을 처리 |
 | HotkeyHandler | `registerHotkey`, `unregisterAll` | `[Message thread]` | OS API 호출 |
 | HotkeyHandler | `macHandleKeyDown` | `[Message thread]` | macOS CGEventTap 콜백 (메인 런루프) |
 | MidiHandler | `handleIncomingMidiMessage` | `[MIDI callback thread]` | JUCE MidiInput 콜백. `bindingsMutex_` 보호 |
@@ -214,7 +214,7 @@ ActionHandler::handle(event)
 | WS 클라이언트 간헐적 끊김 | clientThread 소켓 close 여부 -> broadcastToClients sweep 로직 -> sendFrame 실패 | `WebSocketServer.cpp:clientThread`, `broadcastToClients` |
 | WS 브로드캐스트 지연/행 | 느린 클라이언트에서 `sendFrame(write)` 블로킹 여부 확인 -> 연결 정리/네트워크 상태 점검 | `WebSocketServer.cpp:broadcastToClients` |
 | 셧다운 시 행 | `stop()`의 broadcast thread join이 블로킹 write에 걸렸는지 확인 | `WebSocketServer.cpp:stop()`, `broadcastToClients` |
-| 단축키 작동 안 함 | HotkeyHandler 등록 확인 -> Panic mute 상태 -> ActionHandler isMuted() 체크 | `HotkeyHandler.cpp`, `ActionHandler.cpp:handle` |
+| 단축키 작동 안 함 | Audio Only 여부 확인 → 행의 ! 표시 확인 → Set으로 재등록 → 저장 오류와 동작 로그 확인 | `HotkeyHandler.cpp`, `ActionHandler.cpp:handle` |
 | MIDI Learn 반응 없음 | learning_ atomic 상태 -> bindingsMutex_ 교착 -> learnTimer_ 타임아웃 | `MidiHandler.cpp:handleIncomingMidiMessage` |
 | HTTP API 404 | 엔드포인트 매칭 -> processRequest URL 파싱 | `HttpApiServer.cpp:processRequest` |
 | 액션이 무시됨 | Panic mute 활성화 확인 -> engine_.isMuted() -> ActionHandler의 차단 로직 | `ActionHandler.cpp:handle` |
@@ -242,7 +242,7 @@ ActionHandler::handle(event)
 
 7. **HttpApiServer CORS preflight**: OPTIONS 요청에 적절한 헤더 없이 응답하면 브라우저 클라이언트(Stream Deck Property Inspector 등)에서 요청 차단.
 
-8. **HotkeyHandler recording 모드**: 녹음 중 다음 키 입력을 캡처. `stopRecording()` 호출로 취소. 취소 없이 모드가 남으면 실제 단축키가 무시됨.
+8. **HotkeyHandler 입력 대기** 중에는 기존 단축키가 동작하지 않는다. 단독 키는 `Use key` 확인까지 대기한다. 포커스가 벗어나거나 입력을 취소하면 `stopRecording()`이 실행된다. 편집 저장이 실패하면 새 등록을 해제하고 기존 키와 순서를 유지한다. `Audio Only` 창에는 읽기 전용 목록만 표시한다.
 
 9. **Log의 `writeMutex_`와 다른 lock 순서**: VSTChain `chainLock_` 안에서 `writeToLog` 호출 금지 (lock ordering). 다른 모듈에서도 자체 lock 안에서 로깅 시 같은 문제 주의.
 

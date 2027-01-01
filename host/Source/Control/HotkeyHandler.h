@@ -33,7 +33,6 @@
 #include "ActionDispatcher.h"
 #include "ControlMapping.h"
 
-#include <map>
 #include <string>
 #include <vector>
 #include <functional>
@@ -51,7 +50,8 @@ enum HotkeyModifier : uint32_t {
 
 /// Represents a single hotkey binding
 struct HotkeyBinding {
-    int id = 0;                 ///< Unique registration ID
+    int id = 0;                 ///< Stable row identity across edits
+    int nativeId = 0;           ///< Unique OS registration, replaced only after a successful edit
     uint32_t modifiers = 0;     ///< Modifier keys (HotkeyModifier flags)
     uint32_t virtualKey = 0;    ///< Virtual key code
     ActionEvent action;         ///< Action to dispatch when triggered
@@ -62,11 +62,14 @@ struct HotkeyBinding {
 /**
  * @brief Manages global keyboard shortcuts.
  *
- * Uses Windows RegisterHotKey API. Works in background/minimized state.
- * On non-Windows platforms, provides a stub implementation.
+ * Uses RegisterHotKey on Windows and a CGEventTap on macOS. Linux retains
+ * mappings for transfer. Editing only captures input in the focused tab.
  */
 class HotkeyHandler : public juce::Timer {
 public:
+    using Persist = std::function<bool()>;
+    using Capture = std::function<void(uint32_t, uint32_t, const std::string&)>;
+
     explicit HotkeyHandler(ActionDispatcher& dispatcher);
     ~HotkeyHandler() override;
 
@@ -90,24 +93,25 @@ public:
      * @return true if registered successfully.
      */
     bool registerHotkey(uint32_t modifiers, uint32_t virtualKey,
-                        const ActionEvent& action, const std::string& displayName);
+                        const ActionEvent& action, const std::string& displayName, Persist persist = {});
 
     /**
      * @brief Unregister a hotkey by ID.
      */
-    void unregisterHotkey(int id);
+    bool unregisterHotkey(int id, Persist persist = {});
 
     /**
      * @brief Update a hotkey's key combination in-place (preserves list position).
      */
-    bool updateHotkey(int id, uint32_t newModifiers, uint32_t newVirtualKey, const std::string& newDisplayName);
+    bool updateHotkey(int id, uint32_t newModifiers, uint32_t newVirtualKey,
+                      const std::string& newDisplayName, Persist persist = {});
 
     /**
      * @brief Move a binding from one index to another (for drag-and-drop reorder).
      */
-    void moveBinding(int fromIndex, int toIndex);
+    bool moveBinding(int fromIndex, int toIndex, Persist persist = {});
 
-    /// Called when hotkey system encounters a non-fatal error (macOS only: missing accessibility permission).
+    /// Initialization or saved shortcuts need attention.
     std::function<void(const juce::String&)> onError;
 
     /**
@@ -116,7 +120,7 @@ public:
     void unregisterAll();
 
     /**
-     * @brief Get all registered hotkey bindings.
+     * @brief Get saved bindings including those temporarily unavailable.
      */
     const std::vector<HotkeyBinding>& getBindings() const { return bindings_; }
 
@@ -131,10 +135,13 @@ public:
     std::vector<HotkeyMapping> exportMappings() const;
 
     /**
-     * @brief Enter "recording" mode — next keypress will be captured.
+     * @brief Capture one key in the focused editor. A plain key keeps
+     * dispatch suspended until the editor confirms or cancels it.
      * @param callback Called with the captured key combination.
      */
-    void startRecording(std::function<void(uint32_t mods, uint32_t vk, const std::string& name)> callback);
+    bool startRecording(juce::Component& owner, Capture callback);
+    bool isAvailable() const;
+    const juce::String& lastError() const { return lastError_; }
 
     /**
      * @brief Cancel recording mode.
@@ -153,23 +160,33 @@ public:
 
 #if defined(__APPLE__)
     /** @internal Called by CGEventTap callback. Returns true if event was consumed. */
-    bool macHandleKeyDown(uint32_t modifiers, uint32_t virtualKey);
+    bool macHandleKeyDown(uint32_t modifiers, uint32_t virtualKey, bool repeat);
 #endif
 
 private:
     void timerCallback() override;
     void processHotkeyMessage(int hotkeyId);
+    bool acceptKey(uint32_t modifiers, uint32_t virtualKey);
+    bool activate(HotkeyBinding& binding);
+    void release(const HotkeyBinding& binding);
+    bool persistEdit(const Persist& persist);
+    bool fail(const juce::String& reason);
 
     ActionDispatcher& dispatcher_;
     std::vector<HotkeyBinding> bindings_;
     int nextId_ = 1;
     bool initialized_ = false;
     bool recording_ = false;
-    std::function<void(uint32_t, uint32_t, const std::string&)> recordCallback_;
+    Capture recordCallback_;
+    juce::Component::SafePointer<juce::Component> recordingOwner_;
+    juce::String lastError_;
 
 #ifdef _WIN32
     HWND messageWindow_ = nullptr;
+    HWND captureWindow_ = nullptr;
+    int nextNativeId_ = 1;
     static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    static LRESULT CALLBACK captureProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
 #elif defined(__APPLE__)
     void* eventTap_ = nullptr;       // CFMachPortRef
     void* runLoopSource_ = nullptr;   // CFRunLoopSourceRef

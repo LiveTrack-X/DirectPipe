@@ -5,7 +5,17 @@ DirectPipe의 주요 변경 사항을 기록합니다. 이 저장소에서 관�
 
 ---
 
-## [4.5.6] - Unreleased / 미공개
+## [4.5.7] - Unreleased / 미공개
+
+- Windows shortcut capture uses key-down events in the focused editor. Single keys require confirmation. Add and Set keep the old mapping on conflicts or save failure. Saved shortcuts that are temporarily busy remain visible for retry. Restoring controls refreshes the list immediately.
+- 보조키 없이도 단축키를 등록할 수 있습니다. Windows에서 짧게 누른 조합 키를 놓치던 문제를 수정했습니다. 저장 실패와 중복 등록 시 기존 설정을 보호하며, 복원 직후 목록을 새로 표시합니다.
+
+- Windows shared audio recognizes plain 32-bit IEEE float returned for a single selected USB input. Existing channel masks and integer PCM handling are unchanged.
+- Windows에서 USB 마이크 1번 채널만 선택할 때 발생할 수 있던 과대 입력과 왜곡을 수정했습니다.
+- Failed startup keeps settings, last good and slots protected through previews and exit. The English recovery dialog offers verified copies, details and an explicit, detached restore with input and outputs muted.
+- 시작 복구 중에는 슬롯을 선택해도 자동 저장이 재개되지 않습니다. 사본 저장, 상세 원인 확인, 마지막 정상 설정 열기 및 마이크 레벨 고정 옵션을 제외한 복구를 제공합니다.
+
+## [4.5.6] - 2026-12-29
 
 - Panic persists through preset changes and imported panic stops recording. The engine blocks all paths during asynchronous graph replacement. Input mute is saved locally.
 - 패닉 중에는 프리셋을 바꿔도 차단 상태를 유지합니다. 설정에서 패닉을 불러오면 녹음을 멈춥니다. 비동기 전환 중에는 출력을 차단하고 입력 뮤트는 로컬에 저장합니다.

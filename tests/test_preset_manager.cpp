@@ -1615,9 +1615,12 @@ TEST_F(PresetManagerPortableTest, StartupRetryCommitsOnlyACompleteDetachedMutedP
     };
     ASSERT_TRUE(source.replaceWithText(R"({"version":4,"activeSlot":0})"));
     EXPECT_FALSE(load());
+    ASSERT_TRUE(source.replaceWithText(R"({"version":4,"plugins":[]})"));
+    EXPECT_FALSE(load());
     EXPECT_FALSE(loading.load());
     EXPECT_EQ(0, starts);
-    ASSERT_TRUE(source.replaceWithText(R"({"version":4,"activeSlot":0,"outputMuted":false,"plugins":[
+    ASSERT_TRUE(source.replaceWithText(R"({"version":4,"activeSlot":0,"outputMuted":false,
+        "deviceType":"","inputDevice":"","outputDevice":"","sampleRate":48000,"bufferSize":128,"plugins":[
         {"type":"vst","name":"Unavailable","path":"C:/DirectPipe-Test-Missing/retry.vst3"}]})"));
     ASSERT_TRUE(load());
     ASSERT_TRUE(pumpMessagesUntil(done));
@@ -1628,18 +1631,25 @@ TEST_F(PresetManagerPortableTest, StartupRetryCommitsOnlyACompleteDetachedMutedP
     EXPECT_EQ(juce::String("{broken"), settings.loadFileAsString());
     EXPECT_EQ(original, slot.loadFileAsString());
 
-    ASSERT_TRUE(source.replaceWithText(R"({"version":4,"activeSlot":0,"outputMuted":false,
+    ASSERT_TRUE(source.replaceWithText(R"({"version":4,"activeSlot":0,"outputMuted":false,"inputMuted":false,
+        "deviceType":"","inputDevice":"","outputDevice":"","sampleRate":48000,"bufferSize":128,
         "ipcEnabled":true,"outputs":{"monitorEnabled":true},
         "plugins":[{"type":"builtin_auto_gain","name":"Auto Gain"}]})"));
     const auto candidate = source.loadFileAsString();
     ASSERT_TRUE(load());
     EXPECT_TRUE(loading.load());
     EXPECT_TRUE(engine.isOutputMuted());
+    EXPECT_TRUE(saver.flushForShutdown());
+    EXPECT_FALSE(SettingsAutosaver::getShutdownRecoveryFile().exists());
+    EXPECT_EQ(juce::String("{broken"), settings.loadFileAsString());
     EXPECT_FALSE(load());
     ASSERT_TRUE(pumpMessagesUntil(done));
     ASSERT_TRUE(success);
     EXPECT_EQ(2, starts);
     EXPECT_EQ(2, finishes);
+    EXPECT_FALSE(manager.isStartupProtected());
+    EXPECT_TRUE(engine.isInputMuted());
+    EXPECT_EQ(juce::String("{broken"), saver.getRecoveryCopy().getChildFile("settings.dppreset").loadFileAsString());
     EXPECT_FALSE(partial.load());
     EXPECT_FALSE(loading.load());
     EXPECT_TRUE(engine.isOutputManuallyMuted());

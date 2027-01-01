@@ -83,6 +83,8 @@ public:
     bool isStartMinimizedToTrayEnabled() const;
 
     /** Wired by MainComponent: called after Reset Settings deletes config files. */
+    /** Allow the host to preserve protected originals after confirmation and before deletion. */
+    std::function<bool()> onBeforePresetDeletion;
     std::function<void()> onResetSettings;
     std::function<void()> onSaveSettings;
     std::function<void()> onLoadSettings;

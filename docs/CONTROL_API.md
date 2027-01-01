@@ -20,15 +20,17 @@ WebSocket과 HTTP는 보안을 위해 localhost만 바인딩. 포트는 Controls
 
 ## WebSocket API
 
-4.5.6 keeps the existing protocol. Control changes publish on the next
+4.5.7 keeps the existing protocol. Control changes publish on the next
 state update, including 1% fader steps. Telemetry alone is limited to one
 broadcast per 250 ms. The last input level, including zero, participates
 in that check. The Stream Deck client drops presses until the current
 connection receives a state packet.
 
-4.5.6은 기존 프로토콜을 사용합니다. 볼륨이 1%만 바뀌어도 다음 상태 갱신에서
+4.5.7은 기존 프로토콜을 사용합니다. 볼륨이 1%만 바뀌어도 다음 상태 갱신에서
 전송합니다. 측정값만 바뀌면 250ms당 한 번으로 제한하며 무음으로 돌아온 값도
 반영합니다. Stream Deck은 현재 연결의 첫 상태를 받기 전 명령을 버립니다.
+
+During startup recovery, remote slot commands only preview effects. Autosave and slot writes stay paused until the user restores complete settings. / 시작 복구 중에는 외부 슬롯 명령도 효과만 미리 불러옵니다. 사용자가 전체 설정을 복구할 때까지 자동 저장과 슬롯 쓰기를 중지합니다.
 
 ### Connecting / 연결
 

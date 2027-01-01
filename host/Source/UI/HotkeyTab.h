@@ -26,6 +26,7 @@
 #include <JuceHeader.h>
 #include "../Control/ControlManager.h"
 #include "../Audio/VSTChain.h"
+#include <optional>
 
 namespace directpipe {
 
@@ -49,6 +50,8 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    void visibilityChanged() override;
+    bool keyPressed(const juce::KeyPress& key) override;
 
     /**
      * @brief Rebuild the binding list from the current handler state.
@@ -57,6 +60,11 @@ public:
 
 private:
     void timerCallback() override;
+    void beginCapture(int targetId, const ActionEvent& action);
+    void keyCaptured(uint32_t modifiers, uint32_t key, const std::string& name);
+    void commitShortcut(uint32_t modifiers, uint32_t key, const std::string& name);
+    void showStatus(const juce::String& text, bool success = false);
+    void refreshAfterRowEdit(bool saved);
 
     /** @brief Handle [Set] button click — enter recording mode for a binding. */
     void onSetClicked(int bindingIndex);
@@ -116,12 +124,17 @@ private:
 
     juce::OwnedArray<BindingRow> rows_;
 
-    // Status label + cancel button (shown during recording)
     juce::Label statusLabel_{"", ""};
     juce::TextButton cancelButton_{"Cancel"};
+    juce::TextButton useKeyButton_{"Use key"};
 
-    // Index of the binding currently being recorded (-1 = none)
-    int recordingIndex_ = -1;
+    struct Edit {
+        int targetId; // 0 creates a new row
+        ActionEvent action;
+        uint32_t singleKey = 0;
+    };
+    std::optional<Edit> edit_;
+    int captureTicks_ = 0;
 
     /** @brief Cancel in-progress recording. */
     void onCancelClicked();

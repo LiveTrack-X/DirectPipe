@@ -2,7 +2,7 @@
 
 juce_add_gui_app(DirectPipe
     PRODUCT_NAME "DirectPipe"
-    VERSION "4.5.6"
+    VERSION "4.5.7"
     COMPANY_NAME "DirectPipe"
     BUNDLE_ID "com.directpipe.host"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon.png"
@@ -63,6 +63,8 @@ target_sources(DirectPipe PRIVATE
     Source/UI/LevelMeter.cpp
     Source/UI/PresetManager.h
     Source/UI/PresetManager.cpp
+    Source/UI/StartupRecoveryPanel.h
+    Source/UI/StartupRecoveryPanel.cpp
     Source/UI/PresetSlotBar.h
     Source/UI/PresetSlotBar.cpp
     Source/UI/DirectPipeLookAndFeel.h
@@ -109,6 +111,8 @@ target_sources(DirectPipe PRIVATE
     Source/Control/ActionHandler.cpp
     Source/Control/SettingsAutosaver.h
     Source/Control/SettingsAutosaver.cpp
+    Source/Control/StartupRecovery.h
+    Source/Control/StartupRecovery.cpp
     Source/Control/ActionDispatcher.h
     Source/Control/ActionDispatcher.cpp
     Source/Control/StateBroadcaster.h

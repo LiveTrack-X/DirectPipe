@@ -134,6 +134,12 @@ void PresetSlotBar::mouseDown(const juce::MouseEvent& event)
         }
     }
     if (sourceSlot < 0) return;
+    if (presetManager_.isStartupProtected()) {
+        if (onNotification)
+            onNotification("Slots are read-only. Open Recovery to restore your setup.",
+                           NotificationLevel::Info);
+        return;
+    }
 
     bool occupied = presetManager_.isSlotOccupied(sourceSlot);
     auto slotChar = juce::String::charToString(PresetManager::slotLabel(sourceSlot));
@@ -389,7 +395,7 @@ void PresetSlotBar::onSlotClicked(int slotIndex)
              previousPartial](bool ok) {
             if (!safeThis) return;
             safeThis->loadingSlot_ = false;
-            safeThis->partialLoad_ = ok ? false : previousPartial;
+            safeThis->partialLoad_ = safeThis->presetManager_.isStartupProtected() || (!ok && previousPartial);
             safeThis->setSlotButtonsEnabled(true);
             safeThis->chainEditor_.hideLoadingState();
             if (safeThis->onRefreshUI) safeThis->onRefreshUI();
@@ -410,7 +416,7 @@ void PresetSlotBar::onSlotClicked(int slotIndex)
         while (chain.getPluginCount() > 0)
             chain.removePlugin(chain.getPluginCount() - 1);
         presetManager_.setActiveSlot(slotIndex);
-        partialLoad_ = false;
+        partialLoad_ = presetManager_.isStartupProtected();
         loadingSlot_ = false;
         if (onRefreshUI) onRefreshUI();
         if (onSettingsDirty) onSettingsDirty();

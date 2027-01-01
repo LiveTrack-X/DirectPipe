@@ -82,7 +82,11 @@ public:
     /** Message-thread entry point for Load Preset. A rejected request starts
         no UI transition. An accepted request completes exactly once while alive. */
     ActionResult loadUserPresetAsync(const juce::File& file, std::function<void()> onStarted,
-                                     std::function<void(bool)> onComplete);
+                                     std::function<void(bool)> onComplete, bool skipInvalidMicHold = false);
+
+    /** Explicit recovery copy, also required before replacing an unreadable startup. */
+    juce::Result saveRecoveryCopy();
+    const juce::File& getRecoveryCopy() const { return recoveryCopy_; }
 
     // ── Callbacks (set by MainComponent) ──
 
@@ -112,9 +116,8 @@ private:
 
     std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);  // [callAsync lifetime guard]
 
-    // A failed startup is read-only until a working slot or a complete
-    // replacement preset has committed. The mute cannot outlive the engine.
-    bool startupProtected_ = false;
+    // Slot selection and the settings recovery transaction have independent lifetimes.
+    juce::File recoveryCopy_;
     std::optional<AudioEngine::ScopedSettingsMute> retryMute_;
     bool dirty_ = false;
     int cooldown_ = 0;      // ticks remaining before save (at 30Hz)

@@ -72,12 +72,16 @@ public:
     /** Validate a quick-slot/chain JSON object (the plugins array is required). */
     static bool isChainJSONStructurallyValid(const juce::String& json);
 
+    /** Do not coerce malformed mute or routing flags to false during load. */
+    static bool hasValidSafetyFlags(const juce::DynamicObject& root);
+    static constexpr int kUnknownChannelLayoutValidationLimit = 256;
+
     enum class BackupPolicy { repairPrimary, readOnly };
     /** Return the first valid primary or backup. Metadata discovery must use
         readOnly so simply opening the window cannot replace a damaged file. */
     static juce::String loadPresetJSONWithBackupFallback(
         const juce::File& file, bool requirePluginChain = false,
-        BackupPolicy policy = BackupPolicy::repairPrimary);
+        BackupPolicy policy = BackupPolicy::repairPrimary, juce::File* source = nullptr);
 
     /**
      * @brief Get the default presets directory.
@@ -222,8 +226,8 @@ public:
      */
     void loadSlotNames();
 
-    /** @brief Get the file path for a quick slot. */
-    static juce::File getSlotFile(int slotIndex);
+    /** Discovery and recovery use readOnly to avoid migrating a legacy family. */
+    static juce::File getSlotFile(int slotIndex, BackupPolicy policy = BackupPolicy::repairPrimary);
 
     /**
      * @brief Export a single slot to a user-chosen file.
@@ -276,6 +280,10 @@ public:
     std::function<void(RecoveryPlan)> onRecoveryAvailable;
     void loadTemporaryChain(RecoveryPlan plan, std::function<void(bool)> onComplete);
     bool isTemporaryChain() const { return temporaryChain_; }
+
+    /** A slot is an effects preview while startup settings are unresolved.
+        Only a complete settings restore may re-enable persistence. */
+    bool isStartupProtected() const { return startupProtected_; }
 
     /** Optional hook for exporting app-level settings not owned by PresetManager. */
     std::function<void(juce::DynamicObject& root)> onExportAppSettings;
@@ -352,6 +360,8 @@ private:
     AudioEngine& engine_;
     // Member ownership releases the guard even when an async callback is abandoned.
     std::optional<AudioEngine::ScopedSettingsMute> transactionMute_;
+    friend class SettingsAutosaver;
+    bool startupProtected_ = false;
     bool temporaryChain_ = false;
     int activeSlot_ = -1;
     void setActiveSlotInternal(int slotIndex, const char* reason);

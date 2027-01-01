@@ -1,10 +1,9 @@
 # DirectPipe 4.5.6
 
-**Local development build / 로컬 개발 버전** · 2026-12-28
+Status: Published · 2026-12-29 · [v4.5.6](https://github.com/LiveTrack-X/DirectPipe/releases/tag/v4.5.6)
 
 The host and Receiver use 4.5.6. The Stream Deck manifest uses 4.5.6.0.
-The last published baseline for this work is [v4.5.5](https://github.com/LiveTrack-X/DirectPipe/releases/tag/v4.5.5).
-No tag, public package or release has been created for 4.5.6.
+The [release build](https://github.com/LiveTrack-X/DirectPipe/actions/runs/52445985105) used commit `efb3e35`. The following checks describe the local build before publication. The released packages, checksums and updated scan reports are on the tag page.
 
 ## Scope
 

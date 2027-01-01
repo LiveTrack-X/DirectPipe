@@ -538,12 +538,13 @@ void LogPanel::onClearAllPresets()
     auto options = juce::MessageBoxOptions()
         .withIconType(juce::MessageBoxIconType::WarningIcon)
         .withTitle("Clear All Presets")
-        .withMessage("This will delete all 5 quick slot presets (A-E)\n"
-                     "and all saved user presets.\n\nThis cannot be undone. Continue?")
+        .withMessage("This deletes every file in Slots and Presets, including A-E, Auto,\n"
+                     "slot backups and saved user presets.\n\nThis cannot be undone. Continue?")
         .withButton("OK")
         .withButton("Cancel");
     juce::AlertWindow::showAsync(options, [safeThis](int result) {
         if (result != 1 || !safeThis) return;
+        if (safeThis->onBeforePresetDeletion && !safeThis->onBeforePresetDeletion()) return;
 
         auto dir = getConfigDir();
         juce::StringArray failures;
@@ -581,19 +582,18 @@ void LogPanel::onResetSettingsClicked()
     auto options = juce::MessageBoxOptions()
         .withIconType(juce::MessageBoxIconType::WarningIcon)
         .withTitle("Factory Reset")
-        .withMessage("This will delete ALL data and restore DirectPipe\n"
-                     "to its initial state:\n\n"
+        .withMessage("This resets DirectPipe and deletes the following data.\n\n"
                      "  - Audio settings\n"
                      "  - Hotkeys / MIDI mappings\n"
-                     "  - Quick slot presets (A-E + Auto)\n"
-                     "  - User presets\n"
+                     "  - All files in Slots and Presets, including A-E and Auto\n"
                      "  - Plugin scan cache\n"
                      "  - Recording config\n\n"
-                     "This cannot be undone. Continue?")
+                     "Recovery Copies will be kept. This cannot be undone. Continue?")
         .withButton("OK")
         .withButton("Cancel");
     juce::AlertWindow::showAsync(options, [safeThis](int result) {
         if (result != 1 || !safeThis) return;
+        if (safeThis->onBeforePresetDeletion && !safeThis->onBeforePresetDeletion()) return;
 
         auto dir = getConfigDir();
         juce::StringArray failures;

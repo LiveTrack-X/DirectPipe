@@ -73,6 +73,11 @@ void ControlManager::initialize(bool enableExternalControls)
         if (currentConfig_.server.httpEnabled) {
             httpApiServer_->start(currentConfig_.server.httpPort);
         }
+    } else {
+        // Show the saved mappings read-only without opening a system
+        // hotkey window, a MIDI device, or either control server.
+        hotkeyHandler_.loadFromMappings(currentConfig_.hotkeys);
+        midiHandler_.loadFromMappings(currentConfig_.midiMappings);
     }
 
     initialized_ = true;
@@ -91,31 +96,32 @@ void ControlManager::shutdown()
     hotkeyHandler_.shutdown();
 
     initialized_ = false;
+    externalControlsActive_ = false;
     juce::Logger::writeToLog("[CONTROL] Shut down");
 }
 
 void ControlManager::reloadConfig()
 {
-    bool wasActive = externalControlsActive_;
+    const bool wasActive = externalControlsActive_;
     shutdown();
-    currentConfig_ = configStore_.load();
-    initialized_ = false;
     initialize(wasActive);
+    if (onConfigReloaded) onConfigReloaded();
 }
 
 bool ControlManager::saveConfig()
 {
-    // Export current state from handlers
-    currentConfig_.hotkeys = hotkeyHandler_.exportMappings();
-    currentConfig_.midiMappings = midiHandler_.exportMappings();
+    // An Audio Only window has a read-only snapshot. Never overwrite
+    // changes saved by the instance that owns the controls.
+    if (!initialized_ || !externalControlsActive_) return false;
+    auto next = currentConfig_;
+    next.hotkeys = hotkeyHandler_.exportMappings();
+    next.midiMappings = midiHandler_.exportMappings();
 
-    // Save server ports (keep user's enabled intent, not runtime state)
-    currentConfig_.server.websocketPort = webSocketServer_->getPort();
-    // Don't overwrite enabled flag with isRunning() — a transient port conflict
-    // would permanently disable servers on next launch
-    currentConfig_.server.httpPort = httpApiServer_->getPort();
+    // Editing mappings must not persist fallback ports from a transient
+    // conflict, or the default ports of servers that were never started.
 
-    const bool saved = configStore_.save(currentConfig_);
+    const bool saved = configStore_.save(next);
+    if (saved) currentConfig_ = std::move(next);
     if (!saved) {
         juce::Logger::writeToLog("[CONTROL] Failed to save hotkey/MIDI configuration");
         if (onNotification)
@@ -127,15 +133,11 @@ bool ControlManager::saveConfig()
 
 bool ControlManager::applyConfig(const ControlConfig& config)
 {
-    bool wasActive = externalControlsActive_;
-    shutdown();
-    currentConfig_ = config;
     const bool saved = configStore_.save(config);
     if (!saved && onNotification)
         onNotification("Control settings could not be saved",
                        NotificationLevel::Error);
-    initialized_ = false;
-    initialize(wasActive);
+    if (saved) reloadConfig();
     return saved;
 }
 
