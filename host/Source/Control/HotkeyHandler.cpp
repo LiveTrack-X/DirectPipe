@@ -21,6 +21,14 @@
  * @brief Global hotkey handler implementation
  */
 
+#if defined(__APPLE__)
+// Parse the SDK's Point and Component declarations before JuceHeader.h
+// brings juce::Point and juce::Component into unqualified lookup.
+#include <CoreGraphics/CoreGraphics.h>
+#include <ApplicationServices/ApplicationServices.h>
+#include <CoreFoundation/CoreFoundation.h>
+#endif
+
 #include "HotkeyHandler.h"
 #include "Log.h"
 #include <algorithm>
@@ -29,10 +37,6 @@
 #if defined(_MSC_VER)
 #pragma comment(lib, "comctl32.lib")
 #endif
-#elif JUCE_MAC
-#include <CoreGraphics/CoreGraphics.h>
-#include <ApplicationServices/ApplicationServices.h>
-#include <CoreFoundation/CoreFoundation.h>
 #endif
 
 namespace directpipe {
