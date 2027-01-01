@@ -256,7 +256,9 @@ if(DIRECTPIPE_BUILD_HOST)
         endif()
     endif()
 
-    gtest_discover_tests(directpipe-host-tests)
+    # A cold Windows runner can exceed CMake's five-second limit while listing
+    # this JUCE executable's tests. Keep the per-test CTest timeout unchanged.
+    gtest_discover_tests(directpipe-host-tests DISCOVERY_TIMEOUT 30)
 
     # Focused endpoint-notification tests remain buildable even when unrelated
     # host sources are temporarily under active development.
