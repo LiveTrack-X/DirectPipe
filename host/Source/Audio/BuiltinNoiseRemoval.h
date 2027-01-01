@@ -11,7 +11,7 @@
 namespace directpipe {
 
 /**
- * @brief Built-in noise removal -- wraps RNNoise with FIFO buffering and VAD gating.
+ * @brief Built-in LiveTrack RNNoise V1 with FIFO buffering and VAD gating.
  *
  * ## Architecture Overview
  *
@@ -84,6 +84,7 @@ public:
     bool hasEditor() const override { return true; }
     juce::AudioProcessorEditor* createEditor() override;
 
+    static constexpr const char* kModelName = "LiveTrack RNNoise V1";
     const juce::String getName() const override { return "NoiseRemoval"; }
 
     void getStateInformation(juce::MemoryBlock& destData) override;

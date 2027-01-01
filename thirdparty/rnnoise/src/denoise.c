@@ -234,8 +234,9 @@ struct RNNModel {
 
 RNNModel *rnnoise_model_from_buffer(const void *ptr, int len) {
   RNNModel *model;
-  model = malloc(sizeof(*model));
-  model->blob = NULL;
+  if (ptr == NULL || len <= 0) return NULL;
+  model = calloc(1, sizeof(*model));
+  if (model == NULL) return NULL;
   model->const_blob = ptr;
   model->blob_len = len;
   return model;
@@ -283,24 +284,25 @@ int rnnoise_get_frame_size() {
 }
 
 int rnnoise_init(DenoiseState *st, RNNModel *model) {
+  if (st == NULL) return -1;
   memset(st, 0, sizeof(*st));
 #if !TRAINING
-  if (model != NULL) {
-    WeightArray *list;
-    int ret = 1;
-    parse_weights(&list, model->blob ? model->blob : model->const_blob, model->blob_len);
-    if (list != NULL) {
-      ret = init_rnnoise(&st->model, list);
-      opus_free(list);
+  {
+    /* The default weights are embedded LiveTrack RNNoise V1. Only the
+       temporary tensor index is allocated here, never in process_frame. */
+    const void *data = livetrack_rnnoise_data;
+    int len = livetrack_rnnoise_size;
+    WeightArray *list = NULL;
+    int ret;
+    if (model != NULL) {
+      data = model->blob ? model->blob : model->const_blob;
+      len = model->blob_len;
     }
+    if (parse_weights(&list, data, len) < 0) return -1;
+    ret = init_rnnoise(&st->model, list);
+    opus_free(list);
     if (ret != 0) return -1;
   }
-#ifndef USE_WEIGHTS_FILE
-  else {
-    int ret = init_rnnoise(&st->model, rnnoise_arrays);
-    if (ret != 0) return -1;
-  }
-#endif
   st->arch = rnn_select_arch();
 #else
   (void)model;
@@ -479,7 +481,9 @@ float rnnoise_process_frame(DenoiseState *st, float *out, const float *in) {
     for (i=0;i<NB_BANDS;i++) {
       float alpha = .6f;
       g[i] = MAX16(g[i], alpha*st->lastg[i]);
-      st->lastg[i] = g[i];
+      /* V1 carries the previous gain into the next frame in proportion
+         to the change in band energy. */
+      st->lastg[i] = MIN16(1.f, g[i]*(st->delayed_Ex[i]+1e-3f)/(Ex[i]+1e-3f));
     }
     interp_band_gain(gf, g);
 #if 1

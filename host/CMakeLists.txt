@@ -174,6 +174,8 @@ juce_add_binary_data(DirectPipeBinaryData
         Resources/icon_16.png
         Resources/icon_32.png
         Resources/icon_48.png
+        "${CMAKE_SOURCE_DIR}/thirdparty/livetrack-rnnoise/RNNoiseNotices.txt"
+        "${CMAKE_SOURCE_DIR}/thirdparty/rnnoise/COPYING"
 )
 
 juce_generate_juce_header(DirectPipe)

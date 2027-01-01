@@ -111,6 +111,10 @@ gates; keep the release as draft until they pass. See [current evidence](docs/RE
 
 ## 4.5.7 regression checks / 회귀 검증
 
+- Run `LiveTrackRNNoiseTest.*` and `BuiltinNoiseRemoval*`. Compare V1 voice probabilities and processed output with the [V1 reference](thirdparty/livetrack-rnnoise/README.md). Check 1,440 samples at 48 kHz and 1,448 at 44.1 kHz.
+- Load an existing `builtin_noise_removal` preset with bypass and a custom threshold. Check the chain order and bypass, then enable the slot and confirm the model, threshold and delay. Verify that **Credits** works offline. Check **Auto** and manual insertion separately.
+- In a temporary directory, run `tools/cmake/EmbedLiveTrackRNNoise.cmake` with missing and altered inputs. Each run must fail before emitting data. Check each packaged host for the complete pinned weights and acknowledgements.
+
 Use disposable portable profiles. Keep the original DirectPipe instance, live
 audio paths and system shortcuts separate. Record the binary identity and OS.
 

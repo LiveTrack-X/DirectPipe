@@ -3,7 +3,7 @@
 Date: 2026-11-13
 Scope: RNNoise sample-rate conversion/status and existing input/output meters.
 This behavior shipped in 4.5.1. The checkpoints below preserve their original test runs.
-See [4.5.4 verification](RELEASE_4_5_4.md) for the current release.
+The [4.5.7 model change](../thirdparty/livetrack-rnnoise/README.md) uses LiveTrack RNNoise V1 in this signal path. Historical results below apply to the tested versions.
 The separate manual-only DSP processor
 and its in-editor spectra are described in [NoiseRemover (DSP)](DSP_NOISE_REMOVAL.md).
 

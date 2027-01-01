@@ -67,7 +67,17 @@ if(DIRECTPIPE_BUILD_HOST OR DIRECTPIPE_BUILD_RECEIVER)
     FetchContent_GetProperties(JUCE SOURCE_DIR DIRECTPIPE_JUCE_SOURCE_DIR)
     directpipe_patch_juce_endpoint_identity("${DIRECTPIPE_JUCE_SOURCE_DIR}")
 
-    # ─── RNNoise (noise suppression, BSD-3) ───
+    # RNNoise (BSD-3-Clause) with the LiveTrack RNNoise V1 model.
+    set(livetrack_weights "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/livetrack-rnnoise/livetrack_rnnoise_model.bin")
+    set(livetrack_embed "${CMAKE_CURRENT_SOURCE_DIR}/tools/cmake/EmbedLiveTrackRNNoise.cmake")
+    set(livetrack_data "${CMAKE_CURRENT_BINARY_DIR}/rnnoise-model/LiveTrackRNNoise.inc")
+    add_custom_command(
+        OUTPUT "${livetrack_data}"
+        COMMAND "${CMAKE_COMMAND}" "-DINPUT=${livetrack_weights}" "-DOUTPUT=${livetrack_data}" -P "${livetrack_embed}"
+        DEPENDS "${livetrack_weights}" "${livetrack_embed}"
+        COMMENT "Checking and embedding LiveTrack RNNoise V1"
+        VERBATIM
+    )
     add_library(rnnoise STATIC
         thirdparty/rnnoise/src/denoise.c
         thirdparty/rnnoise/src/celt_lpc.c
@@ -76,10 +86,12 @@ if(DIRECTPIPE_BUILD_HOST OR DIRECTPIPE_BUILD_RECEIVER)
         thirdparty/rnnoise/src/nnet_default.c
         thirdparty/rnnoise/src/pitch.c
         thirdparty/rnnoise/src/rnn.c
-        thirdparty/rnnoise/src/rnnoise_data.c
+        thirdparty/livetrack-rnnoise/model.c
+        "${livetrack_data}"
         thirdparty/rnnoise/src/rnnoise_tables.c
         thirdparty/rnnoise/src/parse_lpcnet_weights.c
     )
+    target_include_directories(rnnoise PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/rnnoise-model")
     # x86-specific RNNoise optimizations — skip on ARM (macOS M-series, Linux aarch64)
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|i686|x86")
         target_sources(rnnoise PRIVATE
@@ -98,6 +110,10 @@ if(DIRECTPIPE_BUILD_HOST OR DIRECTPIPE_BUILD_RECEIVER)
     endif()
     if(MSVC)
         target_compile_options(rnnoise PRIVATE /W0)
+        # MSVC x64 guarantees SSE2 but does not set the macro used by vec.h.
+        if(MSVC_C_ARCHITECTURE_ID STREQUAL "x64")
+            target_compile_definitions(rnnoise PRIVATE __SSE2__=1)
+        endif()
     else()
         target_compile_options(rnnoise PRIVATE -w)
     endif()

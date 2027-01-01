@@ -84,7 +84,7 @@ LatencyMonitor.markCallbackEnd()
 | `SafetyLimiter.h/cpp` | RT-safe global Safety Guard (legacy class name). Atomic params (enabled, ceiling). Zero-latency stereo-linked sample-peak guard, instant attack, 50ms release smoothing, hard ceiling clamp. GR feedback for UI. Final `Safety Volume` trim (enable + dB) is applied in `AudioEngine` after guard processing |
 | `DeviceState.h` | 디바이스 연결 상태 열거형 (header-only). DeviceState enum + transition() + deviceStateToString() |
 | `BuiltinFilter.h/cpp` | 내장 HPF + LPF 필터 (AudioProcessor 상속). IIR 2차 버터워스. RT-safe. PDC 0 |
-| `BuiltinNoiseRemoval.h/cpp` | 내장 RNNoise, 독립 L/R, 8-192 kHz 내부 변환. 48 kHz에서 FIFO 480 + RNNoise 내부 960 = PDC 1440 samples. 지원 밖/미준비는 패스스루. power-of-two 출력 FIFO로 카운터 wrap 순서 보존 |
+| `BuiltinNoiseRemoval.h/cpp` | 내장 LiveTrack RNNoise V1, 독립 L/R, 8-192 kHz 내부 변환. 48 kHz에서 FIFO 480 + RNNoise 내부 960 = PDC 1440 samples. 지원 밖/미준비는 패스스루. power-of-two 출력 FIFO로 카운터 wrap 순서 보존 |
 | `StreamingStftDenoiser.h` | 사전 할당 STFT/Wiener mono core; native 8-192kHz, N-sample WOLA delay, frozen/adaptive noise profiles |
 | `BuiltinNoiseRemovalDSP.h/cpp` | Manually added DSP noise remover with Auto tracking and user-timed Learn. Both report 256 samples at 48 kHz. Presets retain tuning and the last successful capture. Unfinished learning and momentary Noise Only are temporary |
 | `StreamingSincResampler.h` | 사전 할당된 128-tap low-pass sinc 변환기. 비48 kHz RNNoise 경로 전용; Receiver 리샘플링과 독립 |

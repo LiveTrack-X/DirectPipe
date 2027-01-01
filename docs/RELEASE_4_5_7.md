@@ -7,7 +7,13 @@ Node.js 24 and Stream Deck 7.1 or later. The public baseline for these tests
 was [4.5.6](RELEASE_4_5_6.md). See the [change notes](ReleaseNote.md)
 and [regression checklist](../TESTING.md#457-regression-checks--회귀-검증).
 
-## Windows
+## Built-in LiveTrack RNNoise V1
+
+4.5.7 replaces the built-in neural model. [Weights and processing details](../thirdparty/livetrack-rnnoise/README.md) include the source digest and dataset credits. On Windows x64, the DirectPipe and upstream v0.0.1 engines produced byte-identical audio and voice probabilities on a deterministic 60-frame pulse/noise test and 914 frames of a padded offline speech/noise fixture. These measurements precede the host gate. They cover neither the external VST controls nor live listening quality.
+
+The Windows Release suite passed all 984 tests with local fixtures and no skips. The host processed eight offline sample rates from 8 to 192 kHz. Native 48 kHz reported 1,440 samples and 44.1 kHz reported 1,448. An older preset with a bypassed neural slot preserved chain order, strength and an explicit 0.41 threshold. The V1 slot added 1,440 samples after enabling it. Missing and single-bit-modified weights each stopped the embedding step.
+
+## Windows before the model change
 
 Two Release test runs each passed all 981 tests with zero failures or skips.
 The second run rebuilt the host tests to include the latest shortcut editor.

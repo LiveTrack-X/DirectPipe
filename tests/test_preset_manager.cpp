@@ -1845,6 +1845,58 @@ TEST_F(PresetManagerPortableTest, TransactionalPresetLoadCommitsCompleteBuiltinC
 #endif
 }
 
+TEST_F(PresetManagerPortableTest, LegacyNoiseRemovalLoadsLiveTrackV1AndPreservesGateAndBypass) {
+    juce::MessageManager::getInstance();
+    AudioEngine target;
+    auto& chain = target.getVSTChain();
+    chain.prepareToPlay(48000.0, 128);
+    PresetManager manager(target);
+    auto legacy = juce::JSON::parse(R"({"version":4,"plugins":[
+        {"type":"builtin_filter","name":"Filter","bypassed":false},
+        {"type":"builtin_noise_removal","name":"Noise Removal","bypassed":true}
+    ]})");
+    const auto oldState = blockFromText(R"({"strength":2,"vadThreshold":0.41})");
+    legacy["plugins"][1].getDynamicObject()->setProperty("state", oldState.toBase64Encoding());
+#if JUCE_WINDOWS
+    // Exercise the async factory where the harness can pump its message queue.
+    std::atomic<bool> completed{false};
+    bool loaded = false;
+    manager.importFromJSONTransactionalAsync(juce::JSON::toString(legacy), nullptr, nullptr, [&](bool ok) {
+        loaded = ok;
+        completed.store(true, std::memory_order_release);
+    });
+    ASSERT_TRUE(pumpMessagesUntil(completed));
+    ASSERT_TRUE(loaded);
+#else
+    ASSERT_TRUE(manager.importFromJSON(juce::JSON::toString(legacy)));
+#endif
+    ASSERT_EQ(chain.getPluginCount(), 2);
+    ASSERT_EQ(chain.getPluginSlot(0)->type, PluginSlot::Type::BuiltinFilter);
+    const auto* slot = chain.getPluginSlot(1);
+    ASSERT_NE(slot, nullptr);
+    ASSERT_EQ(slot->type, PluginSlot::Type::BuiltinNoiseRemoval);
+    EXPECT_TRUE(chain.isPluginBypassed(1));
+    const auto saved = juce::JSON::parse(manager.exportToJSON());
+    EXPECT_EQ(saved["plugins"][1]["type"].toString(), "builtin_noise_removal");
+    EXPECT_TRUE(static_cast<bool>(saved["plugins"][1]["bypassed"]));
+    const int otherDelay = chain.getTotalChainPDC();
+    chain.setPluginBypassed(1, false);
+    auto* processor = dynamic_cast<BuiltinNoiseRemoval*>(chain.getPluginSlot(1)->getProcessor());
+    ASSERT_NE(processor, nullptr);
+    EXPECT_TRUE(processor->getStatusText().contains("LiveTrack RNNoise V1"));
+    EXPECT_EQ(processor->getStrength(), 2);
+    EXPECT_FLOAT_EQ(processor->getVadThreshold(), 0.41f);
+    EXPECT_EQ(chain.getTotalChainPDC(), otherDelay + 1440);
+
+    // Reload the saved preset through the synchronous path as well.
+    ASSERT_TRUE(manager.importFromJSON(juce::JSON::toString(saved)));
+    EXPECT_TRUE(chain.isPluginBypassed(1));
+    EXPECT_EQ(chain.getTotalChainPDC(), otherDelay);
+    processor = dynamic_cast<BuiltinNoiseRemoval*>(chain.getPluginSlot(1)->getProcessor());
+    ASSERT_NE(processor, nullptr);
+    EXPECT_FLOAT_EQ(processor->getVadThreshold(), 0.41f);
+}
+
 TEST_F(PresetManagerPortableTest, DspNoiseRemoverRoundTripsThroughAsyncPresetFactory) {
 #if ! JUCE_WINDOWS
     GTEST_SKIP() << "Deterministic JUCE message-queue pumping is Windows-only";

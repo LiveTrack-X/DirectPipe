@@ -95,14 +95,14 @@ Input → [1. Filter] → [2. Noise Removal] → [3. Auto Gain / Limiter] → [G
 - Auto Gain 전에 제거해야 LUFS 측정이 험에 의해 왜곡되지 않음 / Must be removed before Auto Gain so LUFS measurement is not skewed by hum
 - 가장 가벼운 처리(IIR 필터)이며 보고 알고리즘 레이턴시 0 samples / Lightest processing (IIR filter), with zero reported algorithmic-latency samples
 
-#### 2번: Noise Removal (RNNoise) / Stage 2: Noise Removal (RNNoise)
+#### 2번: Noise Removal (LiveTrack RNNoise V1) / Stage 2: Noise Removal (LiveTrack RNNoise V1)
 
 **필터 후, AGC 전에 위치하는 이유**: 깨끗한 신호에서 LUFS를 측정해야 정확합니다.
 
 **Why it is placed after Filter and before AGC**: LUFS must be measured on a clean signal for accuracy.
 
 - 소음이 섞인 상태에서 LUFS를 측정하면 AGC가 소음 레벨을 포함해서 게인을 계산 → 목소리가 의도보다 작아짐 / Measuring LUFS with noise mixed in causes AGC to include noise level in gain calculation -> voice becomes quieter than intended
-- RNNoise는 48kHz 고정이므로 필터로 불필요한 대역을 미리 제거하면 뉴럴넷의 부담이 줄어듦 / Since RNNoise operates at a fixed 48kHz, pre-filtering unnecessary bands reduces the neural network's burden
+- 4.5.7의 Auto는 필터를 거친 오디오를 내장 LiveTrack RNNoise V1으로 보냅니다. 각 프레임은 48 kHz 기준 480샘플입니다. / Auto sends filtered audio to the built-in LiveTrack RNNoise V1 engine in 480-sample frames at 48 kHz.
 
 #### 3번: Auto Gain (LUFS Leveler) / Stage 3: Auto Gain (LUFS Leveler)
 
@@ -145,7 +145,7 @@ Reasons for separation:
 현재 Noise Removal은 8-192 kHz를 내부 48 kHz로 변환하여 처리합니다. 48 kHz는 기존 경로를 유지합니다.
 
 Noise Removal supports 8-192 kHz through internal conversion around the
-48 kHz RNNoise engine. Native 48 kHz retains the original path.
+48 kHz LiveTrack RNNoise V1 engine. Native 48 kHz skips conversion.
 
 체인과 편집창에 실제 처리 상태를 표시하며, 지원 범위 밖의 주파수나 준비 실패 시 원음을 통과시키고 비활성 이유를 표시합니다.
 
@@ -236,12 +236,12 @@ Why 60Hz was chosen:
 - Does not affect low-pitched male voices (85Hz fundamental)
 - Also removes low-frequency impact from keyboard typing (~30-80Hz)
 
-### Noise Removal (RNNoise)
+### Noise Removal (LiveTrack RNNoise V1)
 
 | 파라미터 / Parameter | 값 / Value | 근거 / Rationale |
 |---|---|---|
-| **Strength** | **Standard** | Light(0.50)는 배경 소음이 남음, Aggressive(0.90)는 목소리 끝이 잘림 / Light (0.50) leaves background noise, Aggressive (0.90) clips voice tails |
-| **VAD threshold** | **0.70** | 일반 대화 속도에서 자연스러운 음성/비음성 구분. 0.60은 오탐 多, 0.80은 부드러운 발화 누락 / Natural voice/non-voice separation at normal speech pace. 0.60 has many false positives, 0.80 misses soft speech |
+| **Strength** | **Standard** | Light(0.50)는 게이트가 쉽게 열리고 Aggressive(0.90)는 더 높은 음성 확률을 요구합니다. / Light (0.50) opens the gate more easily. Aggressive (0.90) requires higher voice probability. |
+| **VAD threshold** | **0.70** | V1 적용 후 음성 감지 결과가 바뀔 수 있습니다. 기존 프리셋의 사용자 지정 임계값을 유지합니다. / V1 can change voice probabilities. Existing presets retain custom thresholds. |
 | **Hold time** | **300ms** | *(내부 상수, UI 미노출)* 단어 사이 자연스러운 쉼(200-400ms)을 커버. 너무 짧으면 단어마다 끊김, 너무 길면 소음 통과 / *(internal constant, not exposed in UI)* Covers natural pauses between words (200-400ms). Too short causes per-word clipping, too long lets noise through |
 | **Gate smoothing** | **20ms** | *(내부 상수, UI 미노출)* 5ms는 클릭 발생, 50ms는 음절 시작이 뭉개짐. 20ms는 청각적으로 감지 불가한 페이드 / *(internal constant, not exposed in UI)* 5ms causes clicks, 50ms smears syllable onsets. 20ms is a perceptually undetectable fade |
 

@@ -7,6 +7,8 @@ DirectPipe의 주요 변경 사항을 기록합니다. 이 저장소에서 관�
 
 ## [4.5.7] - Unreleased / 미공개
 
+- Replace the stock built-in RNNoise model with [LiveTrack RNNoise V1](thirdparty/livetrack-rnnoise/README.md), including the 1,536-input gain and VAD layers and energy-compensated smoothing. Keep preset identifiers, bypass, gate settings, conversion and latency reporting. The editor displays the model and includes offline credits.
+
 - Update the Stream Deck WebSocket client to `ws` 8.23.4 for [GHSA-8862-65x6-997w](https://github.com/advisories/GHSA-8862-65x6-997w) and [GHSA-25qv-j4h4-x525](https://github.com/advisories/GHSA-25qv-j4h4-x525).
 - Stream Deck 플러그인에서 보안 문제 두 건을 수정한 `ws` 8.23.4를 사용합니다.
 

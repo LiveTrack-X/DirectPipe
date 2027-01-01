@@ -194,9 +194,10 @@ External Control:
 - **Channel Mode** — 기본 입력 쌍을 사용할 때 **Stereo**는 L/R을 유지하고 **Mono**는 두 입력을 평균해 이펙트 적용 전에 양쪽으로 보냅니다. / With pair capture, **Stereo** keeps L/R separate and **Mono** sends their average to both channels before effects.
 - **입력 게인** — 0.0x~2.0x 범위, 기본값 1.0x (unity gain) — Input gain 0.0x-2.0x, default 1.0x
 - **실시간 L/R 레벨 미터** — 입력·출력 각각 독립 L/R RMS와 피크 홀드, dB 로그 스케일. 입력은 Mono 혼합·복제 전 캡처 채널에 게인·입력 뮤트를 반영, 출력은 최종 보호 후/목적지 볼륨·뮤트 전 — Independent L/R bars: input capture before Mono conversion with gain/mute applied, output after protection
+- **[LiveTrack RNNoise V1](thirdparty/livetrack-rnnoise/README.md)** — 4.5.7의 내장 Noise Removal은 별도 설치 없이 기존 프리셋과 Auto에 적용됩니다. 강도와 음성 감지 설정은 유지되며 처리음은 달라질 수 있습니다. / Built-in Noise Removal in 4.5.7 uses V1 for saved chains and Auto. Gate settings carry over. Check the sound before broadcasting.
 - **RNNoise 샘플레이트 지원** — 내장 노이즈 제거는 8-192 kHz를 내부 48 kHz로 변환하며, 48 kHz는 기존 경로를 유지합니다. 상태와 전체 처리 지연을 표시합니다 — Internal conversion supports 8-192 kHz; native 48 kHz avoids conversion. Receiver still requires matching sample rates
 - **Safety Guard** — VST 체인 이후 전역 샘플-피크 가드(legacy API/action name: SafetyLimiter). zero-latency runtime, instant attack + smooth release + hard clamp, 기본 ceiling -0.3 dBFS — Global sample-peak guard after VST chain (legacy API/action name: SafetyLimiter). Zero-latency runtime with instant attack + smooth release + hard clamp, default ceiling -0.3 dBFS
-- **내장 프로세서 / Built-in processors** — Auto 기본 구성은 Filter + Noise Removal (RNNoise) + Auto Gain입니다. / Auto defaults to Filter + Noise Removal (RNNoise) + Auto Gain. 수동 추가 / Add manually via [Add Plugin → Built-in → NoiseRemover (DSP)](docs/DSP_NOISE_REMOVAL.md).
+- **내장 프로세서 / Built-in processors** — Auto 기본 구성은 Filter + Noise Removal (LiveTrack RNNoise V1) + Auto Gain입니다. / Auto defaults to Filter + Noise Removal (LiveTrack RNNoise V1) + Auto Gain. 수동 추가 / Add manually via [Add Plugin → Built-in → NoiseRemover (DSP)](docs/DSP_NOISE_REMOVAL.md).
 - **Clock Drift Compensation** — IPC uses bidirectional drift handling with hysteresis dead-band, and Monitor output trims stale ring-buffer frames when independent device clocks drift apart (auto buffer management helps reduce clicks/pops and prevents monitor latency from growing over time) / IPC는 히스테리시스 데드 밴드를 포함한 양방향 클록 드리프트 보상을 사용하고, Monitor 출력은 독립 장치 클록이 벌어질 때 오래된 링 버퍼 프레임을 정리합니다 (자동 버퍼 관리로 끊김/팝을 완화하고 모니터 지연 누적을 제한)
 
 ### 외부 제어 / External Control
@@ -384,7 +385,7 @@ plugins/receiver/         Receiver VST2/VST3/AU plugin (for OBS/DAW)
 com.directpipe.directpipe.sdPlugin/  Stream Deck plugin (Node.js, SDK v3)
 dist/                     Packaged plugin (.streamDeckPlugin) + marketplace assets
 tests/                    Unit tests (Google Test)
-thirdparty/               VST2 SDK, ASIO SDK (not included), RNNoise (BSD-3, included)
+thirdparty/               VST2 SDK, ASIO SDK (not included), RNNoise (BSD-3) and LiveTrack RNNoise V1 (GPL v3)
 ```
 
 ## 문서 / Documentation

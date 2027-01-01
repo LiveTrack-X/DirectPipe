@@ -216,6 +216,7 @@ if(DIRECTPIPE_BUILD_HOST)
     )
 
     target_link_libraries(directpipe-host-tests PRIVATE
+        DirectPipeBinaryData
         directpipe-core
         rnnoise
         GTest::gtest

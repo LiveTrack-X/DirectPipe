@@ -68,6 +68,7 @@ sudo dnf install alsa-lib-devel jack-audio-connection-kit-devel \
 ### RNNoise (Noise Suppression) / 노이즈 제거
 
 - Included in `thirdparty/rnnoise/` (BSD-3-Clause, vendored source) / `thirdparty/rnnoise/`에 포함 (BSD-3-Clause, 벤더링)
+- [LiveTrack RNNoise V1](../thirdparty/livetrack-rnnoise/README.md) is embedded in the host. Keep `thirdparty/livetrack-rnnoise/livetrack_rnnoise_model.bin` in the source checkout. CMake rejects missing or incorrect weights. / 본체에 V1 모델을 내장합니다. 원본 가중치가 없거나 해시가 다르면 빌드가 중단됩니다.
 - Built automatically by CMake as a static library / CMake에서 정적 라이브러리로 자동 빌드
 - No external download or SDK setup required / 외부 다운로드 불필요
 - Pure C — no platform-specific dependencies / 순수 C — 플랫폼 의존성 없음

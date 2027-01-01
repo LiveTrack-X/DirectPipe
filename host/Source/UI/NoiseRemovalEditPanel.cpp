@@ -2,6 +2,7 @@
 // Copyright (C) 2025 LiveTrack
 #include "NoiseRemovalEditPanel.h"
 #include "../Audio/BuiltinNoiseRemoval.h"
+#include "BinaryData.h"
 
 namespace directpipe {
 
@@ -17,7 +18,7 @@ namespace NRColors {
 NoiseRemovalEditPanel::NoiseRemovalEditPanel(BuiltinNoiseRemoval& processor)
     : AudioProcessorEditor(processor), processor_(processor)
 {
-    setSize(300, 150);
+    setSize(360, 150);
 
     // -- Strength label --
     strengthLabel_.setText("Strength:", juce::dontSendNotification);
@@ -43,6 +44,25 @@ NoiseRemovalEditPanel::NoiseRemovalEditPanel(BuiltinNoiseRemoval& processor)
     advancedToggle_.setColour(juce::ToggleButton::tickColourId, juce::Colour(NRColors::kAccent));
     advancedToggle_.onClick = [this] { updateAdvancedVisibility(); };
     addAndMakeVisible(advancedToggle_);
+
+    creditsButton_.setTooltip("LiveTrack RNNoise V1 model and license information");
+    creditsButton_.onClick = [] {
+        auto credits = std::make_unique<juce::TextEditor>();
+        credits->setSize(560, 380);
+        credits->setMultiLine(true);
+        credits->setReadOnly(true);
+        credits->setText(juce::String::fromUTF8(BinaryData::RNNoiseNotices_txt, BinaryData::RNNoiseNotices_txtSize)
+            + "\n\n" + juce::String::fromUTF8(BinaryData::COPYING, BinaryData::COPYINGSize), false);
+        credits->setCaretPosition(0);
+        juce::DialogWindow::LaunchOptions dialog;
+        dialog.content.setOwned(credits.release());
+        dialog.dialogTitle = BuiltinNoiseRemoval::kModelName;
+        dialog.dialogBackgroundColour = juce::Colour(NRColors::kBg);
+        dialog.useNativeTitleBar = true;
+        dialog.escapeKeyTriggersCloseButton = true;
+        dialog.launchAsync();
+    };
+    addAndMakeVisible(creditsButton_);
 
     // -- VAD threshold label --
     vadLabel_.setText("VAD Threshold:", juce::dontSendNotification);
@@ -99,7 +119,9 @@ void NoiseRemovalEditPanel::resized()
     area.removeFromTop(8);
 
     // Advanced toggle
-    advancedToggle_.setBounds(area.removeFromTop(rowH));
+    auto options = area.removeFromTop(rowH);
+    creditsButton_.setBounds(options.removeFromRight(80).reduced(4, 2));
+    advancedToggle_.setBounds(options);
 
     area.removeFromTop(4);
 

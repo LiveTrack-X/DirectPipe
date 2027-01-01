@@ -4,6 +4,8 @@
 #include "../host/Source/Audio/BuiltinNoiseRemoval.h"
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <memory>
 #include <vector>
 #include <limits>
 #include <thread>
@@ -43,9 +45,62 @@ protected:
 
 // 1. DefaultState: After prepareToPlay(48000, 512), verify defaults
 TEST_F(BuiltinNoiseRemovalTest, DefaultState) {
+    EXPECT_TRUE(nr.isActive());
+    EXPECT_EQ(nr.getName(), "NoiseRemoval");
+    EXPECT_TRUE(nr.getStatusText().contains("LiveTrack RNNoise V1"));
     EXPECT_EQ(nr.getLatencySamples(), 1440);
     EXPECT_FALSE(nr.needsResampling());
     EXPECT_EQ(nr.getStrength(), 1);  // Standard
+}
+
+// Reference values from LiveTrack-X/LiveTrack-RNNoise v0.0.1 using
+// rnnoise_process_frame with its V1 buffer and the default gain floor.
+// Exercise both heads and the energy transition after the pulse train.
+// Scalar and SIMD backends may round differently.
+TEST(LiveTrackRNNoiseTest, DefaultModelMatchesV1VoiceAndAudio)
+{
+    std::unique_ptr<DenoiseState, decltype(&rnnoise_destroy)> state(rnnoise_create(nullptr), rnnoise_destroy);
+    ASSERT_NE(state, nullptr);
+    ASSERT_EQ(rnnoise_get_frame_size(), 480);
+    std::uint32_t seed = 12345;
+    std::array<float, 480> input{}, output{};
+    for (int frame = 0; frame < 42; ++frame) {
+        for (size_t i = 0; i < input.size(); ++i) {
+            seed = 1664525u * seed + 1013904223u;
+            const int noise = static_cast<int>(seed >> 24) - 128;
+            const int pulse = frame >= 8 && frame < 31 && i % 240 < 12 ? 8000 : 0;
+            input[i] = static_cast<float>(noise * (frame < 8 || (frame >= 38 && frame < 40) ? 20 : 1) + pulse);
+        }
+        const float vad = rnnoise_process_frame(state.get(), output.data(), input.data());
+        double energy = 0.0;
+        for (float sample : output)
+            energy += static_cast<double>(sample) * sample;
+        const double rms = std::sqrt(energy / output.size());
+        ASSERT_TRUE(std::isfinite(rms));
+        ASSERT_GE(vad, 0.0f);
+        ASSERT_LE(vad, 1.0f);
+        if (frame == 5) {
+            EXPECT_NEAR(vad, 0.58983f, 0.005f);
+            EXPECT_NEAR(rms, 8.013, 0.25);
+        } else if (frame == 14) {
+            EXPECT_NEAR(rms, 1679.93, 3.0);
+        } else if (frame == 34) {
+            EXPECT_NEAR(rms, 62.60, 1.5);
+        } else if (frame == 40) {
+            EXPECT_NEAR(vad, 0.40234f, 0.01f);
+            EXPECT_NEAR(rms, 79.88, 2.0);
+        }
+    }
+}
+
+TEST(LiveTrackRNNoiseTest, InvalidExplicitModelCannotSilentlySelectDefault)
+{
+    alignas(64) const unsigned char truncated[32] = {};
+    std::unique_ptr<RNNModel, decltype(&rnnoise_model_free)> bad(
+        rnnoise_model_from_buffer(truncated, sizeof(truncated)), rnnoise_model_free);
+    ASSERT_NE(bad, nullptr);
+    std::unique_ptr<DenoiseState, decltype(&rnnoise_destroy)> state(rnnoise_create(bad.get()), rnnoise_destroy);
+    EXPECT_EQ(state, nullptr);
 }
 
 // Non-native rates run the 48 kHz processor through streaming conversion.
@@ -399,6 +454,7 @@ TEST(BuiltinNoiseRemovalConversionTest, OpenEditorRefreshesStatusAfterRateChange
         return juce::String();
     };
     EXPECT_TRUE(visibleStatus().contains("native 48"));
+    EXPECT_TRUE(visibleStatus().contains("LiveTrack RNNoise V1"));
     auto awaitStatus = [&](const juce::String& expected) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
         do {

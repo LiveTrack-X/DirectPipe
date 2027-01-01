@@ -24,6 +24,7 @@
 #include "PluginChainEditor.h"
 #include "PluginScanner.h"
 #include "../Audio/PluginDiscovery.h"
+#include "../Audio/BuiltinNoiseRemoval.h"
 
 namespace directpipe {
 
@@ -391,7 +392,7 @@ void PluginChainEditor::showAddPluginMenu()
     {
         juce::PopupMenu builtinMenu;
         builtinMenu.addItem(901, "Filter (HPF + LPF)");
-        builtinMenu.addItem(902, "Noise Removal (RNNoise)");
+        builtinMenu.addItem(902, juce::String("Noise Removal (") + BuiltinNoiseRemoval::kModelName + ")");
         builtinMenu.addItem(905, "NoiseRemover (DSP)");
         builtinMenu.addItem(903, "Auto Gain (LUFS AGC)");
         menu.addSubMenu("Built-in", builtinMenu);
