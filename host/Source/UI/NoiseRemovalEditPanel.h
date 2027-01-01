@@ -38,7 +38,6 @@ private:
 
     // -- Advanced section --
     juce::ToggleButton advancedToggle_{"Advanced"};
-    juce::TextButton creditsButton_{"Credits"};
     juce::Label vadLabel_;
     juce::Slider vadSlider_;
 

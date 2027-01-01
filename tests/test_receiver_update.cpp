@@ -714,7 +714,9 @@ TEST_F(ReceiverTransactionTest, PartialInstallFailureRestoresEveryTargetAndPrevi
 TEST_F(ReceiverTransactionTest, PairedUpdateCommitsHostAndReceiversTogether)
 {
     spec.skipHostUpdate = false;
+    spec.desktopIcon = "80,108,80,108,1920,1080,101,1";
     const auto run = install(); ASSERT_TRUE(run.started && run.finished); ASSERT_EQ(0, run.exitCode) << run.output;
+    EXPECT_EQ(result()["desktopIcon"].toString(), spec.desktopIcon);
     EXPECT_TRUE(static_cast<bool>(result()["success"])); EXPECT_TRUE(static_cast<bool>(result()["hostUpdated"]));
     EXPECT_EQ(version, juce::File(spec.updatedFlagPath).loadFileAsString().trim());
     EXPECT_TRUE(juce::File(spec.backupExePath).existsAsFile());

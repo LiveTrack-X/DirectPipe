@@ -42,21 +42,21 @@ void BuiltinNoiseRemoval::prepareToPlay(double sampleRate, int samplesPerBlock)
         return;
     }
 
-    // The embedded V1 weights are shared. Each channel has independent history.
+    // Create RNNoise denoise states
     destroyRNNoise();
     rnnL_ = rnnoise_create(nullptr);
     rnnR_ = rnnoise_create(nullptr);
     if (!rnnL_ || !rnnR_) {
         destroyRNNoise();
         setLatencySamples(0);
-        juce::Logger::writeToLog(juce::String("[AUDIO] Failed to initialize ") + kModelName);
         mode_.store(Mode::Unavailable, std::memory_order_release);
         return;
     }
 
     juce::Logger::writeToLog("[AUDIO] BuiltinNoiseRemoval: prepareToPlay SR="
         + juce::String(sampleRate) + " BS=" + juce::String(samplesPerBlock)
-        + " model=" + kModelName
+        + " rnnL=" + juce::String(rnnL_ != nullptr ? "OK" : "NULL")
+        + " rnnR=" + juce::String(rnnR_ != nullptr ? "OK" : "NULL")
         + " needsResampling=" + juce::String(needsResampling_.load() ? "YES" : "NO"));
 
     // Pass 1 can enqueue a complete host callback before Pass 2 drains any
@@ -177,13 +177,13 @@ void BuiltinNoiseRemoval::processBlock(juce::AudioBuffer<float>& buffer, juce::M
 juce::String BuiltinNoiseRemoval::getStatusText() const
 {
     switch (getMode()) {
-        case Mode::Native48k: return juce::String("Active: ") + kModelName + " | native 48 kHz";
+        case Mode::Native48k: return "Active: native 48 kHz";
         case Mode::Resampled: {
             const auto rate = juce::String(hostSampleRate_.load(std::memory_order_relaxed) / 1000.0, 1);
-            return juce::String("Active: ") + kModelName + " | " + rate + " -> 48 -> " + rate + " kHz";
+            return "Active: " + rate + " -> 48 -> " + rate + " kHz";
         }
         case Mode::UnsupportedRate: return "Inactive: unsupported rate (8-192 kHz)";
-        case Mode::Unavailable: return juce::String("Inactive: ") + kModelName + " unavailable";
+        case Mode::Unavailable: return "Inactive: RNNoise unavailable";
         default: return "Inactive: audio not prepared";
     }
 }
@@ -382,7 +382,7 @@ void BuiltinNoiseRemoval::getStateInformation(juce::MemoryBlock& destData)
     obj->setProperty("vadThreshold", static_cast<double>(getVadThreshold()));
 
     auto json = juce::JSON::toString(juce::var(obj.release()));
-    destData.replaceAll(json.toRawUTF8(), json.getNumBytesAsUTF8());
+    destData.replaceWith(json.toRawUTF8(), json.getNumBytesAsUTF8());
 }
 
 void BuiltinNoiseRemoval::setStateInformation(const void* data, int sizeInBytes)

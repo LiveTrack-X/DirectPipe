@@ -405,13 +405,7 @@ juce::String PresetManager::exportToJSON(bool includeLocalState)
             plugin->setProperty("bypassed", slot->bypassed);
 
             // Type field for built-in vs VST
-            switch (slot->type) {
-                case PluginSlot::Type::BuiltinFilter:       plugin->setProperty("type", "builtin_filter"); break;
-                case PluginSlot::Type::BuiltinNoiseRemoval: plugin->setProperty("type", "builtin_noise_removal"); break;
-                case PluginSlot::Type::BuiltinNoiseRemovalDSP: plugin->setProperty("type", "builtin_noise_removal_dsp"); break;
-                case PluginSlot::Type::BuiltinAutoGain:     plugin->setProperty("type", "builtin_auto_gain"); break;
-                default:                                    plugin->setProperty("type", "vst"); break;
-            }
+            plugin->setProperty("type", PluginSlot::typeId(slot->type));
 
             if (slot->type == PluginSlot::Type::VST) {
                 plugin->setProperty("path", slot->path);
@@ -1305,18 +1299,9 @@ std::vector<PresetManager::TargetPlugin> PresetManager::parseTargetPlugins(
             auto typeStr = plugin->hasProperty("type")
                 ? plugin->getProperty("type").toString()
                 : juce::String("vst");
-            if (typeStr == "builtin_filter")
-                t.type = PluginSlot::Type::BuiltinFilter;
-            else if (typeStr == "builtin_noise_removal")
-                t.type = PluginSlot::Type::BuiltinNoiseRemoval;
-            else if (typeStr == "builtin_noise_removal_dsp")
-                t.type = PluginSlot::Type::BuiltinNoiseRemovalDSP;
-            else if (typeStr == "builtin_auto_gain")
-                t.type = PluginSlot::Type::BuiltinAutoGain;
-            else
-                t.type = PluginSlot::Type::VST;
+            t.type = PluginSlot::typeFromId(typeStr);
 
-            if (plugin->hasProperty("descXml")) {
+            if (t.type == PluginSlot::Type::VST && plugin->hasProperty("descXml")) {
                 auto xmlStr = plugin->getProperty("descXml").toString();
                 if (auto xml = juce::XmlDocument::parse(xmlStr))
                     t.hasDesc = t.desc.loadFromXml(*xml);
@@ -1645,13 +1630,7 @@ juce::String PresetManager::exportChainToJSON()
             plugin->setProperty("bypassed", slot->bypassed);
 
             // Type field for built-in vs VST
-            switch (slot->type) {
-                case PluginSlot::Type::BuiltinFilter:       plugin->setProperty("type", "builtin_filter"); break;
-                case PluginSlot::Type::BuiltinNoiseRemoval: plugin->setProperty("type", "builtin_noise_removal"); break;
-                case PluginSlot::Type::BuiltinNoiseRemovalDSP: plugin->setProperty("type", "builtin_noise_removal_dsp"); break;
-                case PluginSlot::Type::BuiltinAutoGain:     plugin->setProperty("type", "builtin_auto_gain"); break;
-                default:                                    plugin->setProperty("type", "vst"); break;
-            }
+            plugin->setProperty("type", PluginSlot::typeId(slot->type));
 
             if (slot->type == PluginSlot::Type::VST) {
                 // VST plugins: save path and description XML

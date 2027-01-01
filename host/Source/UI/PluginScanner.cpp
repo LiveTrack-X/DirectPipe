@@ -22,7 +22,7 @@
  */
 
 #include "PluginScanner.h"
-#include "DpwimInstaller.h"
+#include "LegacyDpwim.h"
 #include "../Audio/PluginDiscovery.h"
 #include "../Audio/FullPluginScan.h"
 #include "../Control/ControlMapping.h"
@@ -96,8 +96,7 @@ juce::StringArray plugin_scan::loadScanFolders(const juce::File& preferences,
 bool plugin_scan::saveScanFolders(const juce::File& preferences, const juce::StringArray& folders,
                                   const juce::StringArray& defaults)
 {
-    // Keep only overrides. A new managed DPWIM installation can change the
-    // default search path between launches.
+    // Keep only overrides. Legacy VST directories may change between launches.
     juce::XmlElement xml("SCANFOLDERS");
     for (const auto& path : folders)
         if (!defaults.contains(path, !juce::File::areFileNamesCaseSensitive()))
@@ -415,9 +414,9 @@ void PluginScannerComponent::addDefaultDirectories()
     scanDirectories_.clear();
 
 #if JUCE_WINDOWS
-    const auto installedDpwim = dpwim::installedCopy(dpwim::managedRoot());
-    if (installedDpwim.success)
-        scanDirectories_.add(installedDpwim.bundle.getParentDirectory().getFullPathName());
+    const auto legacyBundle = dpwim::installedBundle(dpwim::managedRoot());
+    if (legacyBundle != juce::File())
+        scanDirectories_.add(legacyBundle.getParentDirectory().getFullPathName());
     scanDirectories_.add("C:\\Program Files\\Common Files\\VST3");
     scanDirectories_.add("C:\\Program Files (x86)\\Common Files\\VST3");
     scanDirectories_.add("C:\\Program Files\\Common Files\\VST");
@@ -589,8 +588,6 @@ void PluginScannerComponent::run()
 {
     const auto retryFile = retryFile_;
     const bool targetedScan = targetedScan_ || retryFile.isNotEmpty();
-    const auto targetedDirectory = targetedScan_ && retryFile.isEmpty() && scanDirectories_.size() == 1
-        ? juce::File(scanDirectories_[0]) : juce::File();
     const auto exe = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
     const juce::TemporaryFile folderList(".xml");
     const auto roots = "@" + folderList.getFile().getFullPathName();
@@ -636,7 +633,7 @@ void PluginScannerComponent::run()
 
     auto aliveFlag3 = alive_;
     auto* self3 = this;
-    juce::MessageManager::callAsync([aliveFlag3, self3, finalXml, childStatus, skippedFiles, targetedScan, targetedDirectory, retryFile] {
+    juce::MessageManager::callAsync([aliveFlag3, self3, finalXml, childStatus, skippedFiles, targetedScan, retryFile] {
         if (!aliveFlag3->load()) return;
         const auto parsed = juce::parseXML(finalXml);
         auto status = childStatus;
@@ -663,18 +660,6 @@ void PluginScannerComponent::run()
             library.sendChangeMessage();
         }
         self3->refreshPluginList();
-        if (targetedScan && result.wasOk() && targetedDirectory != juce::File()) {
-            const auto expectedBundle = targetedDirectory.getChildFile("DirectPipe Windows Input Mixer.vst3");
-            const auto& types = self3->displayedTypes_;
-            for (size_t row = 0; row < self3->filteredIndices_.size(); ++row) {
-                const auto& description = types[self3->filteredIndices_[row]];
-                if (dpwimBundle(description) == expectedBundle) {
-                    self3->pluginTable_.selectRow(static_cast<int>(row));
-                    self3->pluginTable_.scrollToEnsureRowIsOnscreen(static_cast<int>(row));
-                    break;
-                }
-            }
-        }
         self3->scanning_ = false;
         if (staleScan && !self3->targetedScan_) self3->addDefaultDirectories();
         self3->scanButton_.setEnabled(true);

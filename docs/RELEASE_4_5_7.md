@@ -7,15 +7,17 @@ Node.js 24 and Stream Deck 7.1 or later. The public baseline for these tests
 was [4.5.6](RELEASE_4_5_6.md). See the [change notes](ReleaseNote.md)
 and [regression checklist](../TESTING.md#457-regression-checks--회귀-검증).
 
-## Built-in LiveTrack RNNoise V1
+## Bundled effects and updates
 
-4.5.7 replaces the built-in neural model. [Weights and processing details](../thirdparty/livetrack-rnnoise/README.md) include the source digest and dataset credits. On Windows x64, the DirectPipe and upstream v0.0.1 engines produced byte-identical audio and voice probabilities on a deterministic 60-frame pulse/noise test and 914 frames of a padded offline speech/noise fixture. These measurements precede the host gate. They cover neither the external VST controls nor live listening quality.
+- Auto still uses the established Filter, Noise Removal and Auto Gain processors. The [LiveTrack RNNoise v0.0.1](https://github.com/LiveTrack-X/LiveTrack-RNNoise/tree/v0.0.1) VST3 is a separate choice. The [Windows DPWIM v0.3.5](DPWIM_WINDOWS_SETUP.md) VST3 replaces the optional installer in the menu. External presets keep their existing references.
+- On Ubuntu 24.04, the upstream Linux release binary required glibc 2.43. The unmodified source rebuild loaded with the default glibc 2.39 and an isolated 2.43 runtime. Sixteen focused tests passed in each. The two modules exchanged the same saved state, including a custom Mix value. At 44.1 and 48 kHz the maximum absolute difference for 204,800 synthetic sample values was below 0.000016 at unit full scale. This comparison does not measure listening quality.
+- On an isolated X11 display, changing the window flags after attaching the plug-in could leave an empty frame. DirectPipe now sets the flags first. The upstream and rebuilt editors rendered identically in a matched test. The DirectPipe chain reopened the editor at 48 and 44.1 kHz with Mix at 61.7% after a process restart.
+- The updated Ubuntu 24.04 WSL suite passed 811 checks with 39 skips and no failures. An isolated launch from the local Linux archive passed 146 API checks. The recorded audio progression check was skipped because physical devices were disabled.
+- Windows file replacement, rollback, desktop placement rules and notification identity passed 14 targeted checks. These used temporary paths and synthetic desktop coordinates. Explorer controls the actual layout and notification visibility. The new replacement logic applies to updates **launched by** 4.5.7. [Windows details](WINDOWS_UPDATE_RECOVERY.md).
 
-The Windows Release suite passed all 984 tests with local fixtures and no skips. The host processed eight offline sample rates from 8 to 192 kHz. Native 48 kHz reported 1,440 samples and 44.1 kHz reported 1,448. An older preset with a bypassed neural slot preserved chain order, strength and an explicit 0.41 threshold. The V1 slot added 1,440 samples after enabling it. Missing and single-bit-modified weights each stopped the embedding step.
+## Earlier Windows baseline before bundling
 
-## Windows before the model change
-
-Two Release test runs each passed all 981 tests with zero failures or skips.
+Two earlier Release test runs each passed all 981 tests with zero failures or skips.
 The second run rebuilt the host tests to include the latest shortcut editor.
 Both runs used the same packaged host. The suite included nine global shortcut
 tests, 19 control mapping tests and two WASAPI sample format checks.
@@ -42,7 +44,7 @@ and reference WASAPI RMS levels was 0.03 dB against a 0.25 dB tolerance.
 This measures input conversion on the tested device. Listening quality
 and other microphones require separate checks.
 
-## Other local checks
+## Other local checks before bundling
 
 - Linux on WSL passed 817 tests with 39 skipped. The headless API run
   passed 146 checks and skipped recorded audio progression because no
@@ -63,6 +65,6 @@ and other microphones require separate checks.
   development checkout. Verify hosted results against the target commit.
 - Confirm final archive contents, checksums, platform signing status and
   the final update path. Use the [build guide](BUILDING.md) for scan and
-  publication procedures. No 4.5.7 samples were submitted in this pass.
+  publication procedures. Previous scans remain specific to their hashes.
 - Keep live audio, physical Stream Deck controls and DAW testing separate
-  from these isolated checks. Publication remains on hold.
+  from these isolated checks. Check the public release page for availability.

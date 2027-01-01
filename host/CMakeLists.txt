@@ -26,6 +26,8 @@ target_sources(DirectPipe PRIVATE
     Source/Audio/AudioEngine.cpp
     Source/Audio/VSTChain.h
     Source/Audio/VSTChain.cpp
+    Source/Audio/BundledVst3.h
+    Source/Audio/BundledVst3.cpp
     Source/Audio/PluginPreloadCache.h
     Source/Audio/PluginPreloadCache.cpp
     Source/Audio/OutputRouter.h
@@ -57,8 +59,8 @@ target_sources(DirectPipe PRIVATE
     Source/Audio/PluginDiscovery.cpp
     Source/Audio/PluginScanWorker.cpp
     Source/Audio/FullPluginScan.cpp
-    Source/UI/DpwimInstaller.h
-    Source/UI/DpwimInstaller.cpp
+    Source/UI/LegacyDpwim.h
+    Source/UI/LegacyDpwim.cpp
     Source/UI/LevelMeter.h
     Source/UI/LevelMeter.cpp
     Source/UI/PresetManager.h
@@ -148,6 +150,7 @@ target_sources(DirectPipe PRIVATE
 # ─── Platform-specific source files ───
 if(WIN32)
     target_sources(DirectPipe PRIVATE
+        Source/Platform/Windows/DesktopIcon.cpp
         Source/Platform/Windows/WindowsAutoStart.cpp
         Source/Platform/Windows/WindowsProcessPriority.cpp
         Source/Platform/Windows/WindowsMultiInstanceLock.cpp
@@ -174,8 +177,6 @@ juce_add_binary_data(DirectPipeBinaryData
         Resources/icon_16.png
         Resources/icon_32.png
         Resources/icon_48.png
-        "${CMAKE_SOURCE_DIR}/thirdparty/livetrack-rnnoise/RNNoiseNotices.txt"
-        "${CMAKE_SOURCE_DIR}/thirdparty/rnnoise/COPYING"
 )
 
 juce_generate_juce_header(DirectPipe)
@@ -234,6 +235,7 @@ endif()
 
 target_link_libraries(DirectPipe PRIVATE
     DirectPipeBinaryData
+    DirectPipePlugins
     directpipe-core
     rnnoise
     juce::juce_audio_basics

@@ -24,7 +24,7 @@
 #include "PluginChainEditor.h"
 #include "PluginScanner.h"
 #include "../Audio/PluginDiscovery.h"
-#include "../Audio/BuiltinNoiseRemoval.h"
+#include "../Audio/BundledVst3.h"
 
 namespace directpipe {
 
@@ -310,7 +310,7 @@ void PluginChainEditor::hideLoadingState()
 {
     loading_ = false;
     pluginList_.setEnabled(true);
-    addButton_.setEnabled(!dpwimInstaller_.isBusy());
+    addButton_.setEnabled(true);
     scanButton_.setEnabled(true);
     removeButton_.setEnabled(true);
     refreshList();
@@ -392,13 +392,16 @@ void PluginChainEditor::showAddPluginMenu()
     {
         juce::PopupMenu builtinMenu;
         builtinMenu.addItem(901, "Filter (HPF + LPF)");
-        builtinMenu.addItem(902, juce::String("Noise Removal (") + BuiltinNoiseRemoval::kModelName + ")");
+        builtinMenu.addItem(902, "Noise Removal (RNNoise)");
         builtinMenu.addItem(905, "NoiseRemover (DSP)");
         builtinMenu.addItem(903, "Auto Gain (LUFS AGC)");
+        if (bundled::available(PluginSlot::Type::BuiltinLiveTrackRNNoise)) {
+            builtinMenu.addSeparator();
+            builtinMenu.addItem(906, "LiveTrack RNNoise");
+        }
+        if (bundled::available(PluginSlot::Type::BuiltinDpwim))
+            builtinMenu.addItem(904, "DPWIM (Windows Input Mixer)");
         menu.addSubMenu("Built-in", builtinMenu);
-       #if JUCE_WINDOWS
-        menu.addItem(904, "Install DPWIM / Check for Updates...", !dpwimInstaller_.isBusy());
-       #endif
         menu.addSeparator();
     }
 
@@ -443,9 +446,13 @@ void PluginChainEditor::showAddPluginMenu()
             } else if (result == 905) {
                 auto r = safeThis->vstChain_.addBuiltinProcessor(PluginSlot::Type::BuiltinNoiseRemovalDSP);
                 if (!r) juce::Logger::writeToLog("[VST] Failed to add NoiseRemover (DSP): " + r.message);
-            }
-            else if (result == 904) {
-                safeThis->installDpwim();
+            } else if (result == 904 || result == 906) {
+                const auto type = result == 904 ? PluginSlot::Type::BuiltinDpwim
+                                                : PluginSlot::Type::BuiltinLiveTrackRNNoise;
+                const auto added = safeThis->vstChain_.addBuiltinProcessor(type);
+                if (!added)
+                    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                                            bundled::name(type), added.message);
             } else if (result == 1) {
                 safeThis->addPluginFromFile();
             } else if (result == 2) {
@@ -458,9 +465,9 @@ void PluginChainEditor::showAddPluginMenu()
         });
 }
 
-void PluginChainEditor::openScannerDialog(const juce::File& directoryToScan)
+void PluginChainEditor::openScannerDialog()
 {
-    auto* scanner = new PluginScannerComponent(vstChain_, directoryToScan);
+    auto* scanner = new PluginScannerComponent(vstChain_);
     scanner->setSize(550, 500);
 
     auto safeThis = juce::Component::SafePointer<PluginChainEditor>(this);
@@ -476,31 +483,6 @@ void PluginChainEditor::openScannerDialog(const juce::File& directoryToScan)
     options.useNativeTitleBar = true;
     options.resizable = true;
     options.launchAsync();
-    if (directoryToScan.isDirectory()) scanner->startScan();
-}
-
-void PluginChainEditor::installDpwim()
-{
-   #if JUCE_WINDOWS
-    auto safeThis = juce::Component::SafePointer<PluginChainEditor>(this);
-    if (dpwimInstaller_.start(dpwim::managedRoot(), [safeThis](dpwim::Outcome result) {
-            if (!safeThis) return;
-            safeThis->addButton_.setButtonText("+ Add Plugin");
-            safeThis->addButton_.setEnabled(!safeThis->loading_);
-            if (!result.success) {
-                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "DPWIM", result.message);
-                return;
-            }
-            juce::AlertWindow::showAsync(juce::MessageBoxOptions().withIconType(juce::MessageBoxIconType::InfoIcon)
-                .withTitle("DPWIM").withMessage(result.message).withButton("Open Plugin List").withButton("Close"),
-                [safeThis, directory = result.bundle.getParentDirectory()](int button) {
-                    if (safeThis && button == 1) safeThis->openScannerDialog(directory);
-                });
-        })) {
-        addButton_.setButtonText("Checking DPWIM...");
-        addButton_.setEnabled(false);
-    }
-   #endif
 }
 
 void PluginChainEditor::addPluginFromDescription(const juce::PluginDescription& desc)

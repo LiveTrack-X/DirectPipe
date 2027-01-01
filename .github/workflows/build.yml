@@ -148,7 +148,6 @@ jobs:
         shell: pwsh
         env:
           DIRECTPIPE_TEST_STARTUP_EVIDENCE_DIR: ${{ github.workspace }}/build/test-results/startup-fixtures
-          DIRECTPIPE_DPWIM_ONLINE_SMOKE: '1'
         run: |
           # Match the existing desktop session's TEMP before creating fixtures.
           # The audio-free probe keeps its strict native-TEMP containment check.
@@ -540,7 +539,7 @@ jobs:
         timeout-minutes: 8
         run: |
           required=(libasound2-dev libjack-jackd2-dev libfreetype-dev libx11-dev
-                    libxrandr-dev libxinerama-dev libxcursor-dev libgl-dev)
+                    libxrandr-dev libxinerama-dev libxcursor-dev libgl-dev libcurl4-openssl-dev)
           missing=()
           for package in "${required[@]}"; do
             state=$(dpkg-query -W -f='${Status}' "$package" 2>/dev/null || true)

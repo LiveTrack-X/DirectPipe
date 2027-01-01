@@ -80,20 +80,24 @@ struct PluginStatusSnapshot {
  *   - builtinProcessor == nullptr
  *   - type == Type::VST
  *
- * For built-in processors (Filter, NoiseRemoval, AutoGain):
- *   - instance == nullptr    (no AudioPluginInstance -- built-in is not a VST)
- *   - builtinProcessor != nullptr (points to the corresponding compiled AudioProcessor)
- *   - type == Type::BuiltinFilter / BuiltinNoiseRemoval / BuiltinAutoGain
+ * For built-in entries, including the two private VST3 bundles:
+ *   - instance == nullptr
+ *   - builtinProcessor != nullptr (native processor or bundled AudioPluginInstance)
+ *   - type is the stable built-in identifier, independent of machine paths
  *
  * IMPORTANT: Always use getProcessor() for generic access. Never assume
  * instance is non-null without checking type first.
  */
 struct PluginSlot {
     /// Type discriminator: VST for external plugins loaded from DLL/dylib/so,
-    /// other values for built-in processors that are compiled into the host.
+    /// other values for processors provided by the host.
     /// NOTE: The serialization layer (PresetManager) uses these type values to
     /// distinguish between "load a VST from disk" and "create a built-in processor."
-    enum class Type { VST, BuiltinFilter, BuiltinNoiseRemoval, BuiltinAutoGain, BuiltinNoiseRemovalDSP };
+    enum class Type { VST, BuiltinFilter, BuiltinNoiseRemoval, BuiltinAutoGain, BuiltinNoiseRemovalDSP,
+                      BuiltinLiveTrackRNNoise, BuiltinDpwim };
+
+    static const char* typeId(Type type) noexcept;
+    static Type typeFromId(const juce::String& id) noexcept;
 
     juce::String name;
     juce::String path;           ///< fileOrIdentifier (may be shared for shell plugins)
@@ -319,7 +323,7 @@ public:
         bool bypassed = false;
         juce::MemoryBlock stateData;
         bool hasState = false;
-        PluginSlot::Type builtinType = PluginSlot::Type::VST;  ///< Non-VST = built-in processor (no DLL loading needed)
+        PluginSlot::Type builtinType = PluginSlot::Type::VST;  ///< Built-in IDs never rely on a preset's VST path.
         // Only for an unindexed path-only preset. The worker fills this before
         // posting completion so post-swap validation uses the exact class ID.
         std::shared_ptr<juce::PluginDescription> pendingDescription;
@@ -364,9 +368,9 @@ public:
      * @brief Prepare a complete replacement chain without changing the live graph.
      *
      * The background loader constructs external plug-ins on Windows and Linux.
-     * On macOS it dispatches construction to the message thread. Built-ins are
-     * constructed during the graph swap. The callback reports a complete set
-     * only after every requested external plug-in has been created.
+     * On macOS it dispatches construction to the message thread. Bundled
+     * VST3s are checked and instantiated on the message thread before the
+     * callback. Only native built-ins are constructed during the graph swap.
      */
     void prepareChainAsync(
         std::vector<PluginLoadRequest> requests,
@@ -519,6 +523,8 @@ private:
     /**
      * @brief Load a VST plugin from a description.
      */
+    std::unique_ptr<juce::AudioPluginInstance> loadBundledPlugin(
+        PluginSlot::Type type, juce::PluginDescription& desc, juce::String& error);
     std::unique_ptr<juce::AudioPluginInstance> loadPlugin(
         const juce::PluginDescription& desc, juce::String& error);
 

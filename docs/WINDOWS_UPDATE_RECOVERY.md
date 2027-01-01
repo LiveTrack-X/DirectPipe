@@ -8,6 +8,18 @@ The November 2026 investigation below covers the 4.5.0 updater. See the [4.5.2 v
 
 When normal startup cannot load a saved setup, **DirectPipe Recovery** shows the cause and the available actions. Use **Save a copy** to preserve the original files. Use **Open last working setup** or **Choose preset...** to restore devices and effects together. **Continue for now** keeps autosave paused. Reopen **Recovery...** to try again. [Recovery guide](USER_GUIDE.md#startup-recovery)
 
+## DirectPipe 4.5.7 · 바탕 화면과 알림 영역 / Desktop and notification area
+
+**기존 버전에서 4.5.7로 올릴 때는 기존 업데이터가 실행됩니다.** 새 파일 교체 방식은 4.5.7에서 다음 버전으로 업데이트할 때부터 적용됩니다. 업데이트 후에도 실행 파일 이름과 설치 폴더를 유지하세요.
+
+- **바탕 화면**에 `DirectPipe.exe` 파일을 바로 둔 경우에만 기존 위치를 기억합니다. 새 버전의 시작을 확인한 뒤 빈 자리일 때만 복원을 시도합니다. 자동 정렬이 켜져 있거나 탐색기가 다시 시작된 경우, 화면 배치가 바뀐 경우, 다른 아이콘이 그 자리에 있으면 복원을 건너뜁니다. 다른 아이콘이나 바로 가기는 옮기지 않습니다.
+- **시계 옆 알림 영역**은 4.5.7부터 같은 실행 경로에 같은 식별자를 사용합니다. 처음 한 번은 숨겨진 아이콘 메뉴에서 DirectPipe를 다시 꺼내야 할 수 있습니다. 표시 여부는 Windows와 사용자가 결정합니다. 작업 표시줄에 고정한 앱이나 레지스트리는 변경하지 않습니다.
+
+**The installed version performs the update.** Moving from 4.5.6 to 4.5.7 uses the old file replacement code. Future updates launched by 4.5.7 use Windows file replacement with a backup. Keep the executable name and installation directory unchanged.
+
+- For an executable directly on the user's desktop, the updater records its position and attempts to restore that single item after a confirmed launch. It skips restoration if auto-arrange is active, the desktop view or Explorer session changed, the position expired or another item occupies the space. Shortcuts and other icons stay untouched.
+- Starting with 4.5.7, DirectPipe uses a stable notification icon identifier for each executable path. You may need to show the icon next to the clock again once. Windows controls its visibility. DirectPipe leaves taskbar pins and registry settings alone.
+
 ## DirectPipe 4.5.6 · Windows 업데이트 / Windows updater
 
 업데이트에는 **현재 설치된 버전**의 업데이터가 사용됩니다. 4.5.5에서

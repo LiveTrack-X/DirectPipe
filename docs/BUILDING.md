@@ -48,17 +48,17 @@ Ubuntu 24.04에서 빌드한 4.5.4 배포본에는 `GLIBC_2.38`과 `GLIBCXX_3.4.
 # Ubuntu/Debian
 sudo apt-get install libasound2-dev libjack-jackd2-dev \
   libfreetype-dev libx11-dev libxrandr-dev libxinerama-dev \
-  libxcursor-dev libgl-dev
+  libxcursor-dev libgl-dev libcurl4-openssl-dev
 
 # Fedora
 sudo dnf install alsa-lib-devel jack-audio-connection-kit-devel \
   freetype-devel libX11-devel libXrandr-devel libXinerama-devel \
-  libXcursor-devel mesa-libGL-devel
+  libXcursor-devel mesa-libGL-devel libcurl-devel
 ```
 
-> **Note**: `libwebkit2gtk` and `libcurl` are NOT required — DirectPipe sets `JUCE_WEB_BROWSER=0` and `JUCE_USE_CURL=0`.
->
-> **참고**: `libwebkit2gtk`와 `libcurl`은 필요하지 않습니다 — DirectPipe는 `JUCE_WEB_BROWSER=0`과 `JUCE_USE_CURL=0`을 설정합니다.
+The host disables JUCE's browser and curl features. The bundled Linux x64 LiveTrack RNNoise VST3 uses libcurl. Install its development package for the build and keep the runtime library available.
+
+호스트는 JUCE의 브라우저와 curl 기능을 사용하지 않습니다. Linux x64용 LiveTrack RNNoise VST3에는 빌드할 때 libcurl 개발 패키지, 실행할 때 libcurl 런타임이 필요합니다.
 
 ### Optional / 선택
 
@@ -68,7 +68,6 @@ sudo dnf install alsa-lib-devel jack-audio-connection-kit-devel \
 ### RNNoise (Noise Suppression) / 노이즈 제거
 
 - Included in `thirdparty/rnnoise/` (BSD-3-Clause, vendored source) / `thirdparty/rnnoise/`에 포함 (BSD-3-Clause, 벤더링)
-- [LiveTrack RNNoise V1](../thirdparty/livetrack-rnnoise/README.md) is embedded in the host. Keep `thirdparty/livetrack-rnnoise/livetrack_rnnoise_model.bin` in the source checkout. CMake rejects missing or incorrect weights. / 본체에 V1 모델을 내장합니다. 원본 가중치가 없거나 해시가 다르면 빌드가 중단됩니다.
 - Built automatically by CMake as a static library / CMake에서 정적 라이브러리로 자동 빌드
 - No external download or SDK setup required / 외부 다운로드 불필요
 - Pure C — no platform-specific dependencies / 순수 C — 플랫폼 의존성 없음
@@ -484,14 +483,24 @@ For future promotions from preview to stable:
 2. **Before promotion**, verify a completed VirusTotal report for each exact hash. If a new submission is needed, obtain approval for the submission terms and sample sharing for those files first. Never reuse a report for a different hash, even if the name and version match.
 3. After promotion, check GitHub Latest and download the public assets again. Compare package and ZIP member hashes with the reports and applicable checksum entries.
 
-## Optional DPWIM installer
+## Bundled VST3s / 내장 VST3
 
-The host compiles DpwimInstaller, not DPWIM DSP/editor sources. The Windows menu
-installs a separate external VST3 when clicked; build and host startup do not
-download/install it. No sibling checkout, extra DSP library or vendored DPWIM
-license payload is required in the DirectPipe ZIP. The external archive retains
-its own LICENSE/README. [Setup](DPWIM_WINDOWS_SETUP.md).
+DirectPipe keeps its existing Noise Removal and Auto chain. The host embeds a separate VST3 directory, license, notices and source reference for each supported effect. This also covers Windows updates that replace only `DirectPipe.exe`. The host verifies the files on first use and before loading them from the configuration folder. No system VST installation is needed. The plug-ins keep their own editors, including any upstream links.
 
-이 메뉴는 사용자가 선택할 때 별도 Windows VST3를 설치하거나 갱신합니다.
-DirectPipe를 빌드하거나 실행할 때 DPWIM을 자동으로 내려받지 않습니다.
-[설치 방법](DPWIM_WINDOWS_SETUP.md)을 참조하세요.
+| Host | Build inputs |
+| --- | --- |
+| Windows x64 | [LiveTrackRNNoise-v0.0.1-windows.zip](https://github.com/LiveTrack-X/LiveTrack-RNNoise/releases/tag/v0.0.1) and [DPWIM-v0.3.5-Windows-x64-VST3.zip](https://github.com/LiveTrack-X/DPWIM/releases/tag/v0.3.5) |
+| macOS arm64, including the arm64 slice of a universal host | [LiveTrackRNNoise-v0.0.1-macos.zip](https://github.com/LiveTrack-X/LiveTrack-RNNoise/releases/tag/v0.0.1) for macOS 13 or later |
+| Linux x64 | Build the upstream [v0.0.1 VST3 target](https://github.com/LiveTrack-X/LiveTrack-RNNoise/tree/e6b703f8916a936ec6cf65c76cf5a336f5fce3d7) on Ubuntu 24.04 with its own JUCE 7.0.12, RNNoise 0.2, model, patches and editor. |
+
+The original Linux release binary requires `GLIBC_2.43`. A separate CMake build keeps the upstream sources intact and targets Ubuntu 24.04's runtime. Building the host with a newer system library alone would leave the original plug-in's requirement unchanged. Do not replace the user's glibc. Building on a newer distribution can raise the minimum runtime again.
+
+CMake downloads and verifies the inputs during configuration. See [archive names and SHA-256 pins](../tools/cmake/BundledVst3.cmake) and [Linux source pins and build flags](../tools/cmake/LiveTrackLinux.cmake). To use a local archive cache, pass `-DDIRECTPIPE_PLUGIN_ARCHIVE_DIR=/absolute/path`. Supply the ZIPs above for your target, or these three files on Linux x64. The host's own JUCE, GoogleTest and SDK requirements still apply.
+
+- `LiveTrack-RNNoise-e6b703f8916a936ec6cf65c76cf5a336f5fce3d7.tar.gz`
+- `JUCE-4f43011b96eb0636104cb3e433894cda98243626.tar.gz`
+- `rnnoise-0.2.tar.gz`
+
+For distribution keep the GPL license, third-party notices and corresponding source available for [LiveTrack RNNoise](https://github.com/LiveTrack-X/LiveTrack-RNNoise/tree/v0.0.1) and [DPWIM](https://github.com/LiveTrack-X/DPWIM/tree/v0.3.5). Verify the final host's embedded files against the selected inputs and Linux build output. Test loading, saved state and bypass on each supported platform.
+
+Windows와 macOS에는 공식 VST3 파일을 그대로 넣습니다. Linux x64는 Ubuntu 24.04의 기본 glibc에서 열리도록 v0.0.1 소스를 별도 빌드합니다. 배포판의 시스템 라이브러리를 직접 바꿀 필요가 없습니다. 기존 Auto와 Noise Removal은 그대로 유지됩니다. [DPWIM 사용법과 이전 프리셋](DPWIM_WINDOWS_SETUP.md)을 참고하세요.

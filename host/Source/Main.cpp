@@ -24,7 +24,9 @@
 #include <JuceHeader.h>
 #include <atomic>
 #include <mutex>
-#if ! JUCE_WINDOWS
+#if JUCE_WINDOWS
+#include "Platform/Windows/TrayIdentity.h"
+#else
 #include <csignal>
 #endif
 #include "BinaryData.h"
@@ -275,6 +277,12 @@ private:
                                      directpipe::StateBroadcaster* broadcaster = nullptr)
             : app_(app), broadcaster_(broadcaster)
         {
+           #if JUCE_WINDOWS
+            // Set this before JUCE creates the native icon. Never change the
+            // visibility preference or the layout the user chose in Explorer.
+            const auto exe = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
+            getProperties().set("directpipeTrayGuid", directpipe::windows::trayIdentity(exe.getFullPathName()));
+           #endif
             normalSmallIcon_ = juce::ImageFileFormat::loadFrom(
                 BinaryData::icon_16_png, BinaryData::icon_16_pngSize);
             normalLargeIcon_ = juce::ImageFileFormat::loadFrom(

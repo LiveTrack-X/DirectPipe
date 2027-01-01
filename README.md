@@ -55,25 +55,18 @@ Apply VST plugins (noise removal, EQ, compressor, etc.) to your USB mic and deli
   <em>DirectPipe 4.5.4 · The default Auto chain and stereo meters with a simulated device and test signal.</em>
 </p>
 
-### Windows 앱·데스크톱 오디오도 함께 믹스하기: DPWIM
+### LiveTrack RNNoise와 DPWIM / Bundled effects
 
-> 🎛️ **Companion project: [DirectPipe Windows Input Mixer (DPWIM)](https://github.com/LiveTrack-X/DPWIM)**
->
-> DirectPipe의 마이크/VST 체인은 그대로 유지하면서 선택한 Windows 앱이나
-> 데스크톱 소리를 함께 믹스하려면 DPWIM을 일반 64-bit VST2/VST3 이펙트로
-> 체인에 추가할 수 있습니다.
->
-> Keep your DirectPipe microphone/VST chain and mix selected Windows
-> applications or desktop audio by loading DPWIM as a regular 64-bit VST2/VST3
-> effect.
+**+ Add Plugin → Built-in**에서 선택하고 **Edit**을 누르면 각 플러그인의 원래 화면이 열립니다. 별도 설치나 검색이 필요 없습니다. **Auto**의 기본 노이즈 제거와 저장해 둔 체인은 그대로 유지됩니다.
 
-- **최대 4개 캡처 소스** — 앱 또는 데스크톱을 선택하고 소스별 ON/OFF·Gain·동기화 Offset 조절 / Up to four app or desktop sources with per-source ON/OFF, gain, and sync offset
-- **마이크 경로 보존** — 기존 mono/stereo 입력과 캡처 소스를 공통 latency timeline에서 믹싱 / Preserves the upstream mono/stereo path and mixes captured sources on a common latency timeline
-- **독립 companion 플러그인** — DirectPipe 런타임에 종속되지 않아 다른 호환 호스트에서도 사용 가능 / Standalone companion plug-in with no DirectPipe runtime dependency
+Choose an effect under **+ Add Plugin → Built-in** and select **Edit** to open its original controls. No separate installation or scan is required. Auto still uses **Noise Removal (RNNoise)**.
 
-Windows의 **Add Plugin → Install DPWIM / Check for Updates...**(4.5.2에서는 **Install DPWIM...**)에서 별도 VST3를 설치합니다. **Open Plugin List**로 검사한 뒤 체인에 추가하세요. / On Windows, use **Install DPWIM / Check for Updates...** (**Install DPWIM...** in 4.5.2), then **Open Plugin List** to scan and add the separate VST3.
+| 효과 / Effect | 용도 / Use | 지원 환경 / Platforms |
+|---|---|---|
+| [LiveTrack RNNoise v0.0.1](https://github.com/LiveTrack-X/LiveTrack-RNNoise/releases/tag/v0.0.1) | 노이즈 제거, 모델 선택, VAD, Mix / Noise suppression, model selection, VAD and mix | Windows x64, macOS 13+ (Apple Silicon), Linux x64 (Ubuntu 24.04 build) |
+| [DPWIM v0.3.5](https://github.com/LiveTrack-X/DPWIM/releases/tag/v0.3.5) | 마이크와 앱 또는 데스크톱 소리 최대 4개 믹싱 / Mix the microphone with up to four app or desktop sources | Windows x64 |
 
-[설치와 버전별 차이 / Setup and versions](docs/DPWIM_WINDOWS_SETUP.md) · [DPWIM 프로젝트 / Project](https://github.com/LiveTrack-X/DPWIM)
+기존 외부 DPWIM을 쓰던 프리셋은 해당 파일을 계속 사용합니다. [DPWIM 설정과 기존 프리셋 / Setup and existing presets](docs/DPWIM_WINDOWS_SETUP.md).
 
 **DirectPipe는 누구를 위한 건가요? / Who is DirectPipe for?**
 
@@ -194,10 +187,9 @@ External Control:
 - **Channel Mode** — 기본 입력 쌍을 사용할 때 **Stereo**는 L/R을 유지하고 **Mono**는 두 입력을 평균해 이펙트 적용 전에 양쪽으로 보냅니다. / With pair capture, **Stereo** keeps L/R separate and **Mono** sends their average to both channels before effects.
 - **입력 게인** — 0.0x~2.0x 범위, 기본값 1.0x (unity gain) — Input gain 0.0x-2.0x, default 1.0x
 - **실시간 L/R 레벨 미터** — 입력·출력 각각 독립 L/R RMS와 피크 홀드, dB 로그 스케일. 입력은 Mono 혼합·복제 전 캡처 채널에 게인·입력 뮤트를 반영, 출력은 최종 보호 후/목적지 볼륨·뮤트 전 — Independent L/R bars: input capture before Mono conversion with gain/mute applied, output after protection
-- **[LiveTrack RNNoise V1](thirdparty/livetrack-rnnoise/README.md)** — 4.5.7의 내장 Noise Removal은 별도 설치 없이 기존 프리셋과 Auto에 적용됩니다. 강도와 음성 감지 설정은 유지되며 처리음은 달라질 수 있습니다. / Built-in Noise Removal in 4.5.7 uses V1 for saved chains and Auto. Gate settings carry over. Check the sound before broadcasting.
 - **RNNoise 샘플레이트 지원** — 내장 노이즈 제거는 8-192 kHz를 내부 48 kHz로 변환하며, 48 kHz는 기존 경로를 유지합니다. 상태와 전체 처리 지연을 표시합니다 — Internal conversion supports 8-192 kHz; native 48 kHz avoids conversion. Receiver still requires matching sample rates
 - **Safety Guard** — VST 체인 이후 전역 샘플-피크 가드(legacy API/action name: SafetyLimiter). zero-latency runtime, instant attack + smooth release + hard clamp, 기본 ceiling -0.3 dBFS — Global sample-peak guard after VST chain (legacy API/action name: SafetyLimiter). Zero-latency runtime with instant attack + smooth release + hard clamp, default ceiling -0.3 dBFS
-- **내장 프로세서 / Built-in processors** — Auto 기본 구성은 Filter + Noise Removal (LiveTrack RNNoise V1) + Auto Gain입니다. / Auto defaults to Filter + Noise Removal (LiveTrack RNNoise V1) + Auto Gain. 수동 추가 / Add manually via [Add Plugin → Built-in → NoiseRemover (DSP)](docs/DSP_NOISE_REMOVAL.md).
+- **내장 프로세서 / Built-in processors** — Auto 기본 구성은 Filter + Noise Removal (RNNoise) + Auto Gain입니다. / Auto defaults to Filter + Noise Removal (RNNoise) + Auto Gain. 수동 추가 / Add manually via [Add Plugin → Built-in → NoiseRemover (DSP)](docs/DSP_NOISE_REMOVAL.md).
 - **Clock Drift Compensation** — IPC uses bidirectional drift handling with hysteresis dead-band, and Monitor output trims stale ring-buffer frames when independent device clocks drift apart (auto buffer management helps reduce clicks/pops and prevents monitor latency from growing over time) / IPC는 히스테리시스 데드 밴드를 포함한 양방향 클록 드리프트 보상을 사용하고, Monitor 출력은 독립 장치 클록이 벌어질 때 오래된 링 버퍼 프레임을 정리합니다 (자동 버퍼 관리로 끊김/팝을 완화하고 모니터 지연 누적을 제한)
 
 ### 외부 제어 / External Control
@@ -385,7 +377,7 @@ plugins/receiver/         Receiver VST2/VST3/AU plugin (for OBS/DAW)
 com.directpipe.directpipe.sdPlugin/  Stream Deck plugin (Node.js, SDK v3)
 dist/                     Packaged plugin (.streamDeckPlugin) + marketplace assets
 tests/                    Unit tests (Google Test)
-thirdparty/               VST2 SDK, ASIO SDK (not included), RNNoise (BSD-3) and LiveTrack RNNoise V1 (GPL v3)
+thirdparty/               VST2 SDK, ASIO SDK (not included), RNNoise (BSD-3, included)
 ```
 
 ## 문서 / Documentation

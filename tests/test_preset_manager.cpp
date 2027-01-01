@@ -9,6 +9,7 @@
 #include "UI/PresetManager.h"
 #include "Control/SettingsAutosaver.h"
 #include "Audio/PluginDiscovery.h"
+#include "Audio/BundledVst3.h"
 #include "Audio/PresetPluginResolution.h"
 #include "UI/PresetSlotBar.h"
 #include "Util/AtomicFileIO.h"
@@ -1845,57 +1846,274 @@ TEST_F(PresetManagerPortableTest, TransactionalPresetLoadCommitsCompleteBuiltinC
 #endif
 }
 
-TEST_F(PresetManagerPortableTest, LegacyNoiseRemovalLoadsLiveTrackV1AndPreservesGateAndBypass) {
-    juce::MessageManager::getInstance();
-    AudioEngine target;
-    auto& chain = target.getVSTChain();
-    chain.prepareToPlay(48000.0, 128);
-    PresetManager manager(target);
-    auto legacy = juce::JSON::parse(R"({"version":4,"plugins":[
-        {"type":"builtin_filter","name":"Filter","bypassed":false},
-        {"type":"builtin_noise_removal","name":"Noise Removal","bypassed":true}
-    ]})");
-    const auto oldState = blockFromText(R"({"strength":2,"vadThreshold":0.41})");
-    legacy["plugins"][1].getDynamicObject()->setProperty("state", oldState.toBase64Encoding());
-#if JUCE_WINDOWS
-    // Exercise the async factory where the harness can pump its message queue.
-    std::atomic<bool> completed{false};
-    bool loaded = false;
-    manager.importFromJSONTransactionalAsync(juce::JSON::toString(legacy), nullptr, nullptr, [&](bool ok) {
-        loaded = ok;
-        completed.store(true, std::memory_order_release);
-    });
-    ASSERT_TRUE(pumpMessagesUntil(completed));
-    ASSERT_TRUE(loaded);
-#else
-    ASSERT_TRUE(manager.importFromJSON(juce::JSON::toString(legacy)));
-#endif
-    ASSERT_EQ(chain.getPluginCount(), 2);
-    ASSERT_EQ(chain.getPluginSlot(0)->type, PluginSlot::Type::BuiltinFilter);
-    const auto* slot = chain.getPluginSlot(1);
-    ASSERT_NE(slot, nullptr);
-    ASSERT_EQ(slot->type, PluginSlot::Type::BuiltinNoiseRemoval);
-    EXPECT_TRUE(chain.isPluginBypassed(1));
-    const auto saved = juce::JSON::parse(manager.exportToJSON());
-    EXPECT_EQ(saved["plugins"][1]["type"].toString(), "builtin_noise_removal");
-    EXPECT_TRUE(static_cast<bool>(saved["plugins"][1]["bypassed"]));
-    const int otherDelay = chain.getTotalChainPDC();
-    chain.setPluginBypassed(1, false);
-    auto* processor = dynamic_cast<BuiltinNoiseRemoval*>(chain.getPluginSlot(1)->getProcessor());
-    ASSERT_NE(processor, nullptr);
-    EXPECT_TRUE(processor->getStatusText().contains("LiveTrack RNNoise V1"));
-    EXPECT_EQ(processor->getStrength(), 2);
-    EXPECT_FLOAT_EQ(processor->getVadThreshold(), 0.41f);
-    EXPECT_EQ(chain.getTotalChainPDC(), otherDelay + 1440);
+namespace {
+using Builtin = PluginSlot::Type;
+constexpr auto liveTrack = Builtin::BuiltinLiveTrackRNNoise;
+constexpr auto dpwimType = Builtin::BuiltinDpwim;
 
-    // Reload the saved preset through the synchronous path as well.
-    ASSERT_TRUE(manager.importFromJSON(juce::JSON::toString(saved)));
-    EXPECT_TRUE(chain.isPluginBypassed(1));
-    EXPECT_EQ(chain.getTotalChainPDC(), otherDelay);
-    processor = dynamic_cast<BuiltinNoiseRemoval*>(chain.getPluginSlot(1)->getProcessor());
-    ASSERT_NE(processor, nullptr);
-    EXPECT_FLOAT_EQ(processor->getVadThreshold(), 0.41f);
+juce::AudioProcessorParameter* namedParameter(juce::AudioProcessor& proc, const juce::String& label)
+{
+    for (auto* parameter : proc.getParameters())
+        if (parameter->getName(100) == label)
+            return parameter;
+    return nullptr;
 }
+}
+
+TEST_F(PresetManagerPortableTest, BundlesHaveSeparateStableIdsAndDoNotChangeAuto) {
+    juce::MessageManager::getInstance();
+    EXPECT_STREQ(PluginSlot::typeId(liveTrack), "builtin_livetrack_rnnoise");
+    EXPECT_STREQ(PluginSlot::typeId(dpwimType), "builtin_dpwim");
+    EXPECT_EQ(PluginSlot::typeFromId("vst"), Builtin::VST);
+    EXPECT_EQ(PluginSlot::typeFromId("builtin_noise_removal"), Builtin::BuiltinNoiseRemoval);
+    EXPECT_EQ(PluginSlot::typeFromId("builtin_livetrack_rnnoise"), liveTrack);
+    EXPECT_EQ(PluginSlot::typeFromId("builtin_dpwim"), dpwimType);
+    AudioEngine engine;
+    auto& chain = engine.getVSTChain();
+    chain.prepareToPlay(48000, 128);
+    ASSERT_TRUE(chain.addAutoProcessors().success);
+    ASSERT_TRUE(chain.addAutoProcessors().success);
+    ASSERT_EQ(chain.getPluginCount(), 3);
+    EXPECT_EQ(chain.getPluginSlot(0)->type, Builtin::BuiltinFilter);
+    EXPECT_EQ(chain.getPluginSlot(1)->type, Builtin::BuiltinNoiseRemoval);
+    EXPECT_NE(dynamic_cast<BuiltinNoiseRemoval*>(chain.getPluginSlot(1)->getProcessor()), nullptr);
+    EXPECT_EQ(chain.getPluginSlot(2)->type, Builtin::BuiltinAutoGain);
+    EXPECT_FALSE(configDir_.getChildFile("BundledPlugins").exists());
+}
+
+TEST_F(PresetManagerPortableTest, OriginalBundlesArePrivateCompleteAndVerifiedBeforeUse) {
+    const auto cache = configDir_.getChildFile("Originals");
+    for (auto type : {liveTrack, dpwimType}) {
+        juce::File bundle;
+        auto ready = bundled::prepareForTest(type, cache, bundle);
+        if (!bundled::available(type)) {
+            EXPECT_TRUE(ready.failed());
+            EXPECT_EQ(bundle, juce::File());
+            continue;
+        }
+        ASSERT_TRUE(ready.wasOk()) << ready.getErrorMessage();
+        EXPECT_TRUE(bundle.isAChildOf(cache));
+        EXPECT_TRUE(bundle.getSiblingFile("LICENSE").existsAsFile());
+        EXPECT_TRUE(bundle.getSiblingFile("THIRD_PARTY_NOTICES.md").existsAsFile());
+        EXPECT_TRUE(bundle.getSiblingFile("SOURCE.txt").loadFileAsString().contains("https://github.com/LiveTrack-X/"));
+        const auto metadata = bundle.getChildFile("Contents/Resources/moduleinfo.json");
+        ASSERT_TRUE(metadata.existsAsFile());
+        EXPECT_TRUE(metadata.loadFileAsString().contains(type == liveTrack ? "0.0.1" : "0.3.5"));
+        EXPECT_TRUE(metadata.loadFileAsString().contains(type == liveTrack
+            ? "ABCDEF019182FAEB4C7654724C74526E" : "ABCDEF019182FAEB445069704450574D"));
+       #if JUCE_WINDOWS
+        const auto binary = bundle.getChildFile("Contents/x86_64-win").getChildFile(bundle.getFileName());
+        EXPECT_EQ(juce::SHA256(binary).toHexString(), type == liveTrack
+            ? "e2eee2b0a514c53f5d30b65e4025ae4086e6614c4e68abb5e62f12763cf1fcac"
+            : "77fd5e9c1ae904db0e2b18b722a5e623b54751d79cc21fd30b104ced98223a60");
+       #elif JUCE_MAC
+        const auto binary = bundle.getChildFile("Contents/MacOS/LiveTrack RNNoise");
+        EXPECT_EQ(juce::SHA256(binary).toHexString(), "28c9484a74fe7c1a3aa78f084dbd0aca03534d54beb9d6da2fe6ef0e012c69d7");
+        EXPECT_TRUE(bundle.getChildFile("Contents/_CodeSignature/CodeResources").existsAsFile());
+       #else
+        const auto binary = bundle.getChildFile("Contents/x86_64-linux/LiveTrack RNNoise.so");
+        const auto provenance = bundle.getSiblingFile("SOURCE.txt").loadFileAsString();
+        EXPECT_TRUE(provenance.contains("e6b703f8916a936ec6cf65c76cf5a336f5fce3d7"));
+        EXPECT_TRUE(provenance.contains("VST3 SHA-256: " + juce::SHA256(binary).toHexString()));
+       #endif
+        const auto before = binary.getLastModificationTime();
+        juce::File again;
+        ASSERT_TRUE(bundled::prepareForTest(type, cache, again).wasOk());
+        EXPECT_EQ(again, bundle);
+        EXPECT_EQ(binary.getLastModificationTime(), before);
+        const auto extra = binary.getSiblingFile("unrelated.txt");
+        ASSERT_TRUE(extra.replaceWithText("keep"));
+        EXPECT_TRUE(bundled::prepareForTest(type, cache, again).failed());
+        EXPECT_EQ(extra.loadFileAsString(), "keep");
+        ASSERT_TRUE(extra.deleteFile());
+        juce::MemoryBlock bytes;
+        ASSERT_TRUE(metadata.loadFileAsData(bytes));
+        ASSERT_GT(bytes.getSize(), 0u);
+        bytes[0] ^= 1;
+        ASSERT_TRUE(metadata.replaceWithData(bytes.getData(), bytes.getSize()));
+        EXPECT_TRUE(bundled::prepareForTest(type, cache, again).failed());
+        EXPECT_EQ(juce::SHA256(metadata), juce::SHA256(bytes));
+    }
+}
+
+TEST_F(PresetManagerPortableTest, BundledFailureKeepsExistingChainAndSavedState) {
+    juce::MessageManager::getInstance();
+    AudioEngine engine;
+    auto& chain = engine.getVSTChain();
+    chain.prepareToPlay(48000, 128);
+    ASSERT_TRUE(chain.addBuiltinProcessor(Builtin::BuiltinFilter).success);
+    const auto previous = chain.getPluginSlot(0)->instanceId;
+    const auto cache = configDir_.getChildFile("BundledPlugins");
+    ASSERT_TRUE(cache.replaceWithText("reserved"));
+    for (auto type : {liveTrack, dpwimType}) {
+        EXPECT_FALSE(chain.addBuiltinProcessor(type).success);
+        VSTChain::PluginLoadRequest request;
+        request.name = bundled::name(type);
+        request.builtinType = type;
+        request.desc.fileOrIdentifier = "untrusted-preset-path.vst3";
+        VSTChain::RecoveryPlan plan;
+        EXPECT_FALSE(chain.replaceChainSync({request}, &plan));
+        EXPECT_FALSE(plan.problems.isEmpty());
+        ASSERT_EQ(chain.getPluginCount(), 1);
+        EXPECT_EQ(chain.getPluginSlot(0)->instanceId, previous);
+        EXPECT_EQ(cache.loadFileAsString(), "reserved");
+    }
+}
+
+TEST_F(PresetManagerPortableTest, OriginalVst3ProcessorsRetainTheirParametersBypassAndEditor) {
+    juce::MessageManager::getInstance();
+    // Windows may keep a VST3 module mapped until the test process exits.
+    // Keep that module out of the default cache used by failure/recovery tests.
+    juce::ScopedValueSetter<juce::File> isolate(bundled::cacheOverrideForTest(),
+        configDir_.getChildFile("Loaded-" + juce::Uuid().toString()));
+   #if JUCE_WINDOWS && JUCE_INTEL && JUCE_64BIT
+    ASSERT_TRUE(bundled::available(dpwimType));
+   #else
+    EXPECT_FALSE(bundled::available(dpwimType));
+   #endif
+   #if JUCE_MAC && JUCE_ARM
+    if (__builtin_available(macOS 13.0, *)) {
+        ASSERT_TRUE(bundled::available(liveTrack));
+    } else {
+        EXPECT_FALSE(bundled::available(liveTrack));
+    }
+   #elif (JUCE_WINDOWS || JUCE_LINUX) && JUCE_INTEL && JUCE_64BIT
+    ASSERT_TRUE(bundled::available(liveTrack));
+   #endif
+    for (auto type : {liveTrack, dpwimType}) {
+        if (!bundled::available(type)) continue;
+        SCOPED_TRACE(bundled::name(type));
+        AudioEngine engine;
+        auto& chain = engine.getVSTChain();
+        chain.prepareToPlay(48000, 128);
+        PresetManager manager(engine);
+        const auto added = chain.addBuiltinProcessor(type);
+        ASSERT_TRUE(added.success) << added.message;
+        ASSERT_EQ(chain.getPluginCount(), 1);
+        auto* vst = dynamic_cast<juce::AudioPluginInstance*>(chain.getPluginSlot(0)->getProcessor());
+        ASSERT_NE(vst, nullptr);
+        EXPECT_TRUE(vst->hasEditor());
+       #if JUCE_WINDOWS
+        {
+            std::unique_ptr<juce::AudioProcessorEditor> editor(vst->createEditorIfNeeded());
+            ASSERT_NE(editor, nullptr);
+            EXPECT_GT(editor->getWidth(), 100);
+            EXPECT_GT(editor->getHeight(), 100);
+        }
+       #endif
+        EXPECT_EQ(vst->getPluginDescription().pluginFormatName, "VST3");
+        EXPECT_EQ(vst->getPluginDescription().version, type == liveTrack ? "0.0.1" : "0.3.5");
+        EXPECT_TRUE(chain.getPluginSlot(0)->path.isEmpty());
+        if (type == liveTrack) {
+            auto* model = namedParameter(*vst, "Model");
+            ASSERT_NE(model, nullptr);
+            EXPECT_EQ(model->getCurrentValueAsText(), "LiveTrack RNNoise");
+            EXPECT_EQ(vst->getLatencySamples(), 1440);
+        }
+        const auto label = type == liveTrack ? "Mix" : "Dry Gain";
+        auto* knob = namedParameter(*vst, label);
+        ASSERT_NE(knob, nullptr);
+        knob->setValueNotifyingHost(0.5f);
+        juce::AudioBuffer<float> block(2, 128);
+        block.clear();
+        chain.processBlock(block, 128);
+        EXPECT_NEAR(knob->getValue(), 0.5f, 0.002f);
+        // Keep all loopback sources unassigned. Verify the original dry
+        // gain and the denoiser's real processing delay with synthetic input.
+        auto render = [&] {
+            for (int b = 0; b < 90; ++b) {
+                for (int c = 0; c < 2; ++c)
+                    for (int n = 0; n < 128; ++n)
+                        block.setSample(c, n, (c ? -0.15f : 0.25f)
+                            * std::sin(juce::MathConstants<float>::twoPi * n / 32.0f));
+                chain.processBlock(block, 128);
+            }
+            return block.getMagnitude(0, 0, 128);
+        };
+        const auto peak = render();
+        EXPECT_TRUE(std::isfinite(peak));
+        if (type == dpwimType) {
+            // The midpoint of the original -60..12 dB knob is -24 dB.
+            EXPECT_NEAR(peak, 0.25f * juce::Decibels::decibelsToGain(-24.0f), 0.001f);
+        } else {
+            EXPECT_GT(vst->getLatencySamples(), 0);
+            EXPECT_GT(peak, 0.001f);
+        }
+        chain.setPluginBypassed(0, true);
+        EXPECT_NEAR(render(), 0.25f, 0.0001f);
+        const auto json = manager.exportToJSON();
+        const auto node = juce::JSON::parse(json)["plugins"][0];
+        EXPECT_EQ(node["type"].toString(), PluginSlot::typeId(type));
+        EXPECT_FALSE(node.hasProperty("path"));
+        EXPECT_FALSE(node.hasProperty("descXml"));
+        EXPECT_TRUE(node["state"].toString().isNotEmpty());
+        auto check = [&] {
+            ASSERT_EQ(chain.getPluginCount(), 1);
+            const auto* slot = chain.getPluginSlot(0);
+            ASSERT_EQ(slot->type, type);
+            EXPECT_TRUE(slot->bypassed);
+            ASSERT_NE(slot->getProcessor(), nullptr);
+            auto* restored = namedParameter(*slot->getProcessor(), label);
+            ASSERT_NE(restored, nullptr);
+            EXPECT_NEAR(restored->getValue(), 0.5f, 0.002f);
+        };
+        ASSERT_TRUE(chain.removePlugin(0));
+        ASSERT_TRUE(manager.importFromJSON(json));
+        check();
+       #if JUCE_WINDOWS
+        ASSERT_TRUE(chain.removePlugin(0));
+        std::atomic<bool> completed{false};
+        bool success = false;
+        manager.importFromJSONTransactionalAsync(json, nullptr, nullptr, [&](bool ok) {
+            success = ok;
+            completed.store(true, std::memory_order_release);
+        });
+        ASSERT_TRUE(pumpMessagesUntil(completed, std::chrono::seconds(15)));
+        ASSERT_TRUE(success);
+        check();
+       #endif
+        chain.setPluginBypassed(0, false);
+        chain.prepareToPlay(44100.0, 128);
+        const auto resumed = render();
+        EXPECT_TRUE(std::isfinite(resumed));
+        EXPECT_GT(resumed, 0.001f);
+        if (type == dpwimType) EXPECT_NEAR(resumed, peak, 0.001f);
+    }
+}
+
+#if JUCE_WINDOWS
+TEST_F(PresetManagerPortableTest, BundleFailureDuringAsyncPreparationOffersOnlyReadyEffects)
+{
+    juce::MessageManager::getInstance();
+    AudioEngine engine;
+    auto& chain = engine.getVSTChain();
+    chain.prepareToPlay(48000, 128);
+    ASSERT_TRUE(chain.addBuiltinProcessor(Builtin::BuiltinAutoGain).success);
+    const auto previous = chain.getPluginSlot(0)->instanceId;
+    // Simulate a cache path occupied by an unrelated file.
+    const auto file = configDir_.getChildFile("BundledPlugins");
+    ASSERT_TRUE(file.replaceWithText("unrelated"));
+    VSTChain::PluginLoadRequest effect, plugin;
+    effect.builtinType = Builtin::BuiltinFilter;
+    effect.name = "Filter";
+    plugin.builtinType = dpwimType;
+    plugin.name = "DPWIM";
+    auto plan = std::make_shared<VSTChain::RecoveryPlan>();
+    auto done = std::make_shared<std::atomic<bool>>(false);
+    chain.onPartialPreparation = [plan](auto result) { *plan = std::move(result); };
+    chain.replaceChainAsync({effect, plugin}, [done](bool ok) {
+        EXPECT_FALSE(ok);
+        done->store(true, std::memory_order_release);
+    });
+    ASSERT_TRUE(pumpMessagesUntil(*done));
+    ASSERT_EQ(plan->available.size(), 1u);
+    EXPECT_EQ(plan->available[0].builtinType, effect.builtinType);
+    EXPECT_TRUE(plan->problems.joinIntoString(" ").contains("DPWIM"));
+    ASSERT_EQ(chain.getPluginCount(), 1);
+    EXPECT_EQ(chain.getPluginSlot(0)->instanceId, previous);
+    EXPECT_EQ(file.loadFileAsString(), "unrelated");
+}
+#endif
 
 TEST_F(PresetManagerPortableTest, DspNoiseRemoverRoundTripsThroughAsyncPresetFactory) {
 #if ! JUCE_WINDOWS

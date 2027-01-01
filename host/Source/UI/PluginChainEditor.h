@@ -24,7 +24,6 @@
 
 #include <JuceHeader.h>
 #include "../Audio/VSTChain.h"
-#include "DpwimInstaller.h"
 
 namespace directpipe {
 
@@ -102,14 +101,12 @@ private:
     friend class PluginRowComponent;
 
     void showAddPluginMenu();
-    void openScannerDialog(const juce::File& directoryToScan = {});
-    void installDpwim();
+    void openScannerDialog();
     void addPluginFromDescription(const juce::PluginDescription& desc);
     void addPluginFromFile();
     void confirmPluginRemoval(int row);
 
     VSTChain& vstChain_;
-    dpwim::Installer dpwimInstaller_;
 
     juce::ListBox pluginList_{"VST Chain"};
     juce::ToggleButton limiterButton_{"Safety Guard"};

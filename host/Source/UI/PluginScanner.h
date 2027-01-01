@@ -35,7 +35,7 @@ juce::StringArray loadScanFolders(const juce::File& preferences, const juce::Str
                                   const juce::File& legacyCache);
 bool saveScanFolders(const juce::File& preferences, const juce::StringArray& folders,
                      const juce::StringArray& defaults);
-/** Apply scanner output without letting a targeted install erase the global cache.
+/** Apply scanner output without letting a targeted scan erase the global cache.
     A nonempty managed root allows successful scans to retire only old managed
     DPWIM cache entries of the same VST3 identity; plugin files/instances stay intact. */
 void applyResults(juce::KnownPluginList& cached, const juce::XmlElement& results,
@@ -106,7 +106,7 @@ private:
     juce::TextButton skippedFilesButton_{"Skipped files"};
     bool scanning_ = false;
     bool cancelling_ = false;
-    const bool targetedScan_;  // An installer-opened window always merges into the library.
+    const bool targetedScan_;  // A targeted scan always merges into the library.
     bool forceFullScan_ = false;
     juce::String retryFile_;
     std::uint64_t scanRevision_ = 0;

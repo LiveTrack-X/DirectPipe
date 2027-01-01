@@ -3,7 +3,7 @@
 Date: 2026-11-13
 Scope: RNNoise sample-rate conversion/status and existing input/output meters.
 This behavior shipped in 4.5.1. The checkpoints below preserve their original test runs.
-The [4.5.7 model change](../thirdparty/livetrack-rnnoise/README.md) uses LiveTrack RNNoise V1 in this signal path. Historical results below apply to the tested versions.
+See [4.5.4 verification](RELEASE_4_5_4.md) for the current release.
 The separate manual-only DSP processor
 and its in-editor spectra are described in [NoiseRemover (DSP)](DSP_NOISE_REMOVAL.md).
 
@@ -31,7 +31,7 @@ and its in-editor spectra are described in [NoiseRemover (DSP)](DSP_NOISE_REMOVA
   volume/mute. Panic and device-loss reset paths clear both channels.
 - Legacy scalar telemetry remains compatible: input getter is the original
   first-channel measurement; output getter remains max(L,R). No meter field schema or
-  Receiver transport changes are introduced. DPWIM remains an external VST with the existing plugin type.
+  Receiver transport changes are introduced. The optional DPWIM entry uses its own mixer and meters.
 
 ## Validation
 
@@ -75,9 +75,7 @@ intrinsic-delay reporting and counter-wrap ordering.
 
 The owner's one-sided hardware screenshot superseded the original post-Mono
 input-meter choice. Current input bars are pre-Mono capture with gain/mute,
-while the output tap and scalar API remain unchanged. The earlier embedded-DPWIM/meter
-checkpoint is superseded by the external installer scope; current evidence is in
-[4.5.1 readiness](RELEASE_4_5_1.md). See [input meter examples](#input-meter-examples).
+while the output tap and scalar API remain unchanged. See the [4.5.1 record](RELEASE_4_5_1.md) and [input meter examples](#input-meter-examples). The current [DPWIM guide](DPWIM_WINDOWS_SETUP.md) covers the bundled original VST3.
 
 
 ## Input meter examples

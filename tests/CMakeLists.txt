@@ -106,7 +106,7 @@ if(DIRECTPIPE_BUILD_HOST)
         test_builtin_noise_removal.cpp
         test_builtin_noise_removal_dsp.cpp
         test_dsp_noise_spectrum_view.cpp
-        test_dpwim_installer.cpp
+        test_plugin_scanner.cpp
         test_builtin_auto_gain.cpp
         # Slice 7: VSTChain
         test_vst_chain.cpp
@@ -142,7 +142,8 @@ if(DIRECTPIPE_BUILD_HOST)
         ${CMAKE_SOURCE_DIR}/host/Source/UI/PluginScanner.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/Audio/PluginDiscovery.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/Audio/FullPluginScan.cpp
-        ${CMAKE_SOURCE_DIR}/host/Source/UI/DpwimInstaller.cpp
+        ${CMAKE_SOURCE_DIR}/host/Source/UI/LegacyDpwim.cpp
+        ${CMAKE_SOURCE_DIR}/host/Source/Audio/BundledVst3.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/Audio/AudioEngine.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/Audio/VSTChain.cpp
         ${CMAKE_SOURCE_DIR}/host/Source/Audio/OutputRouter.cpp
@@ -182,6 +183,7 @@ if(DIRECTPIPE_BUILD_HOST)
         configure_file(test_wasapi_sample_format.cpp.in test_wasapi_sample_format.cpp @ONLY)
         target_sources(directpipe-host-tests PRIVATE
             "${CMAKE_CURRENT_BINARY_DIR}/test_wasapi_sample_format.cpp"
+            ${CMAKE_SOURCE_DIR}/host/Source/Platform/Windows/DesktopIcon.cpp
             ${CMAKE_SOURCE_DIR}/host/Source/Platform/Windows/WindowsAutoStart.cpp
             ${CMAKE_SOURCE_DIR}/host/Source/Platform/Windows/WindowsProcessPriority.cpp
             ${CMAKE_SOURCE_DIR}/host/Source/Platform/Windows/WindowsMultiInstanceLock.cpp
@@ -216,7 +218,7 @@ if(DIRECTPIPE_BUILD_HOST)
     )
 
     target_link_libraries(directpipe-host-tests PRIVATE
-        DirectPipeBinaryData
+        DirectPipePlugins
         directpipe-core
         rnnoise
         GTest::gtest

@@ -98,16 +98,37 @@ for name in ("docs/USER_GUIDE.md", "docs/PRODUCT_SPEC.md", "docs/NOISE_LR_METERS
     for phrase in ("post mapping/gain/mute", "after channel mapping", "Mono duplication displays equal channels"):
         if phrase in content:
             errors.append(f"Obsolete input-meter semantics: {name}: {phrase}")
-for name in ("README.md", "docs/USER_GUIDE.md", "docs/PRODUCT_SPEC.md", "docs/AUTO_DESIGN.md", "docs/ARCHITECTURE.md", "docs/BUILDING.md"):
-    if "DPWIM" not in (root / name).read_text(encoding="utf-8"):
-        errors.append(f"Missing optional DPWIM setup coverage: {name}")
-for name in ("README.md", "docs/USER_GUIDE.md", "docs/PRODUCT_SPEC.md"):
+for name in ("README.md", "docs/USER_GUIDE.md", "docs/PRODUCT_SPEC.md", "docs/AUTO_DESIGN.md",
+             "docs/ARCHITECTURE.md", "docs/BUILDING.md", "dist/release_body.md"):
     current = (root / name).read_text(encoding="utf-8")
-    if "Install DPWIM" not in current:
-        errors.append(f"Missing Windows optional-installer description: {name}")
-for name in ("host/Source/Audio/VSTChain.h", "host/Source/UI/PresetManager.cpp", "host/CMakeLists.txt"):
-    if any(word in (root / name).read_text(encoding="utf-8") for word in ("BuiltinDPWIM", "builtin_dpwim", "directpipe_add_dpwim")):
-        errors.append(f"Deferred embedded DPWIM leaked into final release: {name}")
+    for effect in ("DPWIM", "LiveTrack RNNoise"):
+        if effect not in current:
+            errors.append(f"Missing bundled effect coverage for {effect}: {name}")
+    if "Install DPWIM" in current or "Update DPWIM" in current:
+        errors.append(f"Obsolete DPWIM installation action: {name}")
+
+# Both original VST3s have portable IDs. Keep Auto on the existing engine.
+chain = (root / "host/Source/Audio/VSTChain.cpp").read_text(encoding="utf-8")
+auto = chain.partition("ActionResult VSTChain::addAutoProcessors()")[2].partition("\n}")[0]
+if "BuiltinNoiseRemoval" not in auto or any(x in auto for x in ("BuiltinDpwim", "BuiltinLiveTrackRNNoise")):
+    errors.append("Unexpected Auto noise processor selection")
+# Changing always-on-top after attaching a native X11 child discards the editor.
+editor = chain.partition("void VSTChain::openPluginEditor(")[2].partition("void VSTChain::closePluginEditor(")[0]
+if not 0 <= editor.find("window->setAlwaysOnTop(") < editor.find("window->setContentOwned("):
+    errors.append("Set the native window flags before attaching VST3 editors")
+for name, required in (
+        ("host/Source/Audio/VSTChain.cpp", ("builtin_dpwim", "builtin_livetrack_rnnoise", "bundled::resolve(")),
+        ("host/Source/UI/PluginChainEditor.cpp", ("LiveTrack RNNoise", "DPWIM (Windows Input Mixer)")),
+        ("host/CMakeLists.txt", ("BundledVst3.cpp", "LegacyDpwim.cpp")),
+        ("tools/cmake/BundledVst3.cmake", ("DPWIM-v0.3.5-Windows-x64-VST3.zip",
+            "LiveTrackRNNoise-v0.0.1-windows.zip", "LiveTrackRNNoise-v0.0.1-macos.zip",
+            "directpipe_build_livetrack_linux", "EXPECTED_HASH")),
+        ("tools/cmake/LiveTrackLinux.cmake", ("LiveTrackRNNoise_VST3", "EXPECTED_HASH"))):
+    content = (root / name).read_text(encoding="utf-8")
+    if any(item not in content for item in required):
+        errors.append(f"Incomplete bundled effect integration: {name}")
+    if any(item in content for item in ("DpwimInstaller", "Install DPWIM", "Update DPWIM", "EmbedLiveTrackRNNoise")):
+        errors.append(f"Obsolete installer or port in bundled effect integration: {name}")
 report = {"version": version, "documents": inventory, "source_files": source_inventory, "errors": errors,
           "limit": "Inventory/link/pattern checks supplement manual semantic review; no full correctness proof."}
 if len(sys.argv) > 1:

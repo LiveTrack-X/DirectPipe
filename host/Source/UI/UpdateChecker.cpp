@@ -32,6 +32,7 @@
 #if JUCE_WINDOWS
 #include <windows.h>
 #include <shellapi.h>
+#include "../Platform/Windows/DesktopIcon.h"
 namespace {
     constexpr const char* kUpdateBatchFile = "_update.bat";
     constexpr const char* kUpdateDir       = "_update";
@@ -517,6 +518,14 @@ void UpdateChecker::pollStartupCompletion()
         && static_cast<bool>(result.getProperty("backupCleanupSucceeded", false))) {
         auto flag = current.getSiblingFile(kUpdatedFlag);
         if (flag.existsAsFile()) flag.deleteFile();
+        // Only after the matching startup ACK and backup cleanup. Older
+        // updaters have no position record, so leave their layout alone.
+        const auto placement = result.getProperty("desktopIcon", "").toString();
+        if (placement.isNotEmpty()) {
+            juce::Timer::callAfterDelay(600, [current, placement] {
+                windows::restoreDesktopIcon(current, placement);
+            });
+        }
         juce::Logger::writeToLog("[APP] Updated application startup and executable cleanup confirmed: " + canonical);
         const auto cleanupError = result.getProperty("downloadCleanupError", "").toString().trim();
         if (cleanupError.isNotEmpty())
@@ -992,10 +1001,11 @@ void UpdateChecker::performUpdate(bool receiverOnly,
     bool isZip = downloadUrl.endsWithIgnoreCase(".zip");
     const auto currentProcessId = static_cast<unsigned long>(::GetCurrentProcessId());
 
+    const auto desktopIcon = receiverOnly ? juce::String() : windows::captureDesktopIcon(currentExe);
     const bool workerStarted = startDownloadWorker(
         [this, alive = alive_, downloadUrl, updateDir, batchFile, currentExe,
          version, isZip, currentProcessId, progressDlg, receiverOnly, targets,
-         companionUpdate, companionDir, hostWorkDir, hostInstallStageDir]() {
+         companionUpdate, companionDir, hostWorkDir, hostInstallStageDir, desktopIcon]() {
         const auto reportProgress = [this, alive, progressDlg](double fraction, juce::String message) {
             juce::MessageManager::callAsync([this, alive, progressDlg, fraction, message] {
                 if (!alive->load() || !*progressDlg) return;
@@ -1224,6 +1234,7 @@ void UpdateChecker::performUpdate(bool receiverOnly,
         if (companionUpdate) {
             update_detail::WindowsUpdateInstallSpec spec;
             spec.currentExePath = currentExe.getFullPathName();
+            spec.desktopIcon = desktopIcon;
             spec.downloadedFilePath = downloadFile.getFullPathName();
             spec.stagedExePath = companionDir.getChildFile(kUpdateExe).getFullPathName();
             spec.backupExePath = currentExe.getSiblingFile(kBackupExe).getFullPathName();
@@ -1372,6 +1383,7 @@ void UpdateChecker::performUpdate(bool receiverOnly,
             updateDirPath, version, isZip,
         };
         hostSpec.processId = currentProcessId;
+        hostSpec.desktopIcon = desktopIcon;
         hostSpec.resultFilePath = hostResultFile.getFullPathName();
         hostSpec.logFilePath = hostLogFile.getFullPathName();
         hostSpec.previousBackupExePath = hostInstallStageDir.getChildFile("previous-backup.exe").getFullPathName();

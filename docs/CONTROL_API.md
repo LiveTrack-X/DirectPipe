@@ -384,7 +384,7 @@ Not blocked by panic mute. / 패닉 뮤트에 의해 차단되지 않음.
 | `plugins[].bypass` | boolean | Bypassed / Bypass 여부 |
 | `plugins[].loaded` | boolean | Loaded (slot not empty) / 로드 여부 |
 | `plugins[].latency_samples` | number | Plugin-reported latency in samples / 플러그인 보고 레이턴시 (샘플) |
-| `plugins[].type` | string | Plugin type: `"vst"`, `"builtin_filter"`, `"builtin_noise_removal"`, `"builtin_noise_removal_dsp"`, `"builtin_auto_gain"` / 플러그인 타입 |
+| `plugins[].type` | string | Plugin type: `"vst"`, `"builtin_filter"`, `"builtin_noise_removal"`, `"builtin_noise_removal_dsp"`, `"builtin_auto_gain"`, `"builtin_livetrack_rnnoise"`, `"builtin_dpwim"` / 플러그인 타입 |
 | `volumes.input` | number | Input gain multiplier (0.0-2.0) / 입력 게인 배수 |
 | `volumes.monitor` | number | Monitor volume (0.0-1.0) / 모니터 볼륨 |
 | `volumes.output` | number | Output volume (0.0-1.0) / 출력 볼륨 |
@@ -603,7 +603,4 @@ ws.on("message", (data) => {
 });
 ```
 
-DPWIM is an external plugin (`plugins[].type` = `vst`). The Windows installer
-is available only in the Add Plugin menu. Auto actions still add Filter + NoiseRemoval + AutoGain.
-Input UI meters are pre-Mono capture with gain/mute; scalar API input remains
-post-Mono. [Setup](DPWIM_WINDOWS_SETUP.md).
+The bundled LiveTrack RNNoise and DPWIM processors report `builtin_livetrack_rnnoise` and `builtin_dpwim`. Separately installed copies continue to report `vst`. Auto adds Filter, Noise Removal and Auto Gain. Input bars show capture levels with gain and mute before mono conversion. The scalar API input stays post-Mono. [Setup](DPWIM_WINDOWS_SETUP.md).

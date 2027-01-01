@@ -1,108 +1,35 @@
-# Windows DPWIM 설치와 업데이트
+# DPWIM in DirectPipe 4.5.7 · Windows 앱 소리 합치기
 
-DirectPipe에서 DPWIM은 **별도 VST3 플러그인**입니다. 내장 프로세서는
-Filter, Noise Removal (LiveTrack RNNoise V1), Auto Gain, NoiseRemover (DSP)의 4종입니다.
-Auto는 기존 3종(Filter, RNNoise, Auto Gain)을 구성하며, NoiseRemover (DSP)는
-수동 추가 전용입니다. DPWIM도 Auto에 포함되지 않습니다.
-DPWIM을 설치하지 않아도 DirectPipe와 내장 프로세서는 사용할 수 있습니다.
+DirectPipe for Windows x64 includes the original [DPWIM v0.3.5 preview](https://github.com/LiveTrack-X/DPWIM/releases/tag/v0.3.5) VST3. App capture uses Windows process loopback and requires Windows build 20348 or later. Check the build number with `winver`.
 
-## 설치·업데이트
+Windows x64용 DirectPipe에는 DPWIM v0.3.5 프리뷰가 들어 있습니다. 앱 소리를 캡처하려면 Windows 빌드 20348 이상이 필요합니다. `winver`에서 빌드 번호를 확인할 수 있습니다.
 
-1. Windows에서 `+ Add Plugin`을 엽니다.
-2. Built-in 바로 아래 **Install DPWIM / Check for Updates...**를 클릭합니다.
-   DirectPipe 4.5.2에서는 **Install DPWIM...**이 같은 역할을 합니다.
-3. GitHub에서 **Latest**로 지정한 릴리스를 확인합니다. 미설치 상태면 설치하고,
-   DirectPipe가 관리하는 버전보다 새 버전이 있으면 업데이트합니다.
-   같은 버전이나 더 최신 버전이면 그대로 유지합니다. 로컬 후보 빌드나
-   GitHub 사전 릴리즈는 이 메뉴로 배포되지 않습니다.
-4. 완료 창에서 **Open Plugin List**를 누르면 설치된 버전의 폴더만 별도
-   스캐너 프로세스로 검사합니다. 플러그인을 선택해 원하는 체인 위치에 추가하세요.
-5. 기존 버전을 교체하려면 현재 설정을 확인한 뒤 새 설치본을 추가·설정하고
-   프리셋/슬롯을 저장합니다. 설치 동작만으로 현재 체인이나 Auto는 바뀌지 않습니다.
+## 마이크 설정을 유지하면서 앱 소리 더하기
 
-## DirectPipe 4.5.4 출시 시점의 DPWIM 버전
+1. 기존 마이크 입력과 OUT, 모니터, Receiver 설정을 유지합니다. **+ Add Plugin → Built-in → DPWIM (Windows Input Mixer)**를 선택합니다.
+2. 마이크에만 적용할 잡음 제거와 음성 효과 뒤에 DPWIM을 놓습니다. **Edit**로 원본 믹서 화면을 엽니다. **Dry Input**을 켜 두면 앞단에서 처리한 마이크 소리도 들립니다.
+3. 소스 한 칸에서 원하는 앱을 선택해 켭니다. **Desktop**은 DirectPipe 프로세스 트리를 제외한 데스크톱 소리를 합칩니다. 소스는 최대 네 개입니다. **MAIN OUT**을 확인하면서 소스별 Gain을 맞추세요.
+4. OBS에서도 같은 앱이나 데스크톱 소리를 받고 있으면 두 번 섞일 수 있습니다. 다른 앱이 DirectPipe 출력을 다시 재생하면 되먹임이 생길 수 있습니다. 한 경로씩 확인하세요.
 
-| 항목 | [공개 프리뷰 0.3.4](https://github.com/LiveTrack-X/DPWIM/releases/tag/v0.3.4) | 0.3.5 개발 빌드 |
-|---|---|---|
-| 앱별 Gain 상한 | +12 dB | +24 dB |
-| 앱별 Sync Offset | ±200 ms | ±500 ms |
-| 앱 종료 후 재실행 | 수동 재선택 | 실행 파일 경로가 일치하면 자동 재연결 |
-| 캡처를 유지하는 개별 음소거 | 없음 | 각 소스의 `M` 버튼 |
+**M**은 해당 소리만 끕니다. 캡처와 싱크는 유지됩니다. **OFF**는 캡처와 재연결을 중지합니다. **Waiting**이 계속되면 앱 실행 여부를 확인한 뒤 **Refresh apps**로 다시 선택하세요. 앱 경로가 바뀌었거나 같은 앱을 여러 개 실행하면 자동으로 구분하기 어렵습니다. **Sync Offset**은 소리 간 시차를 맞춥니다. 캡처, 싱크 보정, 피치 처리로 전체 지연이 커질 수 있습니다.
 
-Windows용 설치 메뉴는 [공식 최신 릴리스](https://github.com/LiveTrack-X/DPWIM/releases/latest)의 Windows x64 VST3 ZIP을 사용합니다.
-DirectPipe 4.5.4 출시 시점의 설치 대상인 0.3.4는 서명되지 않은 공개 프리뷰입니다.
-DPWIM의 GitHub 배포 분류와 개발자가 설명한 제품 성숙도는 다를 수 있습니다.
-설치할 때마다 위 링크에서 최신 버전을 확인하세요.
-DirectPipe 4.5.4를 빌드하거나 설치해도 개발 중인 DPWIM 0.3.5가 함께 설치되지 않습니다.
+## Keep the microphone and add an app
 
-0.3.5 개발 빌드는 기존 자동화 범위를 유지하고 확장분을 소스별 `Boost`와
-`Extra Offset`에 저장합니다. 이전 설정을 불러오면 두 값은 0으로 시작합니다.
-소스별 `M`은 캡처와 싱크를 유지하며, `OFF`는 캡처와 재연결을 중단합니다.
-앱이 꺼져 있거나 같은 경로에 후보가 여럿이면 `Waiting`으로 표시됩니다.
-이때 **Refresh apps**로 목록을 갱신하고 원하는 프로세스를 직접 선택할 수 있습니다.
-0.3.5의 기능과 조절 범위는 개발 중인 소스 기준이며 출시 전 변경될 수 있습니다.
+1. Keep your current input, output, monitoring and Receiver routes. Choose **+ Add Plugin → Built-in → DPWIM (Windows Input Mixer)**.
+2. Place it after any effects intended for the microphone alone. Open **Edit** and leave **Dry Input** on to hear the processed microphone.
+3. Enable one of the four sources and pick an app. **Desktop** captures the desktop excluding the DirectPipe process tree. Adjust source gain while checking **MAIN OUT**.
+4. Check OBS for a second copy of the same app or desktop sound. An app that plays the DirectPipe output back into the capture path can create feedback.
 
-## 설치 위치와 기존 설치본
+**M** mutes the source while keeping capture and sync active. **OFF** stops capture and reconnection. If a source stays at **Waiting**, start the app and use **Refresh apps** to choose the process. A moved executable or multiple matches may prevent automatic selection. **Sync Offset** aligns sources. Capture, offset and pitch processing can add delay.
 
-설치본은 관리자 권한 없이 다음 사용자 폴더에서 버전별로 관리합니다.
+## 기존 설치본과 프리셋 / Existing VST3s and presets
 
-```text
-%LOCALAPPDATA%\Programs\Common\VST3\DirectPipe-DPWIM\v<version>-<id>\
-```
+기존 외부 DPWIM 프리셋은 저장된 외부 파일을 계속 사용합니다. 해당 파일을 지우거나 교체하지 마세요. 내장판으로 옮기려면 프리셋을 복사해 두고 내장판을 추가한 뒤 소스와 설정을 확인하세요. 두 인스턴스가 같은 소리를 동시에 캡처하지 않도록 주의하세요.
 
-ZIP의 LICENSE와 README도 보존합니다. 현재 관리 버전은 `installed.json`이
-가리키며, 기본 스캔 대상에도 이 버전의 폴더가 포함됩니다.
-4.5.4에서 해당 폴더를 검색 목록에서 직접 제거했다면 **+ Add Directory**로 다시 추가할 수 있습니다.
+DirectPipe no longer offers separate DPWIM install or update commands. It leaves existing external files and presets intact. Keep the external VST3 for presets that reference it. To switch, save a copy of the preset, add the bundled effect and check the sources and settings before removing the old instance from the copied chain. Avoid running two captures of the same source.
 
-업데이트는 새 폴더에 설치하며 이전 버전을 자동 삭제하지 않습니다.
-**Open Plugin List**로 새 버전의 폴더를 검사해도 이미 실행 중인 인스턴스는 그대로입니다.
-이전 파일이 남아 있으면 기존 프리셋은 저장된 경로를 우선합니다. 새 버전으로 전환하려면
-새 설치본을 체인에 추가하고 설정을 확인한 뒤 이전 인스턴스를 제거하고 저장하세요.
+The original editor can still show its own release link. Following that link opens the DPWIM project. DirectPipe refreshes the built-in copy through its own releases. On first use the host verifies and expands the effect in `BundledPlugins` under its configuration folder. If verification fails, close DirectPipe, back up only the named cache folder outside `BundledPlugins` and try again.
 
-4.5.4에서 원래 파일이 사라지면 프리셋에 저장된 포맷과 클래스 ID로
-설치본을 찾습니다. 일치하는 후보가 하나일 때만 자동 복원합니다. 여러 개가 일치하면
-현재 체인을 유지하므로 원하는 버전의 폴더를 확인한 뒤 다시 검사하세요.
+플러그인 자체 화면의 업데이트 링크는 DPWIM 프로젝트를 엽니다. 내장본은 DirectPipe에 포함된 버전을 사용합니다. 최초 사용 시 설정 폴더 아래 `BundledPlugins`에서 파일을 확인합니다. 검증에 실패하면 DirectPipe를 닫고 안내에 표시된 캐시 폴더만 다른 위치로 옮겨 보관한 뒤 다시 시도하세요. 설정 폴더 전체는 그대로 두세요.
 
-기존에 직접 설치한 VST2나 다른 폴더의 VST3도 유지합니다. Install DPWIM은
-DirectPipe가 관리하는 별도 VST3 복사본을 설치·업데이트하며, 외부 설치본을
-검색해 덮어쓰거나 제거하지 않습니다. 다른 DAW에서는 관리 버전의 폴더를 별도
-검색 경로로 지정할 수 있습니다.
-
-## 신호와 기본 설정
-
-DPWIM의 Dry Input은 **DPWIM 앞단의 마이크·효과 처리 신호**입니다. 앱 또는
-Desktop 소스를 최대 4개 합칠 수 있습니다. 앱 소리에 음성용 RNNoise나 AGC를
-적용하지 않으려면 DPWIM을 그 효과들 뒤에 배치하세요.
-
-| 항목 | 공개 DPWIM 0.3.4 동작 |
-|---|---|
-| Dry Input | 기본 ON, Gain 0 dB. OFF여도 앱 캡처는 계속됩니다. |
-| Source 1–4 | 초기 OFF. 앱 프로세스 트리 또는 Desktop 선택. |
-| Gain | 소스별 -60~+12 dB. |
-| Base Latency | 10~250 ms, 기본 10 ms. 캡처 활성 시 실제 하한은 20 ms이며 블록·싱크·피치에 따라 더 커집니다. |
-| Offset | 소스별 ±200 ms. 음수는 다른 활성 경로의 지연도 조정해 공통 타임라인을 맞춥니다. |
-| ADV | Transpose ±12 semitones, Fine Pitch ±100 cents. |
-| 내부 BYPASS | 앞단 입력 unity 통과, 캡처 소스 제외, DPWIM 보고 지연 0. |
-| OUT / SYNC | 플러그인 자체의 지연 보고. 하드웨어 왕복 지연 실측값은 아닙니다. |
-
-ASIO 마이크를 사용하면서 Windows 앱 소리를 합칠 수 있지만, Windows 프로세스
-루프백이 동작해야 합니다. Desktop은 DPWIM이 실행되는 호스트 프로세스 트리를
-제외합니다. 다른 앱이 DirectPipe 출력을 다시 재생하면 재캡처될 수 있으므로
-같은 소리를 Receiver나 다른 경로와 중복 합치지 마세요.
-이는 여러 USB 마이크를 묶거나 오인페 L/R에 독립 체인을 배치하는 기능이 아닙니다.
-
-## 실패 시 동작과 검증 범위
-
-GitHub **Latest** 릴리스에서 지정된 이름의 Windows x64 VST3 ZIP과 GitHub의 SHA-256 해시를
-확인합니다. 해시 누락·불일치, 경로 이탈·중복·과대 ZIP, 불완전한 bundle,
-다른 아키텍처·버전은 거절합니다. 네트워크·권한 실패 시 기존 설치 기록은
-유지하고 오류를 표시합니다. 실행 시 자동 다운로드하거나 백그라운드에서
-주기적으로 설치하지 않습니다.
-
-설치 마지막 단계에서 Windows가 플러그인 폴더 이동을 일시적으로 막으면 50ms 간격으로 최대 9회 재시도합니다. 잠금이 계속되면 이전 설치 기록을 유지하고 Windows 오류 코드를 표시합니다.
-
-설치 검사는 다운로드한 파일과 설치 절차를 확인합니다. 앱별 캡처와 청취 품질은
-실제 환경에서 따로 확인해야 합니다. 0.3.4에서 저장한 앱 소스를 복원한 뒤에는
-대상 앱을 다시 확인하고, 플러그인을 제거하거나 교체하기 전에 ADV 창을 닫아 주세요.
-
-[DirectPipe 4.5.2 공개판 검증](RELEASE_4_5_2.md) · [4.5.3 설치 검사](RELEASE_4_5_3.md) · [4.5.4 정식판 검증](RELEASE_4_5_4.md)
+[DPWIM controls and limitations / 세부 기능과 제약](https://github.com/LiveTrack-X/DPWIM/tree/v0.3.5) · [Build inputs / 빌드 구성](BUILDING.md)

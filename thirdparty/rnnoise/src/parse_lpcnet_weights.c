@@ -56,7 +56,6 @@ int parse_weights(WeightArray **list, const void *data, int len)
   int nb_arrays=0;
   int capacity=20;
   *list = calloc(capacity*sizeof(WeightArray), 1);
-  if (*list == NULL) return -1;
   while (len > 0) {
     int ret;
     WeightArray array = {NULL, 0, 0, 0};
@@ -64,15 +63,8 @@ int parse_weights(WeightArray **list, const void *data, int len)
     if (ret > 0) {
       if (nb_arrays+1 >= capacity) {
         /* Make sure there's room for the ending NULL element too. */
-        WeightArray *grown;
         capacity = capacity*3/2;
-        grown = realloc(*list, capacity*sizeof(WeightArray));
-        if (grown == NULL) {
-          free(*list);
-          *list = NULL;
-          return -1;
-        }
-        *list = grown;
+        *list = realloc(*list, capacity*sizeof(WeightArray));
       }
       (*list)[nb_arrays++] = array;
     } else {

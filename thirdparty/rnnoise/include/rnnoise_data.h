@@ -32,9 +32,6 @@
 
 #define GRU3_STATE_SIZE 384
 
-/* LiveTrack V1 feeds both output layers in this order. */
-#define LIVETRACK_FEATURES (CONV2_OUT_SIZE + GRU1_OUT_SIZE + GRU2_OUT_SIZE + GRU3_OUT_SIZE)
-
 #define DENSE_OUT_OUT_SIZE 32
 
 #define VAD_DENSE_OUT_SIZE 1

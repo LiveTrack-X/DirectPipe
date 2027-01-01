@@ -4,7 +4,9 @@
 
 ### 한국어
 
-- 내장 **Noise Removal**에 [LiveTrack RNNoise V1](https://github.com/LiveTrack-X/LiveTrack-RNNoise/releases/tag/v0.0.1)을 적용했습니다. 기존 프리셋과 Auto에 바로 적용되며, 강도·음성 감지 임계값·우회 설정을 유지합니다. 소리가 달라질 수 있으니 방송 전에 모니터링으로 확인해 주세요.
+- **+ Add Plugin → Built-in**에서 **LiveTrack RNNoise**를 추가하고 **Edit**로 원본 화면을 열 수 있습니다. Windows x64, macOS 13 이상 Apple Silicon, Linux x64에서 지원합니다. Linux에는 Ubuntu 24.04에서 원본 v0.0.1 소스로 다시 빌드한 VST3를 넣었습니다. 기존 Auto와 Noise Removal은 그대로입니다.
+- Windows x64에는 **DPWIM (Windows Input Mixer)** v0.3.5를 내장했습니다. 마이크 효과 뒤에 두면 앱 소리를 함께 보낼 수 있습니다. 기존 외부 DPWIM 프리셋은 원래 설치 파일을 사용합니다. DirectPipe의 별도 설치·업데이트 메뉴는 제거했습니다.
+- Windows에서 같은 경로로 실행할 때 알림 영역 아이콘을 같은 ID로 등록합니다. 첫 실행 때 표시 설정을 한 번 더 선택해야 할 수 있습니다. 4.5.7에서 다음 버전으로 업데이트할 때부터 바탕 화면에 직접 둔 실행 파일의 위치를 유지하도록 개선했습니다. 자동 정렬이 켜져 있거나 기존 자리가 찼을 때는 이동하지 않습니다.
 - Windows에서 일부 USB 마이크의 1번 채널만 선택했을 때 입력이 실제보다 크게 잡히거나 왜곡되는 문제를 수정했습니다. 기존 모노 입력과 채널 선택을 유지합니다.
 - Stream Deck 플러그인의 WebSocket 라이브러리를 보안 수정이 포함된 `ws` 8.23.4로 업데이트했습니다.
 - **Controls > Hotkeys**에서 `F8`처럼 한 키만 눌러도 등록할 수 있습니다. 단독 키는 다른 앱에서 입력할 때도 동작하므로 **Use key**로 확인하세요. 조합 키는 바로 저장됩니다. 충돌하거나 저장에 실패하면 기존 단축키를 유지합니다.
@@ -14,7 +16,9 @@
 
 ### English
 
-- Built-in **Noise Removal** now uses [LiveTrack RNNoise V1](https://github.com/LiveTrack-X/LiveTrack-RNNoise/releases/tag/v0.0.1). Existing presets and Auto use it without a separate install. Strength, voice threshold and bypass settings carry over. Preview the new sound before going live.
+- Choose **+ Add Plugin → Built-in → LiveTrack RNNoise**, then **Edit** for the original editor. Available on Windows x64, Apple Silicon with macOS 13 or later, and Linux x64. Linux uses the original v0.0.1 source rebuilt on Ubuntu 24.04. Existing Auto and Noise Removal settings are unchanged.
+- Windows x64 includes **DPWIM (Windows Input Mixer)** v0.3.5. Place it after your microphone effects to mix in app audio. DirectPipe no longer has a separate DPWIM installer or updater. Keep your external copy for presets that use it.
+- Windows now uses a consistent notification icon ID for the same executable path. You may need to show the icon again once. Updates launched from 4.5.7 onward try to keep a desktop executable in its place when auto-arrange is off and the original space is free.
 - Fixed excessive level and distortion with some USB microphones when only the first Windows input channel was selected. Existing mono and channel selections are preserved.
 - Updated the Stream Deck plug-in to `ws` 8.23.4 for two WebSocket security fixes.
 - In **Controls > Hotkeys**, press a single key such as `F8` and choose **Use key**. A single shortcut also triggers while typing in other apps. Combinations save immediately. A conflict or save failure leaves the previous shortcut in place.

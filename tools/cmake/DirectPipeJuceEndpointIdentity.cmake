@@ -4,15 +4,46 @@ function(directpipe_patch_juce_endpoint_identity source_dir)
     set(files
         modules/juce_audio_devices/audio_io/juce_AudioIODevice.h
         modules/juce_audio_devices/native/juce_WASAPI_windows.cpp
-        extras/Build/juceaide/CMakeLists.txt)
+        extras/Build/juceaide/CMakeLists.txt
+        modules/juce_gui_extra/native/juce_SystemTrayIcon_windows.cpp)
     set(original_hashes
         1234da3bd93fda2ba2b4da86df3ad96dc36a6ae976f46fc5d45dd4b66591c475
         e4c9ac34dbe02b4fe62faa9b85b4f26ecf4d1b2a4017b5d1863d637058e3ec91
-        70a92317dd9b5bb283f0d1ba0e3c7f603ccd97da322ee69d9c473ad03b690912)
+        70a92317dd9b5bb283f0d1ba0e3c7f603ccd97da322ee69d9c473ad03b690912
+        9c7532e5e80e39ba68f41ba11c71a3b558b3ceedcf2c71e363730503b73d0f11)
     set(patched_hashes
         3cf640e690127954ca94888f472b11aa133e839bfd86900310153ed526fd6926
         54f1b30deaf0e3fcfc74c1bb7bda39480f900d148cbc56e1b6d3b9fc623c225d
-        5c9549ea2698b671551498af72e50b4772ac21bccf9183e7feb56879d2a2d495)
+        5c9549ea2698b671551498af72e50b4772ac21bccf9183e7feb56879d2a2d495
+        7f8b93f917e7d8057197d908675cfaf5b3474207a24ab107b8d0200415e53338)
+    set(anchor3 [=[    void notify (DWORD message) noexcept    { Shell_NotifyIcon (message, &iconData); }]=])
+    set(replacement3 [=[    void notify (DWORD message) noexcept
+    {
+        constexpr DWORD guidFlag = 0x20; // NIF_GUID is hidden by JUCE 7's _WIN32_IE setting.
+        // DirectPipe opts in before setIconImage. Default JUCE users keep
+        // their original registration. Explorer restart also uses NIM_ADD.
+        if (message == NIM_ADD)
+        {
+            const auto id = owner.getProperties()["directpipeTrayGuid"].toString();
+            if (id.length() == 32)
+            {
+                const Uuid guid (id);
+                static_assert (sizeof (iconData.guidItem) == 16);
+                std::memcpy (&iconData.guidItem, guid.getRawData(), sizeof (iconData.guidItem));
+            }
+        }
+
+        if (! IsEqualGUID (iconData.guidItem, GUID_NULL))
+            iconData.uFlags |= guidFlag;
+
+        if (! Shell_NotifyIcon (message, &iconData) && message == NIM_ADD && (iconData.uFlags & guidFlag) != 0)
+        {
+            // Keep controls accessible if this shell rejects GUID registration.
+            iconData.guidItem = {};
+            iconData.uFlags &= ~guidFlag;
+            Shell_NotifyIcon (message, &iconData);
+        }
+    }]=])
     set(anchor0 "    virtual int getXRunCount() const noexcept;")
     set(addition0 "\n\n    /** DirectPipe host extension: exact opened Windows capture endpoint ID.\n        Returns empty when unsupported; this query never changes device state. */\n    virtual String getWindowsInputEndpointId() const { return {}; }")
     set(anchor1 "    int getXRunCount() const noexcept override              { return inputDevice != nullptr ? inputDevice->xruns : -1; }")
@@ -38,7 +69,7 @@ function(directpipe_patch_juce_endpoint_identity source_dir)
 ]=])
     set(install_prefix_line [=[            "-DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"]=])
     set(passthrough_line [=[            ${PASSTHROUGH_ARGS}]=])
-    foreach(index RANGE 0 2)
+    foreach(index RANGE 0 3)
         list(GET files ${index} relative)
         set(path "${source_dir}/${relative}")
         if(NOT EXISTS "${path}")
@@ -54,6 +85,8 @@ function(directpipe_patch_juce_endpoint_identity source_dir)
             if(index EQUAL 2)
                 string(REPLACE "${anchor2}" "${addition2}${anchor2}" content "${content}")
                 string(REPLACE "${install_prefix_line}" "${install_prefix_line}\n${passthrough_line}" content "${content}")
+            elseif(index EQUAL 3)
+                string(REPLACE "${anchor3}" "${replacement3}" content "${content}")
             elseif(actual STREQUAL original)
                 string(REPLACE "${anchor${index}}" "${anchor${index}}${addition${index}}" content "${content}")
             endif()
@@ -70,7 +103,7 @@ function(directpipe_patch_juce_endpoint_identity source_dir)
         endif()
         set(content${index} "${content}")
     endforeach()
-    foreach(index RANGE 0 2)
+    foreach(index RANGE 0 3)
         if(write${index})
             list(GET files ${index} relative)
             file(WRITE "${source_dir}/${relative}" "${content${index}}")

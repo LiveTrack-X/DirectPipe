@@ -617,7 +617,7 @@ Slots store **chain data + name** (plugins, order, bypass, parameters, slot name
 
 ## Auto 모드 (내장 프로세서) / Auto Mode (Built-in Processors)
 
-VST 플러그인 없이 마이크 처리를 제공하는 내장 프로세서 4종 중 Auto는 기존 3종을 구성합니다. NoiseRemover (DSP)는 수동 추가 전용입니다. / Four built-in processors are available; AUTO configures Filter, LiveTrack RNNoise V1 and Auto Gain. NoiseRemover (DSP) is added manually.
+VST 플러그인 없이 마이크 처리를 제공하는 내장 프로세서 4종 중 Auto는 기존 3종을 구성합니다. NoiseRemover (DSP)는 수동 추가 전용입니다. / Four built-in processors are available; AUTO configures Filter, RNNoise Noise Removal and Auto Gain. NoiseRemover (DSP) is added manually.
 
 Auto chain order: Filter -> Noise Removal -> Auto Gain -> Post Limiter -> Global Safety Guard -> Safety Volume -> Output.
 
@@ -638,15 +638,18 @@ Auto chain order: Filter -> Noise Removal -> Auto Gain -> Post Limiter -> Global
 | 프로세서 | 기능 | 기본 설정 |
 |---------|------|----------|
 | **Filter** | HPF (하이패스) + LPF (로우패스) | HPF ON 60Hz, LPF OFF |
-| **Noise Removal** | LiveTrack RNNoise V1 노이즈 제거 + VAD 게이팅 | Standard (VAD 0.70), Hold 300ms |
+| **Noise Removal** | RNNoise AI 노이즈 제거 + VAD 게이팅 | Standard (VAD 0.70), Hold 300ms |
 | **NoiseRemover (DSP)** | 수동 추가, 자동 추적 또는 직접 학습 / Add manually, then choose Auto or Learn | Auto, Reduction 12 dB |
 | **Auto Gain** | LUFS 기반 자동 볼륨 레벨러 + 고정 Post Limiter | Target -15 LUFS, Max Gain 22 dB, Limiter Ceiling -1.0 dBTP |
 
-### DPWIM 설치·업데이트 (Windows 전용)
+### 내장 VST3 / Bundled VST3 effects
 
-**+ Add Plugin → Install DPWIM / Check for Updates...**를 선택하세요. 4.5.2의 메뉴 이름은 **Install DPWIM...**입니다. [공식 최신 릴리스](https://github.com/LiveTrack-X/DPWIM/releases/latest)의 Windows x64 VST3를 설치하거나 업데이트합니다. **Open Plugin List**에서 새 설치 폴더를 검사한 뒤 원하는 위치에 추가하세요. 기존 체인과 Auto 구성은 그대로 유지됩니다. 새 버전으로 교체한 뒤 프리셋을 저장하세요. [설치 위치와 버전별 조절 범위](DPWIM_WINDOWS_SETUP.md).
+**+ Add Plugin → Built-in**에서 선택한 다음 **Edit**을 누르세요. 설치나 스캔 없이 각 플러그인의 원래 화면을 사용합니다. 기존 Auto 설정과 저장한 외부 플러그인은 그대로입니다.
 
-Choose **+ Add Plugin → Install DPWIM / Check for Updates...** (**Install DPWIM...** in 4.5.2) to install or update the separate Windows x64 VST3 from the latest published release. Select **Open Plugin List** to scan its folder. Installation leaves Auto and the active chain unchanged. To switch versions, replace the old instance and save the preset.
+- **LiveTrack RNNoise**는 음성의 잡음을 줄입니다. 기존 Noise Removal과 겹쳐 소리가 답답해지면 한쪽만 켜고 비교하세요. Windows x64, Apple Silicon의 macOS 13 이상, Linux x64에서 지원합니다.
+- **DPWIM (Windows Input Mixer)**은 Windows x64에서 마이크에 앱 소리를 더합니다. 말소리에만 효과를 적용하려면 마이크 이펙트 뒤에 놓으세요. 같은 앱을 OBS에서도 따로 잡으면 소리가 겹칩니다. [설정과 이전 설치본](DPWIM_WINDOWS_SETUP.md).
+
+Choose **+ Add Plugin → Built-in**, then **Edit**. Both effects open their own editors without a separate install or scan. Use **LiveTrack RNNoise** to try a different denoiser. Use **DPWIM** after your microphone effects to mix Windows playback into the chain. Existing external presets still use the original installed files. Auto keeps its original three processors.
 
 ### Noise Removal 강도 프리셋 / Strength Presets
 
@@ -667,8 +670,8 @@ Choose **+ Add Plugin → Install DPWIM / Check for Updates...** (**Install DPWI
 - **Limiter Ceiling**: Post limiter ceiling (고급에서 노출되는 유일한 limiter 항목, -2.0~0.0 dBTP, 기본 -1.0)
 - **고정 내부값 / Fixed internal**: post limiter lookahead 1ms, release 50ms (UI 미노출)
 
-> **Noise Removal (LiveTrack RNNoise V1)**은 8–192 kHz 입력을 지원합니다. 48 kHz에서는 그대로 처리하고 다른 샘플레이트에서는 48 kHz로 변환해 처리한 뒤 원래 샘플레이트로 되돌립니다.
-> **Noise Removal (LiveTrack RNNoise V1)** accepts 8–192 kHz input. It runs natively at 48 kHz and converts other rates to 48 kHz and back.
+> **Noise Removal (RNNoise)**은 8–192 kHz 입력을 지원합니다. 48 kHz에서는 그대로 처리하고 다른 샘플레이트에서는 48 kHz로 변환해 처리한 뒤 원래 샘플레이트로 되돌립니다.
+> **Noise Removal (RNNoise)** accepts 8–192 kHz input. It runs natively at 48 kHz and converts other rates to 48 kHz and back.
 
 ### 내장 프로세서 상세 가이드 / Built-in Processor Details
 
@@ -683,18 +686,16 @@ Choose **+ Add Plugin → Install DPWIM / Check for Updates...** (**Install DPWI
   - 프리셋 / Presets: Off, 8kHz, 12kHz, 16kHz, 20kHz, Custom
   - 대부분 OFF 또는 16kHz 권장. 음성 위주라면 12kHz도 적합 / OFF or 16kHz recommended. 12kHz fine for voice-only
 
-#### Noise Removal (LiveTrack RNNoise V1)
+#### Noise Removal (노이즈 제거 / RNNoise)
 
-4.5.7부터 **+ Add Plugin → Built-in → Noise Removal (LiveTrack RNNoise V1)** 또는 **Auto**에서 사용합니다. 예전에 저장한 내장 Noise Removal도 V1으로 열립니다. 플러그인 설치나 재검색은 필요 없습니다. 기존 강도, 사용자 지정 VAD 임계값과 우회 상태가 유지됩니다. 목소리나 끝음이 잘리면 먼저 Light로 바꿔서 확인하세요. **Credits**에서 모델 출처와 라이선스를 볼 수 있습니다.
-
-Use **+ Add Plugin → Built-in → Noise Removal (LiveTrack RNNoise V1)** or **Auto** in 4.5.7. Existing built-in slots also use V1 without installing or scanning a VST. Strength, custom VAD threshold and bypass settings carry over. Try Light if soft words or endings drop out. **Credits** shows model and license information. External plug-ins and the separate **NoiseRemover (DSP)** are unchanged.
+AI 기반 노이즈 억제. 배경 소음(키보드, 팬, 환경 소음)을 실시간 제거합니다. / AI noise suppression. Removes background noise in real-time.
 
 - **Strength (강도)**: 3단계 프리셋 / 3 presets
   - **Light (가벼움)**: VAD 0.50. 약한 배경 소음 제거. 음성 왜곡 최소 / Mild noise. Minimal voice distortion
   - **Standard (표준)**: VAD 0.70. 일반적인 사용에 권장 (**기본값**) / Typical use (**default**)
   - **Aggressive (강력)**: VAD 0.90. 시끄러운 환경. 작은 목소리가 잘릴 수 있음 / Noisy environments. May clip quiet speech
-- **샘플레이트 / Sample rate**: 8-192 kHz 지원. 48 kHz는 직접 처리하고, 다른 주파수는 내부 리샘플링을 사용합니다. 변환 지연은 전체 Latency에 반영됩니다 / 48 kHz runs natively. Reported latency at other supported rates includes internal conversion.
-- **동작 상태 / Status**: 체인과 편집창에서 `Active: LiveTrack RNNoise V1 | native 48 kHz`, `Active: LiveTrack RNNoise V1 | 44.1 -> 48 -> 44.1 kHz` 또는 비활성 이유를 표시합니다. 오디오 설정 변경 시 갱신됩니다 / The chain and editor show native/converted activity or the inactive reason and refresh after audio changes.
+- **샘플레이트 / Sample rate**: 8-192 kHz 지원. 48 kHz는 기존 경로, 다른 주파수는 내부 리샘플링을 사용합니다. 변환 지연은 전체 Latency에 반영됩니다 / Native 48 kHz retains the original path; other supported rates use internal conversion, included in reported latency.
+- **동작 상태 / Status**: 체인과 편집창에서 `Active: native 48 kHz`, `Active: 44.1 -> 48 -> 44.1 kHz` 또는 비활성 이유를 표시합니다. 오디오 설정 변경 시 갱신됩니다 / The chain and editor show native/converted activity or the inactive reason and refresh after audio changes.
 - **입출력 L/R 미터 / Input/output L/R meters**: 기존 양쪽 미터 영역에서 L/R을 따로 표시합니다. 입력은 Mono 혼합·복제 전의 선택된 캡처 채널에 게인·입력 뮤트를 반영한 값, 출력은 최종 보호 후 / 목적지별 볼륨·뮤트 전의 처리 신호입니다. 입력이 한쪽뿐이면 다른 입력 막대는 0이며, Mono 출력의 두 막대는 같을 수 있습니다 / Input shows selected capture channels before Mono mixing/duplication, with gain/mute applied; output is post final protection, pre destination volume/mute. Only the Mono output copies may display equal channels.
 
 #### NoiseRemover (DSP) — 4.5.6

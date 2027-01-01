@@ -2,7 +2,7 @@
 
 DirectPipe pins upstream [JUCE 7.0.12](https://github.com/juce-framework/JUCE/tree/7.0.12).
 `DirectPipeJuceEndpointIdentity.cmake` applies a small extension to the fetched
-build tree, retaining upstream source, notices and licensing. All three
+build tree, retaining upstream source, notices and licensing. All four
 normalized source hashes and resulting hashes are checked before any file is written.
 An upstream change fails configuration and requires an explicit patch review.
 
@@ -59,11 +59,25 @@ idempotently. The bootstrap's normalized SHA-256 changes from
 `70a92317dd9b5bb283f0d1ba0e3c7f603ccd97da322ee69d9c473ad03b690912` to
 `5c9549ea2698b671551498af72e50b4772ac21bccf9183e7feb56879d2a2d495`.
 
+## Windows notification area
+
+The fourth file is `modules/juce_gui_extra/native/juce_SystemTrayIcon_windows.cpp`.
+DirectPipe sets the `directpipeTrayGuid` component property before the first icon
+registration. A stable GUID identifies an executable location across restarts,
+icon changes and in-place updates. Independent portable directories receive
+different identifiers. The shell uses the GUID for add, modify, delete and
+registration after Explorer restarts. If a shell refuses GUID registration,
+the icon falls back to the standard window and numeric ID.
+
+Windows and the user control visibility. A choice for an older numeric ID
+may need to be made once more. This extension does not modify taskbar pins,
+Explorer settings or other icons. [Update behavior](../../docs/WINDOWS_UPDATE_RECOVERY.md).
+
 ## Mechanical verification
 
 CTest `JuceEndpointIdentityGuard` exercises clean application, idempotence,
 mixed original/patched inputs, CRLF checkouts, and rejection without partial
-writes when either the second audio input or third bootstrap input is unknown.
+writes when the second audio, third bootstrap or fourth tray input is unknown.
 It also executes the inserted argument block for custom macOS minimums,
 cross-compilation and an unset target. It obtains pristine fixtures from the pinned fetched
 Git checkout, independently of the patched working tree. Runtime behavior is

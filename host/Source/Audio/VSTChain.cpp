@@ -22,6 +22,7 @@
  */
 
 #include "VSTChain.h"
+#include "BundledVst3.h"
 #include "PluginLoadHelper.h"
 #include "PluginDiscovery.h"
 #include "FullPluginScan.h"
@@ -527,10 +528,49 @@ int VSTChain::addPlugin(const juce::String& pluginPath)
 
 // ─── Built-in Processor Support ─────────────────────────────────
 //
-// Built-in processors (Filter, Noise Removal, Auto Gain) are compiled into
-// the host binary. Unlike VST plugins, they don't require DLL loading, COM
-// initialization, or crash-safe scanning. They are created as plain C++ objects
-// and added to the AudioProcessorGraph just like VST plugins.
+// Auto uses the native processors. The two bundled VST3s use the original
+// plug-in factories and editors, with stable preset IDs like the native ones.
+
+namespace {
+constexpr std::pair<PluginSlot::Type, const char*> builtinIds[] = {
+    {PluginSlot::Type::BuiltinFilter, "builtin_filter"},
+    {PluginSlot::Type::BuiltinNoiseRemoval, "builtin_noise_removal"},
+    {PluginSlot::Type::BuiltinAutoGain, "builtin_auto_gain"},
+    {PluginSlot::Type::BuiltinNoiseRemovalDSP, "builtin_noise_removal_dsp"},
+    {PluginSlot::Type::BuiltinLiveTrackRNNoise, "builtin_livetrack_rnnoise"},
+    {PluginSlot::Type::BuiltinDpwim, "builtin_dpwim"},
+};
+}
+
+const char* PluginSlot::typeId(Type type) noexcept
+{
+    for (const auto& item : builtinIds)
+        if (item.first == type) return item.second;
+    return "vst";
+}
+
+PluginSlot::Type PluginSlot::typeFromId(const juce::String& id) noexcept
+{
+    for (const auto& item : builtinIds)
+        if (id == item.second) return item.first;
+    return Type::VST;
+}
+
+std::unique_ptr<juce::AudioPluginInstance> VSTChain::loadBundledPlugin(
+    PluginSlot::Type type, juce::PluginDescription& desc, juce::String& error)
+{
+    try {
+        const auto resolved = bundled::resolve(type, desc);
+        if (resolved.failed()) {
+            error = resolved.getErrorMessage();
+            return {};
+        }
+        return loadPlugin(desc, error);
+    } catch (...) {
+        error = "Could not open the bundled VST3.";
+        return {};
+    }
+}
 
 ActionResult VSTChain::addBuiltinProcessor(PluginSlot::Type type, int insertIndex)
 {
@@ -556,6 +596,15 @@ ActionResult VSTChain::addBuiltinProcessor(PluginSlot::Type type, int insertInde
             processor = std::make_unique<BuiltinNoiseRemoval>();
             name = "Noise Removal";
             break;
+        case PluginSlot::Type::BuiltinLiveTrackRNNoise:
+        case PluginSlot::Type::BuiltinDpwim: {
+            juce::PluginDescription desc;
+            juce::String error;
+            processor = loadBundledPlugin(type, desc, error);
+            if (!processor) return ActionResult::fail(error);
+            name = bundled::name(type);
+            break;
+        }
         case PluginSlot::Type::BuiltinNoiseRemovalDSP: {
             // A fresh Add starts working immediately. Preset restoration still
             // uses its stored mode, including legacy Learn selections.
@@ -1055,11 +1104,13 @@ void VSTChain::openPluginEditor(int index, juce::Component* /*parentComponent*/)
     if (!editor) return;
 
     auto window = std::make_unique<PluginEditorWindow>(pluginName);
-    window->setContentOwned(editor, true);
+    // On X11 JUCE recreates the native window to change always-on-top.
+    // Set all window flags before attaching a VST3's native child view.
     window->setResizable(false, false);
+    window->setAlwaysOnTop(true);
+    window->setContentOwned(editor, true);
     window->centreWithSize(editor->getWidth(), editor->getHeight());
     window->setVisible(true);
-    window->setAlwaysOnTop(true);
     juce::Logger::writeToLog("[VST] Editor opened: \"" + pluginName + "\" [" + juce::String(index) + "]");
     if (Log::isAuditMode())
         Log::audit("VST", "Editor params [" + juce::String(index) + "] \"" + pluginName + "\": " + dumpPluginParams(processorForEditor));
@@ -1221,9 +1272,11 @@ bool VSTChain::replaceChainSync(std::vector<PluginLoadRequest> requests, Recover
     prepared.reserve(requests.size());
     for (auto& request : requests) {
         std::unique_ptr<juce::AudioPluginInstance> instance;
-        if (request.builtinType == PluginSlot::Type::VST) {
+        if (request.builtinType == PluginSlot::Type::VST || bundled::isBundled(request.builtinType)) {
             juce::String error;
-            instance = loadPlugin(request.desc, error);
+            instance = bundled::isBundled(request.builtinType)
+                ? loadBundledPlugin(request.builtinType, request.desc, error)
+                : loadPlugin(request.desc, error);
             if (!instance) {
                 juce::Logger::writeToLog("[PRESET] Could not load " + request.name + ": " + error);
                 if (recovery) {
@@ -1414,6 +1467,23 @@ void VSTChain::prepareChainAsync(
             if (!isAsyncGenerationCurrent(generation))
                 return;
 
+            // Keep VST3 discovery on the message thread and outside the
+            // graph transaction. A failed bundle follows the same recovery
+            // path as a missing external plug-in, leaving the live chain intact.
+            for (auto it = result->entries.begin(); it != result->entries.end();) {
+                auto& request = it->request;
+                if (bundled::isBundled(request.builtinType)) {
+                    juce::String error;
+                    it->instance = loadBundledPlugin(request.builtinType, request.desc, error);
+                    if (!it->instance) {
+                        result->failures.push_back({bundled::name(request.builtinType), error});
+                        it = result->entries.erase(it);
+                        continue;
+                    }
+                }
+                ++it;
+            }
+            if (!isAsyncGenerationCurrent(generation)) return;
             asyncLoading_.store(false, std::memory_order_release);
             const bool complete = result->failures.empty()
                 && result->entries.size() == result->expectedCount;
@@ -1523,6 +1593,12 @@ bool VSTChain::replaceChainWithPreloaded(std::vector<PreloadedPlugin> preloaded,
                         case PluginSlot::Type::BuiltinNoiseRemoval:
                             processor = std::make_unique<BuiltinNoiseRemoval>();
                             slot.name = "Noise Removal";
+                            break;
+                        case PluginSlot::Type::BuiltinLiveTrackRNNoise:
+                        case PluginSlot::Type::BuiltinDpwim:
+                            processor = std::move(entry.instance);
+                            slot.name = bundled::name(entry.request.builtinType);
+                            failed = processor == nullptr;
                             break;
                         case PluginSlot::Type::BuiltinNoiseRemovalDSP:
                             processor = std::make_unique<BuiltinNoiseRemovalDSP>();

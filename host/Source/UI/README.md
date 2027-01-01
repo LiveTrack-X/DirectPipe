@@ -68,7 +68,7 @@ MainComponent                           ← 최상위 윈도우 컴포넌트
 | `UpdateScript.h/cpp` | Receiver PowerShell transaction 및 host-only BAT 생성. 원래 프로세스의 종료는 60초, 새 프로세스의 시작 확인은 180초 대기. 같은 볼륨 staging, identity/hash/lock 검증, 준비 ACK의 실제 PID/image·해시 확인과 영구 기록 후 알려진 host 백업 정리. 시작 미확인은 rollback 없이 복구 파일 보존 |
 | `UpdateStartupSupport.h/cpp` | 초기 복원·창/트레이 준비 후 attempt-bound ACK 작성. 구형 flag 방식은 실제 PE/product/version·SHA와 배타 파일 핸들로 정확한 EXE만 정리. caller/설치기 역할 및 완료 알림 분리 |
 | `FilterEditPanel.h/cpp` | 내장 Filter 설정 패널 (AudioProcessorEditor). HPF/LPF 프리셋 + 커스텀 슬라이더 |
-| `NoiseRemovalEditPanel.h/cpp` | 내장 LiveTrack RNNoise V1 설정 패널. 강도 프리셋 (약/중/강), VAD 임계값, 처리 상태와 오프라인 Credits |
+| `NoiseRemovalEditPanel.h/cpp` | 내장 Noise Removal 설정 패널. 강도 프리셋 (약/중/강) + VAD 임계값 |
 | `DspNoiseRemovalEditPanel.h/cpp` | Simple opens with Auto or Learn and user-controlled Start / Finish. Advanced adds tuning, spectrum, Noise Only and exact latency. Noise Only requires a left-mouse hold on the foreground control. A JUCE key flash cannot start it. Independent of the AUTO preset |
 | `DspNoiseSpectrumView.h/cpp` | Input and noise spectra, applied reduction by frequency and aligned input/output metering. Simple combines channels. Advanced selects L/Mono or R. Data expires after 750 ms without updates |
 | `AGCEditPanel.h/cpp` | 내장 Auto Gain 설정 패널. LUFS 타겟 슬라이더 + 실시간 측정 + 고급 설정 |
@@ -226,10 +226,6 @@ MainComponent                           ← 최상위 윈도우 컴포넌트
 - 스레드 모델이 변경될 때 (새 스레드 도입, atomic 추가, 락 변경) 스레드 모델 테이블 업데이트
 - DANGER ZONE 관련 코드 수정 시 해당 항목 업데이트 + .h/.cpp WARNING 주석 확인
 
-## DPWIM installer
+## Bundled plug-ins
 
-On Windows, **Add Plugin → Install DPWIM / Check for Updates...** checks for
-updates to the optional DPWIM VST3. `DpwimInstaller` runs asynchronously.
-After a successful check or installation, **Open Plugin List** scans the
-installed bundle’s directory and merges the result into the plugin library.
-DPWIM uses its own plugin editor. [Setup](../../../docs/DPWIM_WINDOWS_SETUP.md).
+**+ Add Plugin → Built-in** lists LiveTrack RNNoise and DPWIM on supported systems. The chain's **Edit** action opens each VST3 editor. Auto uses the native noise processor. `LegacyDpwim` locates previously installed Windows copies for external presets, read-only. [Setup](../../../docs/DPWIM_WINDOWS_SETUP.md).

@@ -1,52 +1,14 @@
 #include <JuceHeader.h>
 #include <gtest/gtest.h>
-#include "UI/DpwimInstaller.h"
+#include "UI/LegacyDpwim.h"
+#include "Audio/BundledVst3.h"
 #include "UI/PluginScanner.h"
 #include "Audio/PluginDiscovery.h"
-#include <atomic>
-#include <cstring>
 #include <stdexcept>
-#include <thread>
-#if JUCE_WINDOWS
-#include <windows.h>
-#endif
-
-using namespace directpipe::dpwim;
 namespace {
 const juce::String module = "DirectPipe Windows Input Mixer.vst3";
 const juce::String binary = module + "/Contents/x86_64-win/DirectPipe Windows Input Mixer.vst3";
-constexpr auto published034Sha256 = "b695f2af9625beca43f83e25c4496c575b76c85dc4c0c85cb3a855b9a9531e6c";
-const BundleInspector fixtureInspector = [](const juce::File& bundle, const juce::String&) {
-    return bundle.getChildFile("Contents/x86_64-win/DirectPipe Windows Input Mixer.vst3").existsAsFile()
-        ? juce::Result::ok() : juce::Result::fail("missing binary");
-};
-juce::MemoryBlock zipOf(const std::vector<std::pair<juce::String, juce::String>>& files)
-{
-    juce::ZipFile::Builder builder;
-    for (const auto& item : files) {
-        const auto utf8 = item.second.toRawUTF8();
-        builder.addEntry(new juce::MemoryInputStream(utf8, item.second.getNumBytesAsUTF8(), true), 6, item.first, juce::Time::getCurrentTime());
-    }
-    juce::MemoryOutputStream stream;
-    EXPECT_TRUE(builder.writeToStream(stream, nullptr));
-    return stream.getMemoryBlock();
-}
-Release releaseFor(const juce::MemoryBlock& zip, const juce::String& version = "0.3.4")
-{
-    Release r; r.version = version; r.assetName = "DPWIM-v" + version + "-Windows-x64-VST3.zip";
-    r.url = "https://github.com/LiveTrack-X/DPWIM/releases/download/v" + version + "/" + r.assetName;
-    r.sha256 = juce::SHA256(zip).toHexString(); return r;
-}
-juce::var releaseJson(const Release& r, int size = 100)
-{
-    auto root = new juce::DynamicObject(); root->setProperty("tag_name", "v" + r.version);
-    root->setProperty("draft", false); root->setProperty("prerelease", false);
-    auto asset = new juce::DynamicObject(); asset->setProperty("name", r.assetName);
-    asset->setProperty("browser_download_url", r.url); asset->setProperty("digest", "sha256:" + r.sha256);
-    asset->setProperty("size", size); juce::Array<juce::var> assets{juce::var(asset)};
-    root->setProperty("assets", assets); return juce::var(root);
-}
-class DpwimInstallerTest : public ::testing::Test {
+class PluginScannerTest : public ::testing::Test {
 protected:
     void SetUp() override {
         juce::MessageManager::getInstance();
@@ -55,179 +17,41 @@ protected:
     }
     void TearDown() override { root.deleteRecursively(); }
     juce::File root;
-    std::atomic<bool> cancel{false};
 };
 }
 
-TEST_F(DpwimInstallerTest, StableReleaseRequiresExactWindowsAssetAndDigest)
-{
-    const auto zip = zipOf({{binary, "one"}}); const auto expected = releaseFor(zip);
-    Release parsed; EXPECT_TRUE(parseRelease(releaseJson(expected), parsed));
-    EXPECT_EQ(parsed.url, expected.url); EXPECT_EQ(parsed.sha256, expected.sha256);
-    for (const auto& badVersion : {"../0.3.4", "0.3.4-beta", "00.3.4", "0.3", "0.3.70000"}) EXPECT_FALSE(validVersion(badVersion));
-    EXPECT_LT(compareVersions("0.9.9", "0.10.0"), 0);
-    auto bad = releaseJson(expected); bad.getDynamicObject()->setProperty("prerelease", true);
-    EXPECT_FALSE(parseRelease(bad, parsed));
-    for (const auto& url : {"http://github.com/a.zip", "https://example.org/a.zip", "https://github.com/Other/DPWIM/a.zip"}) {
-        auto r = expected; r.url = url; EXPECT_FALSE(parseRelease(releaseJson(r), parsed));
-    }
-    auto r = expected; r.sha256 = "bad"; EXPECT_FALSE(parseRelease(releaseJson(r), parsed));
-    EXPECT_FALSE(parseRelease(releaseJson(expected, 40 * 1024 * 1024), parsed));
-}
-
-TEST_F(DpwimInstallerTest, InstallAndUpdateKeepOldFilesAndPublishManifestLast)
-{
-    auto zip = zipOf({{binary, "old"}, {"LICENSE", "license"}}); auto r = releaseFor(zip);
-    const auto old = installArchive(root, r, zip, cancel, fixtureInspector);
-    ASSERT_TRUE(old.success) << old.message; EXPECT_TRUE(old.bundle.isDirectory());
-    ASSERT_TRUE(installedCopy(root, fixtureInspector).success);
-    const auto oldManifest = root.getChildFile("installed.json").loadFileAsString();
-    zip = zipOf({{binary, "new"}}); r = releaseFor(zip, "0.3.5");
-    const auto rejecting = [](const juce::File&, const juce::String&) { return juce::Result::fail("version mismatch"); };
-    EXPECT_FALSE(installArchive(root, r, zip, cancel, rejecting).success);
-    EXPECT_EQ(root.getChildFile("installed.json").loadFileAsString(), oldManifest);
-    const auto newer = installArchive(root, r, zip, cancel, fixtureInspector);
-    ASSERT_TRUE(newer.success) << newer.message; EXPECT_NE(newer.bundle, old.bundle);
-    EXPECT_EQ(old.bundle.getChildFile("Contents/x86_64-win/DirectPipe Windows Input Mixer.vst3").loadFileAsString(), "old");
-    EXPECT_EQ(installedCopy(root, fixtureInspector).version, "0.3.5");
-}
-
-TEST_F(DpwimInstallerTest, BadChecksumTraversalAndCaseDuplicatesCannotChangePreviousInstall)
-{
-    const auto good = zipOf({{binary, "good"}});
-    ASSERT_TRUE(installArchive(root, releaseFor(good), good, cancel, fixtureInspector).success);
-    const auto before = root.getChildFile("installed.json").loadFileAsString();
-    auto wrong = releaseFor(good); wrong.sha256 = juce::String::repeatedString("0", 64);
-    EXPECT_FALSE(installArchive(root, wrong, good, cancel, fixtureInspector).success);
-    for (const auto& entry : {"../escape.dll", "C:/escape.dll", "DirectPipe Windows Input Mixer.vst3/../escape", "DirectPipe Windows Input Mixer.vst3/CON", "DirectPipe Windows Input Mixer.vst3/name:ads", "DirectPipe Windows Input Mixer.vst3/name. "}) {
-        const auto zip = zipOf({{binary, "evil"}, {entry, "bad"}});
-        EXPECT_FALSE(installArchive(root, releaseFor(zip), zip, cancel, fixtureInspector).success) << entry;
-    }
-    const auto duplicate = zipOf({{binary, "one"}, {binary.toUpperCase(), "two"}});
-    EXPECT_FALSE(installArchive(root, releaseFor(duplicate), duplicate, cancel, fixtureInspector).success);
-    EXPECT_EQ(root.getChildFile("installed.json").loadFileAsString(), before);
-    EXPECT_FALSE(root.getSiblingFile("escape.dll").exists());
-    cancel.store(true);
-    EXPECT_FALSE(installArchive(root, releaseFor(good), good, cancel, fixtureInspector).success);
-    EXPECT_EQ(root.getChildFile("installed.json").loadFileAsString(), before);
-}
-
-TEST_F(DpwimInstallerTest, EqualAndNewerInstallAvoidDownloadsAndDowngrades)
-{
-    const auto zip = zipOf({{binary, "current"}}); const auto r = releaseFor(zip, "0.3.5");
-    ASSERT_TRUE(installArchive(root, r, zip, cancel, fixtureInspector).success);
-    const auto before = root.getChildFile("installed.json").loadFileAsString();
-    for (const auto& offered : {"0.3.5", "0.3.4"}) {
-        int calls = 0; auto latest = releaseFor(zip, offered);
-        Fetch fetch = [&](const juce::String& url, juce::MemoryBlock& bytes, int64_t, const std::atomic<bool>&) {
-            ++calls; EXPECT_TRUE(url.endsWith("/releases/latest"));
-            const auto json = juce::JSON::toString(releaseJson(latest));
-            bytes.replaceAll(json.toRawUTF8(), json.getNumBytesAsUTF8()); return juce::Result::ok();
-        };
-        const auto result = installLatest(root, fetch, cancel, fixtureInspector);
-        EXPECT_TRUE(result.success); EXPECT_TRUE(result.unchanged); EXPECT_EQ(calls, 1);
-        EXPECT_EQ(root.getChildFile("installed.json").loadFileAsString(), before);
-    }
-}
-
 #if JUCE_WINDOWS
-TEST_F(DpwimInstallerTest, PublishRetriesTemporaryDirectoryLockAndPreservesManifestIfStillLocked)
+TEST_F(PluginScannerTest, LegacyDpwimManifestIsReadOnlyAndSeparateFromBundledCopy)
 {
-    struct StagingLock : juce::Logger {
-        StagingLock() : previous(getCurrentLogger()) { setCurrentLogger(this); }
-        ~StagingLock() override { setCurrentLogger(previous); release(); }
-        void release() {
-            if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
-            handle = INVALID_HANDLE_VALUE;
-        }
-        void logMessage(const juce::String& message) override {
-            if (handle != INVALID_HANDLE_VALUE && message.startsWith("[DPWIM] Retrying installation publish")) {
-                ++retryMessages;
-                firstError = message.fromLastOccurrenceOf(" ", false, false).getIntValue();
-                if (onFirstRetry) onFirstRetry();
-            }
-        }
-        juce::Logger* previous;
-        HANDLE handle = INVALID_HANDLE_VALUE;
-        int retryMessages = 0, firstError = 0;
-        std::function<void()> onFirstRetry;
-    } lock;
-    const BundleInspector lockStage = [&](const juce::File& bundle, const juce::String& version) {
-        const auto check = fixtureInspector(bundle, version);
-        const auto staging = bundle.getParentDirectory();
-        if (check.failed() || !staging.getFileName().startsWith(".dpwim-")) return check;
-        lock.handle = CreateFileW(staging.getFullPathName().toWideCharPointer(), GENERIC_READ,
-                                  FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                                  FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-        return lock.handle != INVALID_HANDLE_VALUE ? juce::Result::ok()
-            : juce::Result::fail("Fixture failed to lock the staging directory");
-    };
-
-    // Release only after MoveFileExW has actually encountered the held directory.
-    lock.onFirstRetry = [&] { lock.release(); };
-    const auto first = zipOf({{binary, "first"}});
-    const auto installed = installArchive(root, releaseFor(first), first, cancel, lockStage);
-    ASSERT_TRUE(installed.success) << installed.message;
-    EXPECT_EQ(lock.retryMessages, 1);
-    EXPECT_TRUE(lock.firstError == ERROR_ACCESS_DENIED || lock.firstError == ERROR_SHARING_VIOLATION
-                || lock.firstError == ERROR_LOCK_VIOLATION) << lock.firstError;
-    const auto manifest = root.getChildFile("installed.json").loadFileAsString();
-
-    lock.onFirstRetry = {};
-    const auto next = zipOf({{binary, "next"}});
-    const auto release = releaseFor(next, "0.3.5");
-    const auto blocked = installArchive(root, release, next, cancel, lockStage);
-    EXPECT_FALSE(blocked.success);
-    EXPECT_TRUE(blocked.message.contains("Windows error ")) << blocked.message;
-    EXPECT_EQ(lock.retryMessages, 2);
-    EXPECT_EQ(root.getChildFile("installed.json").loadFileAsString(), manifest);
-    lock.release();
-
-    lock.onFirstRetry = [&] { cancel.store(true); lock.release(); };
-    const auto cancelled = installArchive(root, release, next, cancel, lockStage);
-    EXPECT_FALSE(cancelled.success);
-    EXPECT_TRUE(cancelled.message.contains("cancelled")) << cancelled.message;
-    EXPECT_EQ(lock.retryMessages, 3);
-    EXPECT_EQ(root.getChildFile("installed.json").loadFileAsString(), manifest);
-    EXPECT_EQ(installedCopy(root, fixtureInspector).version, "0.3.4");
+    using namespace directpipe;
+    const auto managed = root.getChildFile("DirectPipe-DPWIM");
+    const auto dir = managed.getChildFile("v0.3.5-012345abcdef");
+    ASSERT_TRUE(dir.createDirectory());
+    juce::File original;
+    ASSERT_TRUE(bundled::prepareForTest(PluginSlot::Type::BuiltinDpwim,
+                                         root.getChildFile("private"), original).wasOk());
+    const auto old = dir.getChildFile(module);
+    ASSERT_TRUE(original.copyDirectoryTo(old));
+    auto* manifest = new juce::DynamicObject();
+    juce::var record(manifest);
+    manifest->setProperty("version", "0.3.5");
+    manifest->setProperty("directory", dir.getFileName());
+    manifest->setProperty("binarySha256", "77fd5e9c1ae904db0e2b18b722a5e623b54751d79cc21fd30b104ced98223a60");
+    const auto file = managed.getChildFile("installed.json");
+    ASSERT_TRUE(file.replaceWithText(juce::JSON::toString(record)));
+    const auto when = file.getLastModificationTime();
+    EXPECT_EQ(dpwim::installedBundle(managed), old);
+    EXPECT_NE(old, original);
+    EXPECT_EQ(when, file.getLastModificationTime());
+    manifest->setProperty("binarySha256", juce::String::repeatedString("0", 64));
+    ASSERT_TRUE(file.replaceWithText(juce::JSON::toString(record)));
+    EXPECT_EQ(dpwim::installedBundle(managed), juce::File());
+    EXPECT_TRUE(dir.getChildFile(binary).existsAsFile());
+    EXPECT_TRUE(original.isDirectory());
 }
 #endif
 
-TEST_F(DpwimInstallerTest, NewerInstallPublishedDuringDownloadCannotBeDowngraded)
-{
-    const auto originalZip = zipOf({{binary, "original"}});
-    const auto original = installArchive(root, releaseFor(originalZip, "0.3.3"), originalZip, cancel, fixtureInspector);
-    ASSERT_TRUE(original.success) << original.message;
-    const auto offeredZip = zipOf({{binary, "offered"}});
-    const auto offered = releaseFor(offeredZip, "0.3.4");
-    const auto newerZip = zipOf({{binary, "newer"}});
-    juce::String newerManifest;
-    int calls = 0;
-    Fetch fetch = [&](const juce::String& url, juce::MemoryBlock& bytes, int64_t, const std::atomic<bool>&) {
-        ++calls;
-        if (url.endsWith("/releases/latest")) {
-            const auto json = juce::JSON::toString(releaseJson(offered));
-            bytes.replaceAll(json.toRawUTF8(), json.getNumBytesAsUTF8());
-        } else {
-            EXPECT_EQ(url, offered.url);
-            const auto newer = installArchive(root, releaseFor(newerZip, "0.3.5"), newerZip, cancel, fixtureInspector);
-            EXPECT_TRUE(newer.success) << newer.message;
-            if (!newer.success) return juce::Result::fail("Fixture failed to publish the newer installation");
-            newerManifest = root.getChildFile("installed.json").loadFileAsString();
-            bytes = offeredZip;
-        }
-        return juce::Result::ok();
-    };
-    const auto result = installLatest(root, fetch, cancel, fixtureInspector);
-    ASSERT_TRUE(result.success) << result.message;
-    EXPECT_TRUE(result.unchanged);
-    EXPECT_EQ(result.version, "0.3.5");
-    EXPECT_EQ(calls, 2);
-    EXPECT_EQ(installedCopy(root, fixtureInspector).version, "0.3.5");
-    EXPECT_EQ(root.getChildFile("installed.json").loadFileAsString(), newerManifest);
-}
-
-TEST_F(DpwimInstallerTest, TargetedScanRetainsExternalCacheAndRetiresOnlySameManagedIdentity)
+TEST_F(PluginScannerTest, TargetedScanRetainsExternalCacheAndRetiresOnlySameManagedIdentity)
 {
     const auto makeDescription = [](const juce::String& path, const juce::String& name, int identity) {
         juce::PluginDescription description;
@@ -278,7 +102,7 @@ TEST_F(DpwimInstallerTest, TargetedScanRetainsExternalCacheAndRetiresOnlySameMan
     EXPECT_TRUE(reloaded.getTypeForFile(fresh.fileOrIdentifier));
 }
 
-TEST_F(DpwimInstallerTest, TargetedDpwimUpdateMatchesBundleAndWindowsBinaryWithoutChangingLoadPath)
+TEST_F(PluginScannerTest, TargetedDpwimUpdateMatchesBundleAndWindowsBinaryWithoutChangingLoadPath)
 {
     const auto makeType = [](const juce::File& file, int identity = 123) {
         juce::PluginDescription type;
@@ -314,7 +138,7 @@ TEST_F(DpwimInstallerTest, TargetedDpwimUpdateMatchesBundleAndWindowsBinaryWitho
     }
 }
 
-TEST_F(DpwimInstallerTest, IncrementalScanReusesMatchingModulesAndReplacesAllChangedShellClasses)
+TEST_F(PluginScannerTest, IncrementalScanReusesMatchingModulesAndReplacesAllChangedShellClasses)
 {
     using namespace directpipe::plugin_scan;
     const auto oldDll = root.getChildFile("EQ.dll");
@@ -430,7 +254,7 @@ TEST_F(DpwimInstallerTest, IncrementalScanReusesMatchingModulesAndReplacesAllCha
     EXPECT_EQ(probed.size(), 4);
 }
 
-TEST_F(DpwimInstallerTest, ScannerRemembersOverridesAndRecoversLegacyBundleRoots)
+TEST_F(PluginScannerTest, ScannerRemembersOverridesAndRecoversLegacyBundleRoots)
 {
     using namespace directpipe::plugin_scan;
     const auto prefs = root.getChildFile("plugin-folders.xml");
@@ -454,7 +278,7 @@ TEST_F(DpwimInstallerTest, ScannerRemembersOverridesAndRecoversLegacyBundleRoots
     EXPECT_EQ(loadScanFolders(prefs, {original}, cache), juce::StringArray{original});
 }
 
-TEST_F(DpwimInstallerTest, ScannerRetriesTransientFailuresRetainsUnavailableRootsAndHonoursRemoval)
+TEST_F(PluginScannerTest, ScannerRetriesTransientFailuresRetainsUnavailableRootsAndHonoursRemoval)
 {
     using namespace directpipe::plugin_scan;
     const auto a = root.getChildFile("a");
@@ -512,7 +336,7 @@ TEST_F(DpwimInstallerTest, ScannerRetriesTransientFailuresRetainsUnavailableRoot
     EXPECT_TRUE(library.getBlacklistedFiles().isEmpty());
 }
 
-TEST_F(DpwimInstallerTest, ScannerCrashResumesFromBoundedCheckpointWithoutPublishingIt)
+TEST_F(PluginScannerTest, ScannerCrashResumesFromBoundedCheckpointWithoutPublishingIt)
 {
     using namespace directpipe::plugin_scan;
     juce::StringArray files;
@@ -545,7 +369,7 @@ TEST_F(DpwimInstallerTest, ScannerCrashResumesFromBoundedCheckpointWithoutPublis
     EXPECT_TRUE(readCrashMarker(pedal).isEmpty());
 }
 
-TEST_F(DpwimInstallerTest, ScannerCrashMarkerPreservesUnicodeAndRejectsMalformedRecords)
+TEST_F(PluginScannerTest, ScannerCrashMarkerPreservesUnicodeAndRejectsMalformedRecords)
 {
     using namespace directpipe::plugin_scan;
     const auto marker = root.getChildFile("crash-marker");
@@ -580,7 +404,7 @@ TEST_F(DpwimInstallerTest, ScannerCrashMarkerPreservesUnicodeAndRejectsMalformed
     EXPECT_FALSE(marker.exists());
 }
 
-TEST_F(DpwimInstallerTest, ChainLibraryRestoresPublishedCacheAndTracksOnlyCommittedScans)
+TEST_F(PluginScannerTest, ChainLibraryRestoresPublishedCacheAndTracksOnlyCommittedScans)
 {
     using namespace directpipe::plugin_scan;
     const auto file = root.getChildFile("plugin-cache.xml");
@@ -655,7 +479,7 @@ TEST_F(DpwimInstallerTest, ChainLibraryRestoresPublishedCacheAndTracksOnlyCommit
     EXPECT_TRUE(library->skippedFiles.isEmpty());
 }
 
-TEST_F(DpwimInstallerTest, InstallerScannerOffersNoGlobalCacheResetWhenItsDirectoriesChange)
+TEST_F(PluginScannerTest, TargetedScannerOffersNoGlobalCacheResetWhenItsDirectoriesChange)
 {
     directpipe::VSTChain chain;
     directpipe::PluginScannerComponent normal(chain), targeted(chain, root);
@@ -682,7 +506,7 @@ TEST_F(DpwimInstallerTest, InstallerScannerOffersNoGlobalCacheResetWhenItsDirect
     EXPECT_EQ(findButton(targeted, "Clear Cache & Rescan"), nullptr);
 }
 
-TEST_F(DpwimInstallerTest, IncompleteFullScanPreservesLastCompleteListInMemoryAndOnDisk)
+TEST_F(PluginScannerTest, IncompleteFullScanPreservesLastCompleteListInMemoryAndOnDisk)
 {
     directpipe::plugin_scan::Library cached;
     juce::PluginDescription installed;
@@ -731,116 +555,4 @@ TEST_F(DpwimInstallerTest, IncompleteFullScanPreservesLastCompleteListInMemoryAn
     const auto saved = juce::parseXML(file);
     ASSERT_NE(saved, nullptr);
     EXPECT_EQ(saved->getNumChildElements(), 0);
-}
-
-TEST_F(DpwimInstallerTest, FailedNetworkAndInvalidManifestLeaveExistingFilesUntouched)
-{
-    const auto zip = zipOf({{binary, "good"}});
-    ASSERT_TRUE(installArchive(root, releaseFor(zip), zip, cancel, fixtureInspector).success);
-    const auto before = root.getChildFile("installed.json").loadFileAsString();
-    Fetch noNetwork = [](const juce::String&, juce::MemoryBlock&, int64_t, const std::atomic<bool>&) { return juce::Result::fail("offline"); };
-    EXPECT_FALSE(installLatest(root, noNetwork, cancel).success);
-    EXPECT_EQ(root.getChildFile("installed.json").loadFileAsString(), before);
-    ASSERT_TRUE(root.getChildFile("installed.json").replaceWithText(R"({"version":"0.3.4","directory":"../../outside"})"));
-    EXPECT_FALSE(installedCopy(root, fixtureInspector).success);
-    EXPECT_FALSE(inspectBundle(root, "0.3.4"));
-}
-
-TEST_F(DpwimInstallerTest, DestroyingOwnerCancelsWorkerWithoutCallingDeadUi)
-{
-    auto finished = std::make_shared<std::atomic<bool>>(false);
-    auto started = std::make_shared<std::atomic<bool>>(false);
-    std::atomic<int> callbacks{0};
-    Fetch fetch = [finished, started](const juce::String&, juce::MemoryBlock&, int64_t, const std::atomic<bool>& cancelled) {
-        started->store(true);
-        while (!cancelled.load()) std::this_thread::yield();
-        finished->store(true); return juce::Result::fail("cancelled");
-    };
-    {
-        Installer installer;
-        ASSERT_TRUE(installer.start(root, [&](Outcome) { ++callbacks; }, fetch));
-        EXPECT_FALSE(installer.start(root, [](Outcome) {}, fetch));
-        const auto deadline = juce::Time::getMillisecondCounterHiRes() + 2000.0;
-        while (!started->load() && juce::Time::getMillisecondCounterHiRes() < deadline) std::this_thread::yield();
-        ASSERT_TRUE(started->load());
-    }
-    const auto deadline = juce::Time::getMillisecondCounterHiRes() + 2000.0;
-    while (!finished->load() && juce::Time::getMillisecondCounterHiRes() < deadline) std::this_thread::yield();
-    EXPECT_TRUE(finished->load()); EXPECT_EQ(callbacks.load(), 0);
-}
-
-TEST_F(DpwimInstallerTest, PublishedArchivePassesRealIdentityAndInstallation)
-{
-    const auto archivePath = juce::SystemStats::getEnvironmentVariable("DIRECTPIPE_DPWIM_TEST_ARCHIVE", {});
-    if (archivePath.isEmpty()) GTEST_SKIP() << "Optional published DPWIM ZIP fixture not provided";
-    juce::MemoryBlock bytes; ASSERT_TRUE(juce::File(archivePath).loadFileAsData(bytes));
-    ASSERT_EQ(juce::SHA256(bytes).toHexString(), published034Sha256);
-    const auto result = installArchive(root, releaseFor(bytes), bytes, cancel);
-    ASSERT_TRUE(result.success) << result.message;
-    const auto installed = installedCopy(root);
-    EXPECT_TRUE(installed.success); EXPECT_EQ(installed.version, "0.3.4");
-}
-
-TEST_F(DpwimInstallerTest, RealArchivesUpgradeFrom034To035WithSimulatedStableRelease)
-{
-    const auto published = juce::SystemStats::getEnvironmentVariable("DIRECTPIPE_DPWIM_TEST_ARCHIVE", {});
-    const auto candidate = juce::SystemStats::getEnvironmentVariable("DIRECTPIPE_DPWIM_TEST_ARCHIVE_035", {});
-    if (published.isEmpty() || candidate.isEmpty())
-        GTEST_SKIP() << "Optional DPWIM 0.3.4 and 0.3.5 ZIP fixtures not provided";
-
-    juce::MemoryBlock original, update;
-    ASSERT_TRUE(juce::File(published).loadFileAsData(original));
-    ASSERT_TRUE(juce::File(candidate).loadFileAsData(update));
-    ASSERT_EQ(juce::SHA256(original).toHexString(), published034Sha256);
-    const auto old = installArchive(root, releaseFor(original), original, cancel);
-    ASSERT_TRUE(old.success) << old.message;
-    const auto oldBinary = old.bundle.getParentDirectory().getChildFile(binary);
-    const auto oldHash = juce::SHA256(oldBinary).toHexString();
-
-    // Only GitHub is simulated. Use the candidate's actual size and digest,
-    // and run the production archive, bundle and installation-record checks.
-    const auto offered = releaseFor(update, "0.3.5");
-    const auto json = juce::JSON::toString(releaseJson(offered, static_cast<int>(update.getSize())));
-    int checks = 0, downloads = 0;
-    const Fetch fetch = [&](const juce::String& url, juce::MemoryBlock& bytes, int64_t, const std::atomic<bool>&) {
-        if (url == "https://api.github.com/repos/LiveTrack-X/DPWIM/releases/latest") {
-            ++checks;
-            bytes.replaceAll(json.toRawUTF8(), json.getNumBytesAsUTF8());
-        } else if (url == offered.url) {
-            ++downloads;
-            bytes = update;
-        } else {
-            return juce::Result::fail("Unexpected URL: " + url);
-        }
-        return juce::Result::ok();
-    };
-    const auto upgraded = installLatest(root, fetch, cancel);
-    ASSERT_TRUE(upgraded.success) << upgraded.message;
-    EXPECT_FALSE(upgraded.unchanged);
-    EXPECT_NE(upgraded.bundle, old.bundle);
-    const auto current = installedCopy(root);
-    ASSERT_TRUE(current.success) << current.message;
-    EXPECT_EQ(current.version, "0.3.5");
-    EXPECT_EQ(current.bundle, upgraded.bundle);
-    EXPECT_EQ(juce::JSON::parse(root.getChildFile("installed.json"))["archiveSha256"].toString(), offered.sha256);
-    EXPECT_TRUE(inspectBundle(old.bundle, "0.3.4").wasOk());
-    EXPECT_EQ(juce::SHA256(oldBinary).toHexString(), oldHash);
-
-    const auto recheck = installLatest(root, fetch, cancel);
-    ASSERT_TRUE(recheck.success) << recheck.message;
-    EXPECT_TRUE(recheck.unchanged);
-    EXPECT_EQ(recheck.bundle, current.bundle);
-    EXPECT_EQ(checks, 2);
-    EXPECT_EQ(downloads, 1);
-}
-
-TEST_F(DpwimInstallerTest, OnlineStableReleaseInstallsIntoOwnedFixtureOnly)
-{
-    if (juce::SystemStats::getEnvironmentVariable("DIRECTPIPE_DPWIM_ONLINE_SMOKE", {}) != "1")
-        GTEST_SKIP() << "Online installer smoke is explicitly opt-in (enabled in Windows CI)";
-    const auto result = installLatest(root, fetchHttps, cancel);
-    ASSERT_TRUE(result.success) << result.message;
-    EXPECT_TRUE(validVersion(result.version));
-    EXPECT_TRUE(installedCopy(root).success);
-    EXPECT_TRUE(result.bundle.isAChildOf(root));
 }

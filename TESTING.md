@@ -111,10 +111,6 @@ gates; keep the release as draft until they pass. See [current evidence](docs/RE
 
 ## 4.5.7 regression checks / 회귀 검증
 
-- Run `LiveTrackRNNoiseTest.*` and `BuiltinNoiseRemoval*`. Compare V1 voice probabilities and processed output with the [V1 reference](thirdparty/livetrack-rnnoise/README.md). Check 1,440 samples at 48 kHz and 1,448 at 44.1 kHz.
-- Load an existing `builtin_noise_removal` preset with bypass and a custom threshold. Check the chain order and bypass, then enable the slot and confirm the model, threshold and delay. Verify that **Credits** works offline. Check **Auto** and manual insertion separately.
-- In a temporary directory, run `tools/cmake/EmbedLiveTrackRNNoise.cmake` with missing and altered inputs. Each run must fail before emitting data. Check each packaged host for the complete pinned weights and acknowledgements.
-
 Use disposable portable profiles. Keep the original DirectPipe instance, live
 audio paths and system shortcuts separate. Record the binary identity and OS.
 
@@ -146,7 +142,7 @@ Windows Release 빌드 후 다음 명령으로 관련 검사를 골라 실행합
 After building the Windows Release targets, run the focused checks below. Report skipped tests separately, including any later reruns.
 
 ```powershell
-ctest --test-dir build -C Release --output-on-failure --no-tests=error -R 'DeviceRoutingTest|AudioEngineTest.InputSwitch|AudioSettingsTest|MonitorOutputTest|FullPluginScan|DpwimInstallerTest|PresetManager(Portable)?Test|LegacyReceiverPresetTest|VSTChainTest.(BothRemoveButtons|DelayedRemoval)|AudioRecorderTest|ReceiverProcessorTest|ReceiverFanOutTest|ActionDispatcherTest.ConcurrentDispatch|PlatformTest.MultiInstance'
+ctest --test-dir build -C Release --output-on-failure --no-tests=error -R 'DeviceRoutingTest|AudioEngineTest.InputSwitch|AudioSettingsTest|MonitorOutputTest|FullPluginScan|PluginScannerTest|WindowsDesktopIconTest|WindowsTrayIdentityTest|PresetManager(Portable)?Test|LegacyReceiverPresetTest|VSTChainTest.(BothRemoveButtons|DelayedRemoval)|AudioRecorderTest|ReceiverProcessorTest|ReceiverFanOutTest|ActionDispatcherTest.ConcurrentDispatch|PlatformTest.MultiInstance'
 ```
 
 - **Audio** — 1채널 마이크에서 다채널 인터페이스로 전환하고, 출력 재연결 중 입력 채널 유지와 모니터 재시작을 확인합니다. / Test native mono to multichannel switching, microphone selection during output recovery and monitor restarts.
@@ -509,20 +505,17 @@ and OBS-engine results do not mark installation, listening or UAC checks complet
 97. 버전 라벨 "Created by LiveTrack" 하단 표시
 98. 새 버전 존재 시 "NEW vX.Y.Z" 주황 표시 → 클릭 시 업데이트 다이얼로그
 
-### Optional DPWIM installer and input meters
+### Bundled effects and Windows update checks
 
-`DpwimInstallerTest.*` covers trusted-release selection, SHA-256 and safe ZIP
-handling, cancellation, owner lifetime, atomic manifest publication, side-by-side
-updates and no downgrade. An optional exact published ZIP fixture exercises real
-identity/extraction without loading the plugin; tests use owned temporary roots.
-The optional Windows tests read the following inputs. Supply the ZIP files by absolute path.
+Run the test executable from an isolated build directory. Portable tests own its adjacent test configuration. Keep the system VST folders, live audio devices and normal user settings separate.
 
-- `DIRECTPIPE_DPWIM_TEST_ARCHIVE` points to the published 0.3.4 Windows x64 VST3 ZIP with the pinned SHA-256.
-- `DIRECTPIPE_DPWIM_TEST_ARCHIVE_035` supplies the 0.3.5 candidate alongside the 0.3.4 ZIP. The upgrade test simulates GitHub metadata and download responses, installs both archives in a temporary root, and checks that the old binary survives and a repeat check avoids a second download.
-- `DIRECTPIPE_DPWIM_ONLINE_SMOKE=1` separately checks the public release endpoint. This can select a different version than the candidate.
+- `PresetManagerPortableTest.*Bundle*` and `PresetManagerPortableTest.OriginalVst3*` verify the stable IDs, native Auto defaults, module integrity, unavailable and damaged bundles, processor parameters, bypass, state recall and synthetic signals. Windows also opens the original editors and checks async loading.
+- On Linux x64 check the bundled VST3 on the default Ubuntu 24.04 runtime. Open **Edit** on an X11 display, verify the model and Mix controls render, close, change the sample rate and reopen. Repeat in a new process with a saved Mix value. A blank frame or stale control fails this check even when audio processing succeeds.
+- `PluginScannerTest.*` covers external plug-ins and compatibility with older DPWIM folders. A targeted scan must preserve unrelated cache entries. There is no installer or online fixture.
+- `WindowsDesktopIconTest.*` and `WindowsTrayIdentityTest.*` use synthetic coordinates and paths. Check update and rollback in temporary directories with `UpdateScriptTest.*` and `ReceiverTransactionTest.*`. Real Explorer layout and notification-area visibility require a separate interactive test on a disposable desktop.
+- Verify the Windows and macOS embedded VST3 files against the original release ZIPs. For Linux compare the class ID, model, controls and saved state to the published v0.0.1 plug-in. Run the rebuilt module on both the Ubuntu 24.04 baseline and a compatible newer runtime.
 
-0.3.4와 0.3.5 ZIP을 함께 사용하는 검사는 GitHub 응답을 모의합니다. 온라인 검사는 공개 릴리스만 사용합니다. 두 검사 모두 임시 폴더에서 실행하며 실제 사용자의 설치본을 변경하지 않습니다.
+Live process loopback, user-chosen app routing and listening quality require separate checks.
 
-Interactive GUI installation, plugin loading and live app capture require separate checks.
 AudioEngine regressions cover one-sided pair capture before Mono conversion,
 selected mono, input gain/mute, output levels and Panic. [Setup](docs/DPWIM_WINDOWS_SETUP.md).

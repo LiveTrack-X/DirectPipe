@@ -33,6 +33,7 @@ struct WindowsUpdateInstallSpec {
     juce::String startupAckFilePath;
     int startupAckTimeoutMs = 180000; // Large plug-in chains may take over a minute.
     bool showInteractiveErrors = true;
+    juce::String desktopIcon; // Optional numeric placement for this host update only.
 };
 
 /** Strictly parse vMAJOR.MINOR.PATCH/MAJOR.MINOR.PATCH and return a safe canonical value. */

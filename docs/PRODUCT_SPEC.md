@@ -229,15 +229,15 @@ All 3 output paths can be **independently toggled**. Main and Monitor have separ
 
 4.5.6: [NoiseRemover (DSP)](DSP_NOISE_REMOVAL.md) opens in Simple with Auto and Learn, native 8-192 kHz processing and exact N-sample latency. Its editor plots actual input/estimated noise and applied gain, using bounded coherent telemetry with no extra audio delay. Existing RNNoise/AUTO behavior is retained. Publication and acceptance evidence remain in the release verification record.
 
-공통 내장 프로세서 4종 중 Auto 기본 구성은 기존 3종입니다. NoiseRemover (DSP)는 수동 추가 전용입니다. DPWIM은 Windows용 별도 VST이며 Auto에 포함되지 않습니다.
+공통 내장 프로세서 4종 중 Auto 기본 구성은 Filter, Noise Removal, Auto Gain입니다. NoiseRemover (DSP), LiveTrack RNNoise와 DPWIM은 별도로 추가합니다.
 
-Four cross-platform built-ins: Filter, Noise Removal, Auto Gain and manual-only NoiseRemover (DSP). AUTO defaults/reset retain the first three. DPWIM is a separate Windows VST, installed optionally.
+Auto retains Filter, Noise Removal and Auto Gain. NoiseRemover (DSP) remains a manual native effect. The original LiveTrack RNNoise and DPWIM VST3s are additional manual choices on supported platforms.
 
 | 프로세서 / Processor | 클래스 / Class | 상세 / Details |
 |---------|--------|------|
 | **NoiseRemover (DSP)** | `BuiltinNoiseRemovalDSP` | 수동 전용 / Manual-only, excluded from AUTO. Native STFT/Wiener, Auto (adaptive by default on Add) or Learn (fixed). Reduction 0–24 dB (default 12 dB); exact N-sample delay and completed-profile persistence described below. |
 | **Filter** | `BuiltinFilter` | HPF (기본 ON, 60Hz / default ON, 60Hz) + LPF (기본 OFF, 16kHz / default OFF, 16kHz). 범위 / Range: HPF 20-300Hz, LPF 4k-20kHz. IIR 필터 / IIR filters, atomic 파라미터 / atomic parameters. `isBusesLayoutSupported`: mono + stereo. `getLatencySamples()` = 0 |
-| **Noise Removal** | `BuiltinNoiseRemoval` | LiveTrack RNNoise V1 내장 노이즈 제거 / Built-in LiveTrack RNNoise V1 noise removal. 480-sample FIFO priming + 960-sample RNNoise intrinsic delay = 1440 samples (30 ms at 48 kHz). 8-192 kHz via internal low-pass conversion; native 48 kHz retains the original path. 듀얼 모노 / Dual mono (2 RNNoise 인스턴스 / instances). x32767 스케일링 전처리, /32767 후처리 / x32767 scaling before, /32767 after. 2-pass FIFO (in-place 버퍼 안전 / in-place buffer safety). 링 버퍼 출력 FIFO (modulo wrapping). 게이트 초기 / Gate starts CLOSED (0.0), 5프레임 워밍업 / 5-frame warmup. VAD 게이트 홀드 타임 / VAD gate hold time 300ms (`holdSamples_`, 내부 48 kHz 기준 / internal 48 kHz timing). 게이트 스무딩 / Gate smoothing 20ms (`gateSmooth_`, 내부 48 kHz 기준 / internal 48 kHz timing). `getLatencySamples()` = 1440 at native 48 kHz; other rates include host-rate FIFO and conversion latency. VAD 임계값 / VAD thresholds: Light 0.50, Standard 0.70 (기본값 / default), Aggressive 0.90 |
+| **Noise Removal** | `BuiltinNoiseRemoval` | RNNoise AI 기반 노이즈 제거 / RNNoise AI-based noise removal. 480-sample FIFO priming + 960-sample RNNoise intrinsic delay = 1440 samples (30 ms at 48 kHz). 8-192 kHz via internal low-pass conversion; native 48 kHz retains the original path. 듀얼 모노 / Dual mono (2 RNNoise 인스턴스 / instances). x32767 스케일링 전처리, /32767 후처리 / x32767 scaling before, /32767 after. 2-pass FIFO (in-place 버퍼 안전 / in-place buffer safety). 링 버퍼 출력 FIFO (modulo wrapping). 게이트 초기 / Gate starts CLOSED (0.0), 5프레임 워밍업 / 5-frame warmup. VAD 게이트 홀드 타임 / VAD gate hold time 300ms (`holdSamples_`, 내부 48 kHz 기준 / internal 48 kHz timing). 게이트 스무딩 / Gate smoothing 20ms (`gateSmooth_`, 내부 48 kHz 기준 / internal 48 kHz timing). `getLatencySamples()` = 1440 at native 48 kHz; other rates include host-rate FIFO and conversion latency. VAD 임계값 / VAD thresholds: Light 0.50, Standard 0.70 (기본값 / default), Aggressive 0.90 |
 | **Auto Gain** | `BuiltinAutoGain` | LUFS 기반 AGC / LUFS-based AGC (WebRTC-inspired dual-envelope). Target LUFS -15.0 기본 / default (범위 / range -24~-6, 내부적으로 -6dB 오프셋 적용하여 오픈루프 오버슈트 보정 / internal -6dB offset for open-loop overshoot compensation). Low Correct 0.50 기본 / default (hold↔full correction 블렌드, 부스트 / blend, boost). High Correct 0.90 기본 / default (hold↔full correction 블렌드, 컷 / blend, cut). Max Gain 22 dB 기본 / default. ITU-R BS.1770 K-weighting 사이드체인 / sidechain (copy, 실제 오디오 미적용 / not applied to actual audio). Dual-envelope level detection: fast envelope (~10ms attack, ~200ms release) + slow LUFS window (0.4s EBU Momentary), effective = max(fast, slow). Direct gain computation (IIR gain envelope 없음 / none), per-block linear ramp으로 click-free 전환 / for click-free transitions. Freeze Level -45 dBFS (per-block RMS, NOT LUFS): freeze 시 현재 게인 유지 / holds current gain on freeze (0dB 리셋 아님 / NOT reset to 0dB), -65 dBFS 미만 시 바이패스 / bypassed below -65 dBFS. Incremental `runningSquareSum_` (O(blockSize)). lowCorr/hiCorr = hold↔full correction 블렌드 비율 (엔벨로프 속도 아님) / blend ratio between hold and full correction (NOT envelope speed). Fixed post limiter: limiter ceiling only user-facing (default -1.0 dBTP), fixed internal lookahead 1ms + release 50ms, constant latency path, final hard clamp. |
 
 **[Auto] 버튼 / [Auto] Button**: 입력 게인 슬라이더 옆 특수 프리셋 슬롯 (A-E 바와 별도 위치, 인덱스 5 `PresetSlotBar::kAutoSlotIndex`). 활성 시 초록색 (green when active). 첫 클릭 시 Filter + Noise Removal + Auto Gain 기본 체인 생성, 이후 마지막 저장 상태 로드. 우클릭 → Reset to Defaults. Auto Gain 내부에는 고정 post limiter가 포함됩니다.
@@ -276,13 +276,7 @@ not establish vocal quality or real-device acceptance. See the [DSP guide](DSP_N
 
 ---
 
-On Windows, `Install DPWIM / Check for Updates...` sits immediately below the Built-in submenu in 4.5.4. Version 4.5.2 labels it `Install DPWIM...`.
-It fetches the official stable Windows x64 VST3 release on explicit click,
-checks asset SHA-256 and bundle/PE version, then installs a per-user versioned
-copy. Equal/newer managed versions are retained; previous paths and active
-instances are not overwritten. The existing isolated scanner exposes the new
-copy for explicit chain addition. Auto is unchanged. No `builtin_dpwim` preset
-type is introduced. [DPWIM setup](DPWIM_WINDOWS_SETUP.md).
+**+ Add Plugin → Built-in** exposes the original LiveTrack RNNoise v0.0.1 VST3 on Windows x64, Linux x64 and Apple Silicon running macOS 13 or later. Windows x64 also includes DPWIM v0.3.5. Open the original editors with **Edit**. Save them as `builtin_livetrack_rnnoise` and `builtin_dpwim`. A saved external `vst` retains its own identity and path. [DPWIM setup](DPWIM_WINDOWS_SETUP.md).
 
 ### 4.2 VST 호스팅 / VST Hosting
 
@@ -293,7 +287,7 @@ type is introduced. [DPWIM setup](DPWIM_WINDOWS_SETUP.md).
 | 스캐너 / Scanner | 전체 스캔은 검사할 모듈이 32개 미만이면 자식 프로세스 1개, 32개 이상이면 2개로 나눠 검사 / A full scan probes eligible modules in one worker below 32 modules and two workers at 32 or more. |
 | 크래시 복구 / Crash recovery | 검사 중 종료된 프로세스의 기록으로 해당 파일을 식별해 건너뛴다. `Skipped files`에서 파일 하나만 재검사 가능 / A worker records the file being probed so a crash can be attributed to that file. Select it under `Skipped files` to retry it individually. |
 | 스캔 UI / Scan UI | 실시간 텍스트 필터 + 칼럼 정렬 (이름/벤더/포맷) / Real-time text filter + column sorting (name/vendor/format). 프로그레스 바 / Progress bar |
-| 기본 검색 경로 예시 / Default scan examples | Windows `C:\Program Files\VstPlugins`, `C:\Program Files\Common Files\VST`, `C:\Program Files\Common Files\VST3`, 관리 중인 DPWIM 폴더 / managed DPWIM folder. macOS `VST`, `VST3`, `Components` under `/Library/Audio/Plug-Ins` and `~/Library/Audio/Plug-Ins`. Linux `~/.vst`, `~/.vst3` and system VST folders. |
+| 기본 검색 경로 예시 / Default scan examples | Windows `C:\Program Files\VstPlugins`, `C:\Program Files\Common Files\VST`, `C:\Program Files\Common Files\VST3`, 이전 버전의 외부 DPWIM 폴더 / legacy external DPWIM folder. macOS `VST`, `VST3`, `Components` under `/Library/Audio/Plug-Ins` and `~/Library/Audio/Plug-Ins`. Linux `~/.vst`, `~/.vst3` and system VST folders. |
 | 폴더 및 취소 / Folders and cancellation | 검색 폴더 변경은 `plugin-folders.xml`에 저장됩니다. 연결이 끊긴 폴더의 기존 항목은 유지하며 취소 시 마지막 완료 목록을 사용합니다. / Store folder overrides in `plugin-folders.xml`, retain offline entries and keep the last completed list on cancellation. |
 | 스캔 캐시 / Scan Cache | 일반 스캔은 기존 XML 캐시를 이용해 변경되지 않은 모듈을 재사용하고, 추가·변경·삭제를 반영한다. 호환 캐시가 없거나 `Clear Cache & Rescan`을 누르면 전체 검사 / A normal scan reuses unchanged modules and updates the library for additions, changes and removals. A missing or incompatible cache, or `Clear Cache & Rescan`, triggers a full scan. |
 | 스캔 로그 / Scan Log | 설정 폴더의 `scanner-log.txt` / `scanner-log.txt` in the [configuration directory](USER_GUIDE.md#설정-파일-위치--config-file-locations), including `config/` in portable mode. |
@@ -1403,7 +1397,7 @@ DirectPipe/
 │       │   ├── SafetyLimiter.h/cpp     → RT-safe 글로벌 Safety Guard (legacy naming) / RT-safe global Safety Guard (legacy naming)
 │       │   ├── DeviceState.h           → 장치 연결 상태 enum 상태 머신 / Device connection state enum state machine
 │       │   ├── BuiltinFilter.h/cpp     → HPF+LPF 오디오 프로세서 / HPF+LPF audio processor
-│       │   ├── BuiltinNoiseRemoval.h/cpp → LiveTrack RNNoise V1 기반 노이즈 제거 / LiveTrack RNNoise V1 noise removal
+│       │   ├── BuiltinNoiseRemoval.h/cpp → RNNoise 기반 노이즈 제거 / RNNoise-based noise removal
 │       │   ├── BuiltinAutoGain.h/cpp   → LUFS 기반 자동 게인 제어 / LUFS-based auto gain control
 │       │   └── PluginLoadHelper.h      → 크로스 플랫폼 VST 로딩 헬퍼 / Cross-platform VST loading helper
 │       ├── Control/

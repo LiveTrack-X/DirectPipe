@@ -264,7 +264,10 @@ juce::String hostResultCommand(const WindowsUpdateInstallSpec& spec, bool snapsh
     if (snapshot) {
         ps << "$r=@{success=$false;inProgress=$true;stage='prepare';error='';rollbackSucceeded=$true;"
               "currentBeforeHash=(D " << current << ");backupBeforeHash=(D " << backup << ");"
-              "originalStateVerified=$true;currentExePath=" << current << ";logFilePath="
+              "originalStateVerified=$true;desktopIcon='"
+           << (spec.desktopIcon.length() <= 120 && spec.desktopIcon.containsOnly("0123456789,-")
+                   ? spec.desktopIcon : juce::String())
+           << "';currentExePath=" << current << ";logFilePath="
            << batchPowerShellLiteral(spec.logFilePath) << ";expectedVersion='" << spec.expectedVersion << "';"
               "filesCommitted=$false;startupReady=$false;backupCleanupSucceeded=$false;requireStartupAck="
            << (spec.requireStartupAck ? "$true" : "$false") << ";startupAttemptId='" << spec.startupAttemptId
@@ -409,7 +412,19 @@ juce::String buildWindowsUpdateInstallScript(const WindowsUpdateInstallSpec& spe
         script << powerShellCommand("$ErrorActionPreference='Stop'; [IO.File]::Move('"
             + escapePowerShellQuote(from) + "','" + escapePowerShellQuote(to) + "')");
     };
-    script << "set \"DP_PRIOR_ROTATED=0\"\r\nset \"DP_ORIGINAL_MOVED=0\"\r\n"
+    // Keep replacement and backup together in the same Windows file operation.
+    // Previously the target stayed missing while a second PowerShell process
+    // started. On a desktop installation Explorer could move its icon away.
+    const auto replaceExact = [&](const juce::String& source, const juce::String& target,
+                                  const juce::String& backup) {
+        script << powerShellCommand("$ErrorActionPreference='Stop'; $b='"
+            + escapePowerShellQuote(backup) + "'; $d='" + escapePowerShellQuote(target)
+            + "'; if(Test-Path -LiteralPath $b){throw 'Backup path is occupied'}; "
+              "try{[IO.File]::Replace('" + escapePowerShellQuote(source) + "',$d,$b)}catch{"
+              "if(($_.Exception.GetBaseException().HResult -band 65535) -eq 1177 -and ![IO.File]::Exists($d))"
+              "{[IO.File]::Move($b,$d)}; throw}");
+    };
+    script << "set \"DP_PRIOR_ROTATED=0\"\r\n"
               "set \"DP_REPLACEMENT_INSTALLED=0\"\r\nset \"DP_ROLLBACK_FAILED=0\"\r\n";
     stage("preflight", "The installed executable is missing or diagnostics could not be prepared.");
     script << "if not exist \"" << paths.currentExePath << "\" goto update_install_failed\r\n";
@@ -469,13 +484,11 @@ juce::String buildWindowsUpdateInstallScript(const WindowsUpdateInstallSpec& spe
            << "if not exist \"" << paths.backupExePath << "\" goto update_backup_reserved\r\n";
     moveExact(paths.backupExePath, priorPath);
     script << "if errorlevel 1 goto update_install_failed\r\nset \"DP_PRIOR_ROTATED=1\"\r\n:update_backup_reserved\r\n";
-    stage("move-original", "The installed executable could not be moved. Close remaining instances or applications locking it, then retry.");
-    moveExact(paths.currentExePath, paths.backupExePath);
-    script << "if errorlevel 1 goto update_install_rollback\r\nset \"DP_ORIGINAL_MOVED=1\"\r\n";
-    stage("replace", "The staged executable could not replace the installed file. Check file locks and write permissions.");
+    stage("replace", "The staged executable could not replace the installed file. Close remaining instances and check locks and write permissions.");
     script << "rem DIRECTPIPE_HOST_BEFORE_REPLACE\r\n";
-    moveExact(installSource, paths.currentExePath);
-    script << "if errorlevel 1 goto update_install_rollback\r\nset \"DP_REPLACEMENT_INSTALLED=1\"\r\n";
+    replaceExact(installSource, paths.currentExePath, paths.backupExePath);
+    script << "if errorlevel 1 goto update_install_rollback\r\nset \"DP_REPLACEMENT_INSTALLED=1\"\r\n"
+              "rem DIRECTPIPE_HOST_AFTER_REPLACE\r\n";
     stage("verify", "The installed candidate failed its post-replacement version check.");
     script << powerShellCommand("$ErrorActionPreference='Stop'; $v=(Get-Item -LiteralPath '"
         + escapePowerShellQuote(paths.currentExePath) + "').VersionInfo; if(($v.FileVersion -ne '"
@@ -493,18 +506,18 @@ juce::String buildWindowsUpdateInstallScript(const WindowsUpdateInstallSpec& spe
         script << "del /f /q \"" << paths.downloadedFilePath << "\"\r\n";
     script << "goto update_install_complete\r\n:update_install_rollback\r\n"
               "echo [update] rollback\r\n"
-              "if \"%DP_REPLACEMENT_INSTALLED%\"==\"0\" goto update_restore_current\r\n";
-    // Move a failed installed payload back to staging; never discard it during
-    // rollback, and never overwrite another retained candidate.
-    script << "if exist \"" << installSource << "\" goto update_payload_restore_failed\r\n";
-    moveExact(paths.currentExePath, installSource);
-    script << "if errorlevel 1 goto update_payload_restore_failed\r\ngoto update_restore_current\r\n"
-              ":update_payload_restore_failed\r\nset \"DP_ROLLBACK_FAILED=1\"\r\n"
-              ":update_restore_current\r\n"
-              "if \"%DP_ORIGINAL_MOVED%\"==\"0\" goto update_restore_prior_backup\r\n"
-              "if exist \"" << paths.currentExePath << "\" goto update_current_restore_failed\r\n";
+              "if \"%DP_REPLACEMENT_INSTALLED%\"==\"0\" goto update_replace_aborted\r\n"
+              "if not exist \"" << paths.currentExePath << "\" goto update_restore_current\r\n";
+    // Keep both original files and the rejected payload if a conflict blocks
+    // rollback. ReplaceFile can also fail after moving only the old file.
+    replaceExact(paths.backupExePath, paths.currentExePath, installSource);
+    script << "if not errorlevel 1 goto update_restore_prior_backup\r\n"
+              "if exist \"" << paths.currentExePath << "\" goto update_current_restore_failed\r\n"
+              ":update_restore_current\r\n";
     moveExact(paths.backupExePath, paths.currentExePath);
     script << "if errorlevel 1 goto update_current_restore_failed\r\ngoto update_restore_prior_backup\r\n"
+              ":update_replace_aborted\r\n"
+              "if exist \"" << paths.currentExePath << "\" goto update_restore_prior_backup\r\n"
               ":update_current_restore_failed\r\nset \"DP_ROLLBACK_FAILED=1\"\r\n"
               ":update_restore_prior_backup\r\n"
               "if \"%DP_PRIOR_ROTATED%\"==\"0\" goto update_install_failed\r\n"
@@ -749,6 +762,7 @@ juce::String buildWindowsCompanionInstallPowerShell(const WindowsUpdateInstallSp
     plan->setProperty("backupExePath", spec.backupExePath);
     plan->setProperty("expectedVersion", version);
     plan->setProperty("skipHostUpdate", spec.skipHostUpdate);
+    plan->setProperty("desktopIcon", spec.skipHostUpdate ? juce::String() : spec.desktopIcon);
     plan->setProperty("processId", static_cast<juce::int64>(spec.processId));
     plan->setProperty("processWaitTimeoutMs", spec.processWaitTimeoutMs);
     plan->setProperty("resultFilePath", spec.resultFilePath);
@@ -802,7 +816,7 @@ $work = $null
 $result = @{ success = $false; error = ''; rollbackSucceeded = $true; installed = @(); hostUpdated = $false; relaunchError = ''; stage = 'preflight';
     filesCommitted = $false; inProgress = $false; startupReady = $false; backupCleanupSucceeded = $false;
     startupAckTimeoutMs = $plan.startupAckTimeoutMs; requireStartupAck = $plan.requireStartupAck; startupAttemptId = $plan.startupAttemptId; startupAckFilePath = $plan.startupAckFilePath;
-    currentExePath = $plan.currentExePath; expectedVersion = $plan.expectedVersion; logFilePath = $plan.logFilePath }
+    currentExePath = $plan.currentExePath; desktopIcon = $plan.desktopIcon; expectedVersion = $plan.expectedVersion; logFilePath = $plan.logFilePath }
 
 function Assert-SupportedPathLength([string]$path) {
     # Restart Manager rejects paths of 260 UTF-16 units even when .NET can open
@@ -1236,10 +1250,41 @@ public static class DirectPipeReceiverLocks {
             Move-Exact $entry.backup $entry.priorBackup
             $entry.backupRotated = $true
         }
-        Move-Exact $entry.target $entry.backup
-        $entry.originalMoved = $true
-        Move-Exact $entry.stage $entry.target
-        $entry.installed = $true
+        if ($entry.format -eq 'host') {
+            # ReplaceFile needs exclusive access to its source. Retain the
+            # original and all Receiver locks. Reopen the installed candidate
+            # immediately and verify its bytes before committing any pair.
+            $stageLock = @($entryLocks | Where-Object { $_.Name -ieq $entry.stage })
+            if ($stageLock.Count -ne 1 -or (Test-Path -LiteralPath $entry.backup)) {
+                throw 'The host stage or backup changed before replacement'
+            }
+            $null = Assert-LiteralPath $entry.stage
+            $null = Assert-LiteralPath $entry.target
+            $null = Assert-LiteralPath $entry.backup $false
+            $locks = @($locks | Where-Object { $_ -ne $stageLock[0] })
+            $stageLock[0].Dispose()
+            try {
+                [IO.File]::Replace($entry.stage, $entry.target, $entry.backup)
+            } catch {
+                if (($_.Exception.GetBaseException().HResult -band 65535) -eq 1177) { $entry.originalMoved = $true }
+                throw
+            }
+            $entry.originalMoved = $true
+            $entry.installed = $true
+            $hostLock = [IO.File]::Open($entry.target, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Delete)
+            $locks += $hostLock
+            $null = Assert-LiteralPath $entry.target
+            $null = Assert-LiteralPath $entry.backup
+            [DirectPipeReceiverLocks]::VerifyPathIdentities([IO.FileStream[]]@($hostLock))
+            $hostHashes = @{}
+            $hostHashes[$entry.target] = $expectedHashes[$entry.stage]
+            Assert-LockedHashes ([IO.FileStream[]]@($hostLock)) $hostHashes
+        } else {
+            Move-Exact $entry.target $entry.backup
+            $entry.originalMoved = $true
+            Move-Exact $entry.stage $entry.target
+            $entry.installed = $true
+        }
         if ($entry.format -eq 'vst3') {
             $movedFiles = @(Get-TreeFiles $entry.target) + @(Get-TreeFiles $entry.backup)
             if ($entry.backupRotated) { $movedFiles += @(Get-TreeFiles $entry.priorBackup) }

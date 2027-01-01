@@ -6,18 +6,21 @@ find_package(Git REQUIRED)
 set(files
     modules/juce_audio_devices/audio_io/juce_AudioIODevice.h
     modules/juce_audio_devices/native/juce_WASAPI_windows.cpp
-    extras/Build/juceaide/CMakeLists.txt)
+    extras/Build/juceaide/CMakeLists.txt
+    modules/juce_gui_extra/native/juce_SystemTrayIcon_windows.cpp)
 set(original_hashes
     1234da3bd93fda2ba2b4da86df3ad96dc36a6ae976f46fc5d45dd4b66591c475
     e4c9ac34dbe02b4fe62faa9b85b4f26ecf4d1b2a4017b5d1863d637058e3ec91
-    70a92317dd9b5bb283f0d1ba0e3c7f603ccd97da322ee69d9c473ad03b690912)
+    70a92317dd9b5bb283f0d1ba0e3c7f603ccd97da322ee69d9c473ad03b690912
+    9c7532e5e80e39ba68f41ba11c71a3b558b3ceedcf2c71e363730503b73d0f11)
 set(patched_hashes
     3cf640e690127954ca94888f472b11aa133e839bfd86900310153ed526fd6926
     54f1b30deaf0e3fcfc74c1bb7bda39480f900d148cbc56e1b6d3b9fc623c225d
-    5c9549ea2698b671551498af72e50b4772ac21bccf9183e7feb56879d2a2d495)
+    5c9549ea2698b671551498af72e50b4772ac21bccf9183e7feb56879d2a2d495
+    7f8b93f917e7d8057197d908675cfaf5b3474207a24ab107b8d0200415e53338)
 
 function(make_fixture name)
-    foreach(index RANGE 0 2)
+    foreach(index RANGE 0 3)
         list(GET files ${index} relative)
         execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${JUCE_SOURCE_DIR}" show "HEAD:${relative}"
             RESULT_VARIABLE result OUTPUT_VARIABLE pristine ERROR_VARIABLE error)
@@ -60,12 +63,12 @@ endfunction()
 
 make_fixture(clean)
 run_patch(clean TRUE)
-foreach(index RANGE 0 2)
+foreach(index RANGE 0 3)
     list(GET patched_hashes ${index} expected)
     check_hash(clean ${index} "${expected}")
 endforeach()
 run_patch(clean TRUE)
-foreach(index RANGE 0 2)
+foreach(index RANGE 0 3)
     list(GET patched_hashes ${index} expected)
     check_hash(clean ${index} "${expected}")
 endforeach()
@@ -82,7 +85,16 @@ run_patch(endpoint_only TRUE)
 list(GET patched_hashes 1 expected_native)
 check_hash(endpoint_only 1 "${expected_native}")
 
-# Validate both source files before modifying either one.
+# Validate every source file before modifying any of them.
+make_fixture(unknown_tray)
+list(GET files 3 tray)
+file(APPEND "${TEST_WORK_DIR}/unknown_tray/${tray}" "\n// unexpected change\n")
+run_patch(unknown_tray FALSE)
+foreach(index RANGE 0 2)
+    list(GET original_hashes ${index} original)
+    check_hash(unknown_tray ${index} "${original}")
+endforeach()
+
 make_fixture(unknown)
 list(GET files 1 second)
 file(APPEND "${TEST_WORK_DIR}/unknown/${second}" "\n// unexpected upstream change\n")
@@ -101,7 +113,7 @@ make_fixture(mixed)
 list(GET files 0 first)
 configure_file("${TEST_WORK_DIR}/clean/${first}" "${TEST_WORK_DIR}/mixed/${first}" COPYONLY)
 run_patch(mixed TRUE)
-foreach(index RANGE 0 2)
+foreach(index RANGE 0 3)
     list(GET patched_hashes ${index} expected)
     check_hash(mixed ${index} "${expected}")
 endforeach()
@@ -120,16 +132,16 @@ foreach(index RANGE 0 1)
 endforeach()
 check_hash(unknown_bootstrap 2 "${bootstrap_unknown_hash}")
 
-# Windows checkouts may use CRLF; all three guards use normalized source bytes.
+# Windows checkouts may use CRLF. All guards use normalized source bytes.
 make_fixture(crlf)
-foreach(index RANGE 0 2)
+foreach(index RANGE 0 3)
     list(GET files ${index} relative)
     file(READ "${TEST_WORK_DIR}/crlf/${relative}" content)
     string(REPLACE "\n" "\r\n" content "${content}")
     file(WRITE "${TEST_WORK_DIR}/crlf/${relative}" "${content}")
 endforeach()
 run_patch(crlf TRUE)
-foreach(index RANGE 0 2)
+foreach(index RANGE 0 3)
     list(GET patched_hashes ${index} expected)
     check_hash(crlf ${index} "${expected}")
 endforeach()
@@ -161,4 +173,4 @@ cmake_language(EVAL CODE "${bootstrap_arguments}")
 if(PASSTHROUGH_ARGS)
     message(FATAL_ERROR "An absent macOS target was invented")
 endif()
-message(STATUS "JUCE extension guard: clean, idempotent, unknown audio/bootstrap no-write, mixed, CRLF and target passthrough passed")
+message(STATUS "JUCE extension guard: clean, idempotent, unknown audio/bootstrap/tray no-write, mixed, CRLF and target passthrough passed")

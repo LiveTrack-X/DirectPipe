@@ -302,9 +302,8 @@ Platform-specific CJK fonts are auto-selected for correct rendering of Korean, C
 
 See [Build Guide](BUILDING.md) for platform-specific build instructions.
 
-## Optional DPWIM (Windows only)
+## Bundled effects
 
-On Windows, the action below Built-in manages a separate Windows x64 VST3 copy.
-It is labelled `Install DPWIM...` in 4.5.2 and `Install DPWIM / Check for Updates...` in 4.5.4. DPWIM can mix Windows app playback
-with an ASIO microphone path, subject to Windows process-loopback support.
-It is not multi-USB microphone aggregation. [Setup](DPWIM_WINDOWS_SETUP.md).
+**+ Add Plugin → Built-in** includes LiveTrack RNNoise on Windows x64, Linux x64 (built on Ubuntu 24.04), and macOS 13+ on Apple Silicon. The original macOS VST3 is arm64-only. Run the host natively on Apple Silicon. Intel Macs retain the existing noise processors and Auto.
+
+DPWIM v0.3.5 is a Windows x64 mixer for app and desktop playback. Process loopback depends on Windows support. An ASIO microphone can remain the main input. [Setup](DPWIM_WINDOWS_SETUP.md).

@@ -17,6 +17,57 @@
 
 #if JUCE_WINDOWS
 #include <Windows.h>
+#include "Platform/Windows/TrayIdentity.h"
+#include "Platform/Windows/DesktopIcon.h"
+
+TEST(WindowsDesktopIconTest, RestoreOnlyTheMatchingFreeCellOnAnUnchangedDesktop)
+{
+    using directpipe::windows::DesktopIcon;
+    const DesktopIcon before{ { 240, 324 }, { 80, 108 }, { 3840, 1080 }, 101, 20000 };
+    auto current = before;
+    auto parsed = DesktopIcon::decode(before.encode());
+    ASSERT_TRUE(parsed.has_value());
+    EXPECT_FALSE(current.canRestoreTo(*parsed));
+    current.position = { 0, 0 };
+    current.tick += 15000;
+    EXPECT_TRUE(current.canRestoreTo(*parsed));
+    EXPECT_TRUE(parsed->overlaps({ 240, 324 }));
+    EXPECT_TRUE(parsed->overlaps({ 241, 322 }));
+    EXPECT_FALSE(parsed->overlaps({ 240, 432 }));
+    EXPECT_FALSE(parsed->overlaps({ 160, 324 }));
+    auto other = before;
+    other.spacing.x += 10;
+    EXPECT_FALSE(current.canRestoreTo(other));
+    other = before;
+    other.shellPid++;
+    EXPECT_FALSE(current.canRestoreTo(other));
+    other = before;
+    other.viewSize.x /= 2;
+    EXPECT_FALSE(current.canRestoreTo(other));
+    other = before;
+    other.tick = current.tick + 1;
+    EXPECT_FALSE(current.canRestoreTo(other));
+    current.tick += 900000;
+    EXPECT_FALSE(current.canRestoreTo(before));
+    for (const auto* bad : { "", "0,0", "1,2,0,1,100,200,1,10", "-1,5,80,108,1920,1080,101,1",
+                             "1,99999,80,108,1920,1080,101,1", "1,2,3,4,5,6,7,8;exit" })
+        EXPECT_FALSE(DesktopIcon::decode(bad));
+}
+
+TEST(WindowsTrayIdentityTest, SameLocationRetainsGuidWhileOtherPortableCopiesStayIndependent)
+{
+    using directpipe::windows::trayIdentity;
+    auto id = trayIdentity("C:/Users/Test/Desktop/DirectPipe.exe");
+    // Keep this fixture stable across releases, including app version changes.
+    EXPECT_EQ(id, "483e64e553e7998c8a9645fcec02e186");
+    EXPECT_EQ(id, trayIdentity("c:\\USERS\\test\\DESKTOP\\DIRECTPIPE.EXE"));
+    EXPECT_NE(id, trayIdentity("D:/Users/Test/Desktop/DirectPipe.exe"));
+    EXPECT_NE(id, trayIdentity("C:/Users/Test/Desktop/DirectPipe_backup.exe"));
+    const auto portable = juce::String::fromUTF8(u8"C:/마이크/100% & 방송/DirectPipe.exe");
+    EXPECT_EQ(trayIdentity(portable), trayIdentity(portable.toLowerCase()));
+    EXPECT_NE(trayIdentity(portable), id);
+    EXPECT_FALSE(juce::Uuid(id).isNull());
+}
 #endif
 
 #if JUCE_WINDOWS
@@ -854,10 +905,10 @@ TEST_F(UpdateScriptTest, LockedCurrentPreservesPriorBackupAndRecordsFailure)
     const auto result = juce::JSON::parse(juce::File(spec.resultFilePath));
     ASSERT_TRUE(result.isObject()) << run.output;
     EXPECT_FALSE(static_cast<bool>(result["success"]));
-    EXPECT_EQ(juce::String("move-original"), result["stage"].toString());
+    EXPECT_EQ(juce::String("replace"), result["stage"].toString());
     EXPECT_TRUE(static_cast<bool>(result["rollbackSucceeded"]));
     EXPECT_TRUE(result["error"].toString().isNotEmpty());
-    EXPECT_TRUE(juce::File(spec.logFilePath).loadFileAsString().contains("move-original"));
+    EXPECT_TRUE(juce::File(spec.logFilePath).loadFileAsString().contains("replace"));
 }
 
 TEST_F(UpdateScriptTest, ReplacementFailureRestoresCurrentAndPriorBackupWithResult)
@@ -961,6 +1012,33 @@ TEST_F(UpdateScriptTest, OwnedPidWaitTimesOutWithoutKillingOrInstalling)
     EXPECT_TRUE(juce::File(spec.logFilePath).loadFileAsString().contains("wait"));
 }
 
+TEST_F(UpdateScriptTest, KeepsHostPathUntilReplacementAndCanReverseAnInstalledCandidate)
+{
+    auto spec = diagnosticSpec();
+    spec.desktopIcon = "80,108,80,108,1920,1080,101,1";
+    const juce::File current(spec.currentExePath), backup(spec.backupExePath), candidate(spec.downloadedFilePath);
+    ASSERT_TRUE(current.replaceWithText("first"));
+    ASSERT_TRUE(backup.replaceWithText("previous"));
+    ASSERT_TRUE(copyVersionedTestExecutableTo(candidate));
+    const auto digest = juce::SHA256(candidate);
+    auto script = directpipe::update_detail::buildWindowsHostUpdateScript(spec);
+    ASSERT_TRUE(script.contains("[IO.File]::Replace("));
+    ASSERT_FALSE(script.contains("move-original"));
+    script = script.replace("rem DIRECTPIPE_HOST_BEFORE_REPLACE",
+        "if not exist \"" + windowsPath(current) + "\" exit /b 61");
+    script = script.replace("rem DIRECTPIPE_HOST_AFTER_REPLACE",
+        "if not exist \"" + windowsPath(current) + "\" exit /b 62\r\ngoto update_install_rollback");
+    const auto run = runInstallScript(script, testDir_.getChildFile("swap-and-restore.bat"));
+    ASSERT_TRUE(run.started && run.finished) << run.output;
+    EXPECT_NE(0, run.exitCode);
+    EXPECT_EQ(current.loadFileAsString(), "first");
+    EXPECT_EQ(backup.loadFileAsString(), "previous");
+    EXPECT_EQ(juce::SHA256(candidate), digest);
+    const auto receipt = juce::JSON::parse(juce::File(spec.resultFilePath));
+    EXPECT_EQ(receipt["desktopIcon"].toString(), spec.desktopIcon);
+    EXPECT_TRUE(static_cast<bool>(receipt["rollbackSucceeded"])) << run.output;
+}
+
 TEST_F(UpdateScriptTest, RollbackFailureRetainsBothRecoveryFilesAndReportsIt)
 {
     const auto spec = diagnosticSpec();
@@ -969,15 +1047,17 @@ TEST_F(UpdateScriptTest, RollbackFailureRetainsBothRecoveryFilesAndReportsIt)
     ASSERT_TRUE(backup.replaceWithText("previous known-good backup"));
     ASSERT_TRUE(copyVersionedTestExecutableTo(juce::File(spec.downloadedFilePath)));
     auto script = directpipe::update_detail::buildWindowsHostUpdateScript(spec);
-    script = script.replace("rem DIRECTPIPE_HOST_BEFORE_REPLACE",
-        "mkdir \"" + windowsPath(current) + "\"");
+    // Occupy the candidate's now-vacant staging path. Rollback must keep
+    // the conflict, the installed candidate and both recovery copies.
+    script = script.replace("rem DIRECTPIPE_HOST_AFTER_REPLACE",
+        "mkdir \"" + spec.downloadedFilePath + "\"\r\ngoto update_install_rollback");
     const auto run = runInstallScript(script, testDir_.getChildFile("rollback-failure.bat"));
     ASSERT_TRUE(run.started && run.finished) << run.output;
     EXPECT_NE(0, run.exitCode);
-    EXPECT_TRUE(current.isDirectory());
+    EXPECT_EQ(juce::SHA256(current), juce::SHA256(versionedTestExecutable()));
     EXPECT_EQ(backup.loadFileAsString(), "current known-good executable");
     EXPECT_EQ(juce::File(spec.previousBackupExePath).loadFileAsString(), "previous known-good backup");
-    EXPECT_TRUE(juce::File(spec.downloadedFilePath).existsAsFile());
+    EXPECT_TRUE(juce::File(spec.downloadedFilePath).isDirectory());
     EXPECT_FALSE(juce::File(spec.updatedFlagPath).exists());
     const auto result = juce::JSON::parse(juce::File(spec.resultFilePath));
     ASSERT_TRUE(result.isObject()) << run.output;
