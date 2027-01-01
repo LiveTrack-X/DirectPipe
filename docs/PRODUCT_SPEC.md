@@ -1366,7 +1366,7 @@ Later로 미룹니다. 시작 알림·강제 종료·다운그레이드는 추�
 | WebSocket | JUCE StreamingSocket + RFC 6455 | 커스텀 SHA-1 / Custom SHA-1 |
 | HTTP | JUCE StreamingSocket 수동 파싱 / manual parsing | — |
 | Stream Deck | @elgato/streamdeck SDK | v2.0.1 (SDKVersion 3) |
-| Stream Deck WebSocket | ws (npm) | v8.23.2 |
+| Stream Deck WebSocket | ws (npm) | v8.23.4 |
 | 번들러 / Bundler | Rollup | v4.59.0 |
 | 테스트 / Testing | Google Test | — |
 | IPC | SharedMemory + lock-free RingBuffer | Windows: CreateFileMapping, macOS: `shm_open`, Linux: POSIX shm |

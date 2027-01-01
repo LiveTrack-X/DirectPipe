@@ -28,7 +28,7 @@
   "dependencies": {
     "@elgato/streamdeck": "2.0.1",
     "@elgato/utils": "file:vendor/elgato-utils",
-    "ws": "8.23.2"
+    "ws": "8.23.4"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

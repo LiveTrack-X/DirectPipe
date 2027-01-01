@@ -43,6 +43,9 @@ and other microphones require separate checks.
   audio device was active.
 - All 45 Stream Deck tests and 12 API parser tests passed. The local
   Stream Deck package contained ten actions and passed CLI validation.
+  After the [initial CI audit](https://github.com/LiveTrack-X/DirectPipe/actions/runs/53108133000) flagged `ws` 8.23.2,
+  the plug-in was rebuilt with `ws` 8.23.4. Full and runtime dependency
+  audits, all 45 tests and CLI validation passed locally on Node.js 24.
 - The Windows ZIP and Linux archive each contained the host and Receiver
   VST2 and VST3 files. The three local archives and their contents were
   checked against the build records. The test-only executables are excluded.
@@ -50,7 +53,8 @@ and other microphones require separate checks.
 ## Before publication
 
 - Rebuild and verify the exact source intended for release on Windows,
-  macOS and Linux. This local pass includes no macOS build or hosted CI.
+  macOS and Linux. The local Windows and WSL results above cover the
+  development checkout. Verify hosted results against the target commit.
 - Confirm final archive contents, checksums, platform signing status and
   the final update path. Use the [build guide](BUILDING.md) for scan and
   publication procedures. No 4.5.7 samples were submitted in this pass.

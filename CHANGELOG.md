@@ -7,6 +7,9 @@ DirectPipe의 주요 변경 사항을 기록합니다. 이 저장소에서 관�
 
 ## [4.5.7] - Unreleased / 미공개
 
+- Update the Stream Deck WebSocket client to `ws` 8.23.4 for [GHSA-8862-65x6-997w](https://github.com/advisories/GHSA-8862-65x6-997w) and [GHSA-25qv-j4h4-x525](https://github.com/advisories/GHSA-25qv-j4h4-x525).
+- Stream Deck 플러그인에서 보안 문제 두 건을 수정한 `ws` 8.23.4를 사용합니다.
+
 - Windows shortcut capture uses key-down events in the focused editor. Single keys require confirmation. Add and Set keep the old mapping on conflicts or save failure. Saved shortcuts that are temporarily busy remain visible for retry. Restoring controls refreshes the list immediately.
 - 보조키 없이도 단축키를 등록할 수 있습니다. Windows에서 짧게 누른 조합 키를 놓치던 문제를 수정했습니다. 저장 실패와 중복 등록 시 기존 설정을 보호하며, 복원 직후 목록을 새로 표시합니다.
 
