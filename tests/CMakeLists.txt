@@ -203,6 +203,7 @@ if(DIRECTPIPE_BUILD_HOST)
     endif()
 
     juce_generate_juce_header(directpipe-host-tests)
+    directpipe_add_auto_v1(directpipe-host-tests)
 
     target_include_directories(directpipe-host-tests PRIVATE
         ${CMAKE_SOURCE_DIR}/host/Source

@@ -617,9 +617,9 @@ Slots store **chain data + name** (plugins, order, bypass, parameters, slot name
 
 ## Auto 모드 (내장 프로세서) / Auto Mode (Built-in Processors)
 
-지원 환경에서 Auto를 처음 만들거나 초기화하면 LiveTrack RNNoise가 적용됩니다. DPWIM은 직접 추가할 때만 들어갑니다. 저장된 Auto 체인은 그대로 불러옵니다. 미지원 환경에서는 기존 Noise Removal을 사용합니다.
+Auto를 처음 만들거나 초기화하면 LiveTrack RNNoise v1.0.0 내장 엔진과 원본 편집 화면을 사용합니다. 수동으로 추가한 VST3와 설정은 서로 독립적입니다. DPWIM은 직접 추가할 때만 들어갑니다. 저장된 Auto 체인은 그대로 불러옵니다.
 
-New or reset Auto chains use LiveTrack RNNoise where supported. DPWIM is manual only. Saved Auto chains keep their original effects. Unsupported platforms use the original Noise Removal.
+New and reset Auto chains use the embedded LiveTrack RNNoise v1.0.0 engine with its original editor. The manual VST3 keeps separate settings. DPWIM is manual only. Saved Auto chains keep their original effects.
 
 Auto chain order: Filter -> LiveTrack RNNoise -> Auto Gain -> Post Limiter -> Global Safety Guard -> Safety Volume -> Output.
 

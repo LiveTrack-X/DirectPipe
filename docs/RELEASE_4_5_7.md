@@ -1,6 +1,6 @@
 # DirectPipe 4.5.7
 
-**Local candidate · 2027-01-01 · publication on hold**
+**Candidate · 2027-01-02 · publication on hold**
 
 The host and Receiver use 4.5.7. The Stream Deck plug-in uses 4.5.7.0,
 Node.js 24 and Stream Deck 7.1 or later. The public baseline for these tests
@@ -9,8 +9,9 @@ and [regression checklist](../TESTING.md#457-regression-checks--회귀-검증).
 
 ## Bundled effects and updates
 
-- New and reset Auto chains use Filter, the [LiveTrack RNNoise v0.0.1](https://github.com/LiveTrack-X/LiveTrack-RNNoise/tree/v0.0.1) VST3 and Auto Gain. Unsupported platforms use native Noise Removal. Saved chains keep their settings. DPWIM is manual only. The [Windows DPWIM v0.3.5](DPWIM_WINDOWS_SETUP.md) VST3 replaces the optional installer in the menu. External presets keep their existing references.
-- On Ubuntu 24.04, the upstream Linux release binary required glibc 2.43. The unmodified source rebuild loaded with the default glibc 2.39 and an isolated 2.43 runtime. Sixteen focused tests passed in each. The two modules exchanged the same saved state, including a custom Mix value. At 44.1 and 48 kHz the maximum absolute difference for 204,800 synthetic sample values was below 0.000016 at unit full scale. This comparison does not measure listening quality.
+- New and reset Auto chains use Filter, the embedded [LiveTrack RNNoise v1.0.0](https://github.com/LiveTrack-X/LiveTrack-RNNoise/tree/v1.0.0) engine and Auto Gain. Manual addition uses the separate original VST3. Saved chains keep their settings. DPWIM is manual only. The [Windows DPWIM v0.3.5](DPWIM_WINDOWS_SETUP.md) VST3 replaces the optional installer in the menu. External presets keep their existing references.
+- In the Windows release test harness, Auto worked with an unwritable plug-in cache. Two separate processes restored native and manual Mix settings at 32% and 78% with independent bypass states. Both editors opened at 604 × 450. The synthetic comparison checked matching latency and bounded sample differences at 48 kHz. No live microphone was used.
+- Earlier v0.0.1 validation on Ubuntu 24.04 showed that the upstream Linux release binary required glibc 2.43. The unmodified source rebuild loaded with the default glibc 2.39 and an isolated 2.43 runtime. Sixteen focused tests passed in each. The two modules exchanged the same saved state, including a custom Mix value. At 44.1 and 48 kHz the maximum absolute difference for 204,800 synthetic sample values was below 0.000016 at unit full scale. This comparison does not measure listening quality.
 - On an isolated X11 display, changing the window flags after attaching the plug-in could leave an empty frame. DirectPipe now sets the flags first. The upstream and rebuilt editors rendered identically in a matched test. The DirectPipe chain reopened the editor at 48 and 44.1 kHz with Mix at 61.7% after a process restart.
 - The updated Ubuntu 24.04 WSL suite passed 811 checks with 39 skips and no failures. An isolated launch from the local Linux archive passed 146 API checks. The recorded audio progression check was skipped because physical devices were disabled.
 - Windows file replacement, rollback, desktop placement rules and notification identity passed 14 targeted checks. These used temporary paths and synthetic desktop coordinates. Explorer controls the actual layout and notification visibility. The new replacement logic applies to updates **launched by** 4.5.7. [Windows details](WINDOWS_UPDATE_RECOVERY.md).

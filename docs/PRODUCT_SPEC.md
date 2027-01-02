@@ -229,9 +229,9 @@ All 3 output paths can be **independently toggled**. Main and Monitor have separ
 
 4.5.6: [NoiseRemover (DSP)](DSP_NOISE_REMOVAL.md) opens in Simple with Auto and Learn, native 8-192 kHz processing and exact N-sample latency. Its editor plots actual input/estimated noise and applied gain, using bounded coherent telemetry with no extra audio delay. Existing RNNoise/AUTO behavior is retained. Publication and acceptance evidence remain in the release verification record.
 
-지원 환경에서 Auto를 처음 만들거나 초기화하면 LiveTrack RNNoise가 적용됩니다. DPWIM은 직접 추가할 때만 들어갑니다. 저장된 Auto 체인은 그대로 불러옵니다. NoiseRemover (DSP)도 수동으로 추가합니다.
+Auto를 처음 만들거나 초기화하면 LiveTrack RNNoise v1.0.0 내장 엔진과 원본 편집 화면을 사용합니다. 수동으로 추가한 VST3와 설정은 서로 독립적입니다. DPWIM은 직접 추가할 때만 들어갑니다. 저장된 Auto 체인은 그대로 불러옵니다. NoiseRemover (DSP)도 수동으로 추가합니다.
 
-New or reset Auto chains use LiveTrack RNNoise where supported. DPWIM is manual only. Saved Auto chains keep their original effects. Unsupported platforms use the original Noise Removal. NoiseRemover (DSP) remains a manual effect.
+New and reset Auto chains use the embedded LiveTrack RNNoise v1.0.0 engine with its original editor. The manual VST3 keeps separate settings. DPWIM is manual only. Saved Auto chains keep their original effects. NoiseRemover (DSP) remains a manual effect.
 
 | 프로세서 / Processor | 클래스 / Class | 상세 / Details |
 |---------|--------|------|
@@ -276,7 +276,7 @@ not establish vocal quality or real-device acceptance. See the [DSP guide](DSP_N
 
 ---
 
-**+ Add Plugin → Built-in** exposes the original LiveTrack RNNoise v0.0.1 VST3 on Windows x64, Linux x64 and Apple Silicon running macOS 13 or later. Windows x64 also includes DPWIM v0.3.5. Open the original editors with **Edit**. Save them as `builtin_livetrack_rnnoise` and `builtin_dpwim`. A saved external `vst` retains its own identity and path. [DPWIM setup](DPWIM_WINDOWS_SETUP.md).
+**+ Add Plugin → Built-in** exposes the original LiveTrack RNNoise v1.0.0 VST3 on Windows x64, Linux x64 and Apple Silicon running macOS 13 or later. Windows x64 also includes DPWIM v0.3.5. Open the original editors with **Edit**. Auto stores its native processor as `auto_livetrack_rnnoise`. Save manual instances as `builtin_livetrack_rnnoise` and `builtin_dpwim`. A saved external `vst` retains its own identity and path. [DPWIM setup](DPWIM_WINDOWS_SETUP.md).
 
 ### 4.2 VST 호스팅 / VST Hosting
 

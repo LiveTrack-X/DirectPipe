@@ -304,4 +304,4 @@ MainComponent/slot UI: loadingSlot_ = true
 
 ## Bundled VST3 effects
 
-`BundledVst3` checks and resolves the original LiveTrack RNNoise and DPWIM modules from embedded data before graph insertion. Slots use `builtin_livetrack_rnnoise` or `builtin_dpwim` and retain the processor's state and editor. External instances keep `vst`. Auto selects only its native processors. No module extraction or hashing runs in the audio callback. [Setup](../../../docs/DPWIM_WINDOWS_SETUP.md).
+`BundledVst3` checks and resolves the original LiveTrack RNNoise and DPWIM modules from embedded data before graph insertion. Slots use `builtin_livetrack_rnnoise` or `builtin_dpwim` and retain the processor's state and editor. External instances keep `vst`. Auto uses the native V1 processor and original editor with the separate preset ID `auto_livetrack_rnnoise`. Saved VST3 instances retain their existing IDs. No module extraction or hashing runs in the audio callback. [Setup](../../../docs/DPWIM_WINDOWS_SETUP.md).

@@ -4,6 +4,7 @@
 set(DIRECTPIPE_PLUGIN_ARCHIVE_DIR "" CACHE PATH "Directory containing pinned LiveTrack release ZIPs or Linux source archives")
 set(dp_bundle_dir "${CMAKE_CURRENT_BINARY_DIR}/bundled-vst3")
 file(MAKE_DIRECTORY "${dp_bundle_dir}")
+include("${CMAKE_CURRENT_LIST_DIR}/LiveTrackAuto.cmake")
 set(dp_payloads "")
 set(dp_manifest "// Generated from pinned upstream VST3 releases.\n#pragma once\n")
 set(dp_features "")
@@ -44,6 +45,18 @@ function(directpipe_bundle_vst3 id project version filename digest bundle binary
     endif()
     if(id STREQUAL "livetrack" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         directpipe_build_livetrack_linux("${input}")
+    elseif(id STREQUAL "livetrack")
+        list(REMOVE_ITEM files "LICENSE" "THIRD_PARTY_NOTICES.md")
+        if(APPLE)
+            list(APPEND files "LICENSES.txt")
+        else()
+            list(APPEND files "${bundle}/Contents/Resources/LICENSES.txt")
+        endif()
+        set(entries "${files}")
+        list(TRANSFORM entries PREPEND "VST3/")
+        directpipe_extract_vst3("${input}" "${project}" "${version}" "${filename}" "${digest}" ${entries})
+        configure_file("${input}/SOURCE.txt" "${input}/VST3/SOURCE.txt" COPYONLY)
+        set(input "${input}/VST3")
     else()
         directpipe_extract_vst3("${input}" "${project}" "${version}" "${filename}" "${digest}" ${files})
     endif()
@@ -72,20 +85,20 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
     set(dp_x64 TRUE)
 endif()
 if(WIN32 AND dp_x64 AND NOT CMAKE_GENERATOR_PLATFORM MATCHES "[Aa][Rr][Mm]")
-    directpipe_bundle_vst3(livetrack LiveTrack-RNNoise 0.0.1
-        LiveTrackRNNoise-v0.0.1-windows.zip c560072dc1985ddbf8917070df130a4329506e80cddd6db2a7339be70629304a
+    directpipe_bundle_vst3(livetrack LiveTrack-RNNoise 1.0.0
+        LiveTrackRNNoise-v1.0.0-windows.zip 1088d2bbbf4774c72f37d87cf6bf30e122bfc389183a362bfa6d1a7e33af12ff
         "LiveTrack RNNoise.vst3" "x86_64-win/LiveTrack RNNoise.vst3")
     directpipe_bundle_vst3(dpwim DPWIM 0.3.5
         DPWIM-v0.3.5-Windows-x64-VST3.zip cb5fed600f30de0d23baf32fe388b8bd37e403af2bc1c31a7f2ba841bb1691f4
         "DirectPipe Windows Input Mixer.vst3" "x86_64-win/DirectPipe Windows Input Mixer.vst3")
 elseif(APPLE AND ("arm64" IN_LIST CMAKE_OSX_ARCHITECTURES OR
                   (NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")))
-    directpipe_bundle_vst3(livetrack LiveTrack-RNNoise 0.0.1
-        LiveTrackRNNoise-v0.0.1-macos.zip 08ac9c3eec65a680043d5f6a25a4c734e3ccb2e4c836af447af439095230f184
+    directpipe_bundle_vst3(livetrack LiveTrack-RNNoise 1.0.0
+        LiveTrackRNNoise-v1.0.0-macos.zip 1629e34c8ea81aff8599fb6727ac2556876789099548e68a8f6be2c43331e972
         "LiveTrack RNNoise.vst3" "MacOS/LiveTrack RNNoise")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND dp_x64)
     include("${CMAKE_CURRENT_LIST_DIR}/LiveTrackLinux.cmake")
-    directpipe_bundle_vst3(livetrack LiveTrack-RNNoise 0.0.1 "" ""
+    directpipe_bundle_vst3(livetrack LiveTrack-RNNoise 1.0.0 "" ""
         "LiveTrack RNNoise.vst3" "x86_64-linux/LiveTrack RNNoise.so")
 endif()
 

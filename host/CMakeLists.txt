@@ -180,6 +180,7 @@ juce_add_binary_data(DirectPipeBinaryData
 )
 
 juce_generate_juce_header(DirectPipe)
+directpipe_add_auto_v1(DirectPipe)
 directpipe_add_juce_rc_refresh(DirectPipe)
 
 # ─── ASIO SDK detection (Windows only) ───

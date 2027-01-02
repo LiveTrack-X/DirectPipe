@@ -23,6 +23,7 @@
 
 #include "VSTChain.h"
 #include "BundledVst3.h"
+#include "AutoLiveTrack.h"
 #include "PluginLoadHelper.h"
 #include "PluginDiscovery.h"
 #include "FullPluginScan.h"
@@ -538,6 +539,7 @@ constexpr std::pair<PluginSlot::Type, const char*> builtinIds[] = {
     {PluginSlot::Type::BuiltinAutoGain, "builtin_auto_gain"},
     {PluginSlot::Type::BuiltinNoiseRemovalDSP, "builtin_noise_removal_dsp"},
     {PluginSlot::Type::BuiltinLiveTrackRNNoise, "builtin_livetrack_rnnoise"},
+    {PluginSlot::Type::AutoLiveTrackRNNoise, "auto_livetrack_rnnoise"},
     {PluginSlot::Type::BuiltinDpwim, "builtin_dpwim"},
 };
 }
@@ -596,6 +598,10 @@ ActionResult VSTChain::addBuiltinProcessor(PluginSlot::Type type, int insertInde
             processor = std::make_unique<BuiltinNoiseRemoval>();
             name = "Noise Removal";
             break;
+        case PluginSlot::Type::AutoLiveTrackRNNoise:
+            processor = createAutoLiveTrack();
+            name = processor->getName();
+            break;
         case PluginSlot::Type::BuiltinLiveTrackRNNoise:
         case PluginSlot::Type::BuiltinDpwim: {
             juce::PluginDescription desc;
@@ -632,6 +638,8 @@ ActionResult VSTChain::addBuiltinProcessor(PluginSlot::Type type, int insertInde
     const juce::ScopedLock controlLock(graphControlLock_);
     processor->setPlayConfigDetails(2, 2, currentSampleRate_, currentBlockSize_);
     processor->prepareToPlay(currentSampleRate_, currentBlockSize_);
+    if (type == PluginSlot::Type::AutoLiveTrackRNNoise && !autoLiveTrackReady(*processor))
+        return ActionResult::fail("Cannot prepare the LiveTrack RNNoise V1 engine.");
     {
         const ScopedProcessingSuspension suspension(*this);
 
@@ -688,9 +696,7 @@ ActionResult VSTChain::addBuiltinProcessor(PluginSlot::Type type, int insertInde
 namespace {
 PluginSlot::Type autoDenoiser()
 {
-    using Type = PluginSlot::Type;
-    return bundled::available(Type::BuiltinLiveTrackRNNoise)
-        ? Type::BuiltinLiveTrackRNNoise : Type::BuiltinNoiseRemoval;
+    return PluginSlot::Type::AutoLiveTrackRNNoise;
 }
 }
 
@@ -702,8 +708,7 @@ ActionResult VSTChain::replaceWithAutoProcessors()
     defaults[0].builtinType = Type::BuiltinFilter;
     defaults[0].name = "Filter";
     defaults[1].builtinType = autoDenoiser();
-    defaults[1].name = bundled::isBundled(defaults[1].builtinType)
-        ? bundled::name(defaults[1].builtinType) : "Noise Removal";
+    defaults[1].name = "LiveTrack RNNoise";
     defaults[2].builtinType = Type::BuiltinAutoGain;
     defaults[2].name = "Auto Gain";
     RecoveryPlan recovery;
@@ -724,12 +729,13 @@ ActionResult VSTChain::addAutoProcessors()
         for (const auto& slot : chain_) {
             if (slot.type == PluginSlot::Type::BuiltinFilter)      hasFilter = true;
             if (slot.type == PluginSlot::Type::BuiltinNoiseRemoval
+                || slot.type == PluginSlot::Type::AutoLiveTrackRNNoise
                 || slot.type == PluginSlot::Type::BuiltinLiveTrackRNNoise) hasNR = true;
             if (slot.type == PluginSlot::Type::BuiltinAutoGain)     hasAGC = true;
         }
     }
 
-    // Load the external module first so a failed load adds nothing.
+    // Prepare the denoiser first so a failed load adds nothing.
     int insertPos = 0;
     if (!hasNR) {
         auto r = addBuiltinProcessor(autoDenoiser(), 0);
@@ -1613,6 +1619,10 @@ bool VSTChain::replaceChainWithPreloaded(std::vector<PreloadedPlugin> preloaded,
                             processor = std::make_unique<BuiltinNoiseRemoval>();
                             slot.name = "Noise Removal";
                             break;
+                        case PluginSlot::Type::AutoLiveTrackRNNoise:
+                            processor = createAutoLiveTrack();
+                            slot.name = processor->getName();
+                            break;
                         case PluginSlot::Type::BuiltinLiveTrackRNNoise:
                         case PluginSlot::Type::BuiltinDpwim:
                             processor = std::move(entry.instance);
@@ -1636,6 +1646,12 @@ bool VSTChain::replaceChainWithPreloaded(std::vector<PreloadedPlugin> preloaded,
 
                     processor->setPlayConfigDetails(2, 2, currentSampleRate_, currentBlockSize_);
                     processor->prepareToPlay(currentSampleRate_, currentBlockSize_);
+                    if (entry.request.builtinType == PluginSlot::Type::AutoLiveTrackRNNoise
+                        && !autoLiveTrackReady(*processor)) {
+                        juce::Logger::writeToLog("ERR [Auto] Cannot prepare LiveTrack RNNoise V1.");
+                        failed = true;
+                        break;
+                    }
                     auto* rawProcessor = processor.get();
                     auto node = graph_->addNode(std::move(processor), {}, juce::AudioProcessorGraph::UpdateKind::async);
                     if (!node) {

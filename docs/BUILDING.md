@@ -485,22 +485,22 @@ For future promotions from preview to stable:
 
 ## Bundled VST3s / 내장 VST3
 
-New or reset Auto chains use LiveTrack RNNoise where supported. DPWIM is manual only. Saved Auto chains keep their original effects. The host embeds a separate VST3 directory, license, notices and source reference for each supported effect. This also covers Windows updates that replace only `DirectPipe.exe`. The host verifies the files on first use and before loading them from the configuration folder. No system VST installation is needed. The plug-ins keep their own editors, including any upstream links.
+New and reset Auto chains use the embedded LiveTrack RNNoise v1.0.0 engine with its original editor. The manual VST3 keeps separate settings. DPWIM is manual only. Saved Auto chains keep their original effects. The host embeds a separate VST3 directory, license, notices and source reference for each supported effect. This also covers Windows updates that replace only `DirectPipe.exe`. The host verifies the files on first use and before loading them from the configuration folder. No system VST installation is needed. The plug-ins keep their own editors, including any upstream links.
 
 | Host | Build inputs |
 | --- | --- |
-| Windows x64 | [LiveTrackRNNoise-v0.0.1-windows.zip](https://github.com/LiveTrack-X/LiveTrack-RNNoise/releases/tag/v0.0.1) and [DPWIM-v0.3.5-Windows-x64-VST3.zip](https://github.com/LiveTrack-X/DPWIM/releases/tag/v0.3.5) |
-| macOS arm64, including the arm64 slice of a universal host | [LiveTrackRNNoise-v0.0.1-macos.zip](https://github.com/LiveTrack-X/LiveTrack-RNNoise/releases/tag/v0.0.1) for macOS 13 or later |
-| Linux x64 | Build the upstream [v0.0.1 VST3 target](https://github.com/LiveTrack-X/LiveTrack-RNNoise/tree/e6b703f8916a936ec6cf65c76cf5a336f5fce3d7) on Ubuntu 24.04 with its own JUCE 7.0.12, RNNoise 0.2, model, patches and editor. |
+| Windows x64 | [LiveTrackRNNoise-v1.0.0-windows.zip](https://github.com/LiveTrack-X/LiveTrack-RNNoise/releases/tag/v1.0.0) and [DPWIM-v0.3.5-Windows-x64-VST3.zip](https://github.com/LiveTrack-X/DPWIM/releases/tag/v0.3.5) |
+| macOS arm64, including the arm64 slice of a universal host | [LiveTrackRNNoise-v1.0.0-macos.zip](https://github.com/LiveTrack-X/LiveTrack-RNNoise/releases/tag/v1.0.0) for macOS 13 or later |
+| Linux x64 | Build the upstream [v1.0.0 VST3 target](https://github.com/LiveTrack-X/LiveTrack-RNNoise/tree/68c51bc25ae721b31b9d1f5d7ba940a34c6af29d) on Ubuntu 24.04 with its own JUCE 7.0.12, RNNoise 0.2, model, patches and editor. |
 
 The original Linux release binary requires `GLIBC_2.43`. A separate CMake build keeps the upstream sources intact and targets Ubuntu 24.04's runtime. Building the host with a newer system library alone would leave the original plug-in's requirement unchanged. Do not replace the user's glibc. Building on a newer distribution can raise the minimum runtime again.
 
-CMake downloads and verifies the inputs during configuration. See [archive names and SHA-256 pins](../tools/cmake/BundledVst3.cmake) and [Linux source pins and build flags](../tools/cmake/LiveTrackLinux.cmake). To use a local archive cache, pass `-DDIRECTPIPE_PLUGIN_ARCHIVE_DIR=/absolute/path`. Supply the ZIPs above for your target, or these three files on Linux x64. The host's own JUCE, GoogleTest and SDK requirements still apply.
+CMake downloads and verifies the inputs during configuration. See [archive names and SHA-256 pins](../tools/cmake/BundledVst3.cmake) and [Linux source pins and build flags](../tools/cmake/LiveTrackLinux.cmake). To use a local archive cache, pass `-DDIRECTPIPE_PLUGIN_ARCHIVE_DIR=/absolute/path`. Supply the platform ZIPs above where applicable. All host builds need the pinned LiveTrack source and RNNoise tarballs for Auto. Only the Linux x64 VST3 rebuild requires the extra JUCE archive. See [native build inputs](../tools/cmake/LiveTrackAuto.cmake). The host's own JUCE, GoogleTest and SDK requirements still apply.
 
-- `LiveTrack-RNNoise-e6b703f8916a936ec6cf65c76cf5a336f5fce3d7.tar.gz`
+- `LiveTrack-RNNoise-68c51bc25ae721b31b9d1f5d7ba940a34c6af29d.tar.gz`
 - `JUCE-4f43011b96eb0636104cb3e433894cda98243626.tar.gz`
 - `rnnoise-0.2.tar.gz`
 
-For distribution keep the GPL license, third-party notices and corresponding source available for [LiveTrack RNNoise](https://github.com/LiveTrack-X/LiveTrack-RNNoise/tree/v0.0.1) and [DPWIM](https://github.com/LiveTrack-X/DPWIM/tree/v0.3.5). Verify the final host's embedded files against the selected inputs and Linux build output. Test loading, saved state and bypass on each supported platform.
+For distribution keep the GPL license, third-party notices and corresponding source available for [LiveTrack RNNoise](https://github.com/LiveTrack-X/LiveTrack-RNNoise/tree/v1.0.0) and [DPWIM](https://github.com/LiveTrack-X/DPWIM/tree/v0.3.5). Verify the final host's embedded files against the selected inputs and Linux build output. Test loading, saved state and bypass on each supported platform.
 
-Windows와 macOS에는 공식 VST3 파일을 그대로 넣습니다. Linux x64는 Ubuntu 24.04의 기본 glibc에서 열리도록 v0.0.1 소스를 별도 빌드합니다. 배포판의 시스템 라이브러리를 직접 바꿀 필요가 없습니다. 지원 환경에서 Auto를 처음 만들거나 초기화하면 LiveTrack RNNoise가 적용됩니다. DPWIM은 직접 추가할 때만 들어갑니다. 저장된 Auto 체인은 그대로 불러옵니다. [DPWIM 사용법과 이전 프리셋](DPWIM_WINDOWS_SETUP.md)을 참고하세요.
+Windows와 macOS에는 공식 VST3 파일을 그대로 넣습니다. Linux x64는 Ubuntu 24.04의 기본 glibc에서 열리도록 v1.0.0 소스를 별도 빌드합니다. 배포판의 시스템 라이브러리를 직접 바꿀 필요가 없습니다. Auto를 처음 만들거나 초기화하면 LiveTrack RNNoise v1.0.0 내장 엔진과 원본 편집 화면을 사용합니다. 수동으로 추가한 VST3와 설정은 서로 독립적입니다. DPWIM은 직접 추가할 때만 들어갑니다. 저장된 Auto 체인은 그대로 불러옵니다. [DPWIM 사용법과 이전 프리셋](DPWIM_WINDOWS_SETUP.md)을 참고하세요.

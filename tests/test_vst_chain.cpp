@@ -977,8 +977,7 @@ TEST_F(VSTChainTest, AutoProcessors) {
     ASSERT_NE(slot2, nullptr);
 
     EXPECT_EQ(slot0->type, PluginSlot::Type::BuiltinFilter);
-    EXPECT_EQ(slot1->type, bundled::available(PluginSlot::Type::BuiltinLiveTrackRNNoise)
-        ? PluginSlot::Type::BuiltinLiveTrackRNNoise : PluginSlot::Type::BuiltinNoiseRemoval);
+    EXPECT_EQ(slot1->type, PluginSlot::Type::AutoLiveTrackRNNoise);
     EXPECT_EQ(slot2->type, PluginSlot::Type::BuiltinAutoGain);
 }
 
@@ -1008,8 +1007,7 @@ TEST_F(VSTChainTest, AutoProcessorsNoDuplicate) {
     ASSERT_NE(slot1, nullptr);
     ASSERT_NE(slot2, nullptr);
 
-    EXPECT_EQ(slot0->type, bundled::available(PluginSlot::Type::BuiltinLiveTrackRNNoise)
-        ? PluginSlot::Type::BuiltinLiveTrackRNNoise : PluginSlot::Type::BuiltinNoiseRemoval);
+    EXPECT_EQ(slot0->type, PluginSlot::Type::AutoLiveTrackRNNoise);
     EXPECT_EQ(slot1->type, PluginSlot::Type::BuiltinAutoGain);
     EXPECT_EQ(slot2->type, PluginSlot::Type::BuiltinFilter);
 }

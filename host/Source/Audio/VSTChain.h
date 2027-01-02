@@ -94,7 +94,7 @@ struct PluginSlot {
     /// NOTE: The serialization layer (PresetManager) uses these type values to
     /// distinguish between "load a VST from disk" and "create a built-in processor."
     enum class Type { VST, BuiltinFilter, BuiltinNoiseRemoval, BuiltinAutoGain, BuiltinNoiseRemovalDSP,
-                      BuiltinLiveTrackRNNoise, BuiltinDpwim };
+                      BuiltinLiveTrackRNNoise, BuiltinDpwim, AutoLiveTrackRNNoise };
 
     static const char* typeId(Type type) noexcept;
     static Type typeFromId(const juce::String& id) noexcept;

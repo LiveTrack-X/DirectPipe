@@ -84,7 +84,7 @@ Audio 탭 / Audio Tab
 1. 왼쪽 상단 입력 게인 옆의 **[Auto]** 버튼 클릭 / Click the **[Auto]** button next to the input gain slider (top-left)
 2. **Auto** 슬롯의 기본 구성은 다음 세 가지입니다. 이전에 저장한 Auto 슬롯이 있으면 그 설정을 불러옵니다. / The **Auto** slot starts with these three processors. A saved Auto slot recalls your own settings.
    - **Filter** — 에어컨 소음, 마이크 진동 같은 저주파 잡음을 제거합니다 / Removes low-frequency noise like AC hum and mic rumble
-   - **LiveTrack RNNoise** — 배경 잡음을 줄입니다. 미지원 환경에서는 기존 Noise Removal을 사용합니다. / Reduces background noise. Unsupported platforms use the original Noise Removal.
+   - **LiveTrack RNNoise** — 배경 잡음을 줄입니다. / Reduces background noise.
    - **Auto Gain** — 음량을 자동 조절합니다 (작으면 올리고 크면 줄임) / Auto-levels your volume (boosts quiet, tames loud)
 
 > **적용한 효과를 들어보려면** 헤드폰을 연결하고 5단계에서 모니터를 설정하세요. Discord/OBS로 보내려면 아래 4단계를 진행하세요.

@@ -57,13 +57,13 @@ Apply VST plugins (noise removal, EQ, compressor, etc.) to your USB mic and deli
 
 ### LiveTrack RNNoise와 DPWIM / Bundled effects
 
-**+ Add Plugin → Built-in**에서 선택하고 **Edit**을 누르면 각 플러그인의 원래 화면이 열립니다. 별도 설치나 검색이 필요 없습니다. 지원 환경에서 Auto를 처음 만들거나 초기화하면 LiveTrack RNNoise가 적용됩니다. DPWIM은 직접 추가할 때만 들어갑니다. 저장된 Auto 체인은 그대로 불러옵니다.
+**+ Add Plugin → Built-in**에서 선택하고 **Edit**을 누르면 각 플러그인의 원래 화면이 열립니다. 별도 설치나 검색이 필요 없습니다. Auto를 처음 만들거나 초기화하면 LiveTrack RNNoise v1.0.0 내장 엔진과 원본 편집 화면을 사용합니다. 수동으로 추가한 VST3와 설정은 서로 독립적입니다. DPWIM은 직접 추가할 때만 들어갑니다. 저장된 Auto 체인은 그대로 불러옵니다.
 
-Choose an effect under **+ Add Plugin → Built-in** and select **Edit** to open its original controls. No separate installation or scan is required. New or reset Auto chains use LiveTrack RNNoise where supported. DPWIM is manual only. Saved Auto chains keep their original effects.
+Choose an effect under **+ Add Plugin → Built-in** and select **Edit** to open its original controls. No separate installation or scan is required. New and reset Auto chains use the embedded LiveTrack RNNoise v1.0.0 engine with its original editor. The manual VST3 keeps separate settings. DPWIM is manual only. Saved Auto chains keep their original effects.
 
 | 효과 / Effect | 용도 / Use | 지원 환경 / Platforms |
 |---|---|---|
-| [LiveTrack RNNoise v0.0.1](https://github.com/LiveTrack-X/LiveTrack-RNNoise/releases/tag/v0.0.1) | 노이즈 제거, 모델 선택, VAD, Mix / Noise suppression, model selection, VAD and mix | Windows x64, macOS 13+ (Apple Silicon), Linux x64 (Ubuntu 24.04 build) |
+| [LiveTrack RNNoise v1.0.0](https://github.com/LiveTrack-X/LiveTrack-RNNoise/releases/tag/v1.0.0) | 노이즈 제거, 모델 선택, VAD, Mix / Noise suppression, model selection, VAD and mix | Windows x64, macOS 13+ (Apple Silicon), Linux x64 (Ubuntu 24.04 build) |
 | [DPWIM v0.3.5](https://github.com/LiveTrack-X/DPWIM/releases/tag/v0.3.5) | 마이크와 앱 또는 데스크톱 소리 최대 4개 믹싱 / Mix the microphone with up to four app or desktop sources | Windows x64 |
 
 기존 외부 DPWIM을 쓰던 프리셋은 해당 파일을 계속 사용합니다. [DPWIM 설정과 기존 프리셋 / Setup and existing presets](docs/DPWIM_WINDOWS_SETUP.md).

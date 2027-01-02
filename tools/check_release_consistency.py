@@ -110,9 +110,8 @@ for name in ("README.md", "docs/USER_GUIDE.md", "docs/PRODUCT_SPEC.md", "docs/AU
 # Both Auto paths must use the same selection, including on unsupported macOS builds.
 chain = (root / "host/Source/Audio/VSTChain.cpp").read_text(encoding="utf-8")
 selector = chain.partition("PluginSlot::Type autoDenoiser()")[2].partition("\n}")[0]
-if ("bundled::available(Type::BuiltinLiveTrackRNNoise)" not in selector
-        or "? Type::BuiltinLiveTrackRNNoise : Type::BuiltinNoiseRemoval" not in selector):
-    errors.append("Auto must prefer LiveTrack RNNoise with a native fallback")
+if "return PluginSlot::Type::AutoLiveTrackRNNoise;" not in selector or "bundled::" in selector:
+    errors.append("Auto requires the native LiveTrack processor independently of the VST3 cache")
 for method in ("replaceWithAutoProcessors", "addAutoProcessors"):
     auto = chain.partition(f"ActionResult VSTChain::{method}()")[2].partition("\n}")[0]
     if "autoDenoiser()" not in auto or "BuiltinDpwim" in auto:
@@ -126,9 +125,10 @@ for name, required in (
         ("host/Source/UI/PluginChainEditor.cpp", ("LiveTrack RNNoise", "DPWIM (Windows Input Mixer)")),
         ("host/CMakeLists.txt", ("BundledVst3.cpp", "LegacyDpwim.cpp")),
         ("tools/cmake/BundledVst3.cmake", ("DPWIM-v0.3.5-Windows-x64-VST3.zip",
-            "LiveTrackRNNoise-v0.0.1-windows.zip", "LiveTrackRNNoise-v0.0.1-macos.zip",
+            "LiveTrackRNNoise-v1.0.0-windows.zip", "LiveTrackRNNoise-v1.0.0-macos.zip",
             "directpipe_build_livetrack_linux", "EXPECTED_HASH")),
-        ("tools/cmake/LiveTrackLinux.cmake", ("LiveTrackRNNoise_VST3", "EXPECTED_HASH"))):
+        ("tools/cmake/LiveTrackAuto.cmake", ("EXPECTED_HASH", "PluginEditor.cpp", "PluginProcessor.cpp", "dp_v1_rnn")),
+        ("tools/cmake/LiveTrackLinux.cmake", ("LiveTrackRNNoise_VST3", "directpipe_extract_source"))):
     content = (root / name).read_text(encoding="utf-8")
     if any(item not in content for item in required):
         errors.append(f"Incomplete bundled effect integration: {name}")
